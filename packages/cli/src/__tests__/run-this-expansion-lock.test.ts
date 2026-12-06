@@ -12,7 +12,15 @@ import { join, relative } from 'node:path';
  */
 
 const ROOT = join(import.meta.dir, '..', '..', '..', '..');
-const CALLS = ['buildContext(', 'aggregateActionHints(', 'formatRulesForAi(', 'expandPipelineCommands('];
+const CALLS = ['buildContext(', 'aggregateActionHints(', 'formatRulesForAi(', 'expandPipelineCommands(', 'expandKnowledgeEntriesCommands('];
+/**
+ * The playbook builders print the playbook they are given, so a printer must hand them
+ * `expandPlaybookCommands(...).playbook` (the argument is `expanded.playbook`, not a stored
+ * playbook), or list the call below. (`playbooks get` / `list` / `recommend` and the MCP
+ * get_playbook / list_playbooks / recommend_playbooks never call these: they show the stored definition.)
+ */
+const PLAYBOOK_BUILDERS = ['buildRunbook(', 'buildPlaybookScript(', 'buildPlaybookPreview('];
+const EXPANDED_ARGUMENT = /\(\s*expanded\.playbook\b/;
 
 /** Call sites that intentionally do not expand with `all`, as (file, a substring of the line), with the reason. */
 const NOT_RUN_THIS: ReadonlyArray<{ file: string; needle: string; reason: string }> = [
@@ -46,27 +54,51 @@ function callSites(): { file: string; line: string }[] {
     for (const file of sources(src)) {
       for (const line of readFileSync(file, 'utf8').split('\n')) {
         if (/^\s*(\/\/|\*|export function)/.test(line)) continue;
-        if (CALLS.some((c) => line.includes(c))) sites.push({ file: relative(ROOT, file), line });
+        if ([...CALLS, ...PLAYBOOK_BUILDERS].some((c) => line.includes(c))) sites.push({ file: relative(ROOT, file), line });
       }
     }
   }
   return sites;
 }
 
+/** `{ all: true }` follows the (first) listed call on the line, so it can be that call's argument. */
+function marksItsCall(line: string): boolean {
+  const at = Math.min(...CALLS.filter((c) => line.includes(c)).map((c) => line.indexOf(c)));
+  return Number.isFinite(at) && line.indexOf('{ all: true }', at) >= 0;
+}
+
+function isExpandedPlaybookCall(line: string): boolean {
+  return PLAYBOOK_BUILDERS.some((b) => line.includes(b)) && EXPANDED_ARGUMENT.test(line);
+}
+
 describe('alpha.33: run-this surfaces expand every command text', () => {
   const sites = callSites();
   test('every call site expands with { all: true } or is listed with its reason', () => {
     const undecided = sites.filter(
-      (s) => !s.line.includes('{ all: true }') && !NOT_RUN_THIS.some((n) => n.file === s.file && s.line.includes(n.needle)),
+      (s) => !marksItsCall(s.line) && !isExpandedPlaybookCall(s.line) && !NOT_RUN_THIS.some((n) => n.file === s.file && s.line.includes(n.needle)),
     );
     expect(undecided.map((s) => `${s.file}: ${s.line.trim()}`)).toEqual([]);
   });
-  test('every listed exception still exists', () => {
-    const ghosts = NOT_RUN_THIS.filter((n) => !sites.some((s) => s.file === n.file && s.line.includes(n.needle)));
-    expect(ghosts).toEqual([]);
+  test('every listed exception still exists, and matches exactly one line of its file', () => {
+    const counts = NOT_RUN_THIS.map((n) => ({
+      n: n.needle,
+      count: sites.filter((s) => s.file === n.file && s.line.includes(n.needle)).length,
+    }));
+    expect(counts.filter((c) => c.count !== 1)).toEqual([]);
+  });
+  test('the playbook printers hand the builders the expanded playbook', () => {
+    const builderSites = sites.filter((s) => PLAYBOOK_BUILDERS.some((b) => s.line.includes(b)));
+    expect(builderSites.map((s) => s.file).sort()).toEqual([
+      'packages/cli/src/commands/playbooks.command.ts',
+      'packages/cli/src/commands/playbooks.command.ts',
+      'packages/cli/src/commands/playbooks.command.ts',
+      'packages/mcp-server/src/tools/playbook-script.tool.ts',
+      'packages/mcp-server/src/tools/playbook-script.tool.ts',
+    ]);
+    expect(builderSites.every((s) => isExpandedPlaybookCall(s.line))).toBe(true);
   });
   test('the scan sees the known run-this surfaces', () => {
     expect(sites.length).toBeGreaterThan(15);
-    expect(sites.some((s) => s.file === 'packages/inspector/src/task-packet.ts' && s.line.includes('{ all: true }'))).toBe(true);
+    expect(sites.some((s) => s.file === 'packages/inspector/src/task-packet.ts' && marksItsCall(s.line))).toBe(true);
   });
 });

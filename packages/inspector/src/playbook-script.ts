@@ -7,6 +7,8 @@ export const PLAYBOOK_VALIDATION_SCHEMA = 'sharkcraft.playbook-validation/v1';
 export interface IPlaybookScriptInput {
   /** Optional task description to render in the script header. */
   task?: string;
+  /** Lines for texts that could not be built (`expandPlaybookCommands`); each becomes a `# nothing to run — …` comment. */
+  nothingToRun?: readonly string[];
 }
 
 export interface IPlaybookScript {
@@ -50,6 +52,7 @@ export function buildPlaybookScript(
   lines.push('# set -euo pipefail is intentionally omitted; uncomment if you want to run it.');
   lines.push(`# playbook: ${playbook.id}`);
   if (input.task) lines.push(`# task:     ${input.task}`);
+  for (const n of input.nothingToRun ?? []) lines.push(`# nothing to run — ${n}`);
   lines.push('');
   lines.push(`echo "Playbook: ${playbook.title.replace(/"/g, '\\"')}"`);
   if (playbook.description) lines.push(`echo "${playbook.description.replace(/"/g, '\\"')}"`);

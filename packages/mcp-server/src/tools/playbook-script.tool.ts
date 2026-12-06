@@ -1,6 +1,7 @@
 import {
   buildPlaybookPreview,
   buildPlaybookScript,
+  expandPlaybookCommands,
   loadPlaybooks,
   validatePlaybook,
 } from '@shrkcrft/inspector';
@@ -21,10 +22,13 @@ export const previewPlaybookScriptTool: IToolDefinition = {
     const playbooks = await loadPlaybooks(ctx.inspection);
     const p = playbooks.find((x) => x.id === id);
     if (!p) return { error: { code: 'not-found', message: `No playbook "${id}"` } };
+    // A run-this surface: every command text is built for the repository (nothing raw, plain text marked).
+    const expanded = expandPlaybookCommands(p, ctx.inspection.workspace);
     return {
       data: {
-        preview: buildPlaybookPreview(p),
-        script: buildPlaybookScript(p, task ? { task } : {}),
+        preview: buildPlaybookPreview(expanded.playbook),
+        script: buildPlaybookScript(expanded.playbook, { ...(task ? { task } : {}), nothingToRun: expanded.nothingToRun }),
+        nothingToRun: expanded.nothingToRun,
         validation: validatePlaybook(p, ctx.inspection),
       },
     };

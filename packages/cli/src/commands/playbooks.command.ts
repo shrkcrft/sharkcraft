@@ -5,6 +5,7 @@ import {
   buildPlaybookPreview,
   buildPlaybookScript,
   buildRunbook,
+  expandPlaybookCommands,
   ContributionKind,
   inspectSharkcraft,
   loadPlaybooks,
@@ -126,18 +127,22 @@ export const playbooksRunbookCommand: ICommandHandler = {
       process.stderr.write('Usage: shrk playbooks runbook <id>\n');
       return 2;
     }
-    const { playbooks } = await loadAll(args);
+    const { playbooks, inspection } = await loadAll(args);
     const p = playbooks.find((x) => x.id === id);
     if (!p) {
       process.stderr.write(`No playbook "${id}"\n`);
       return 1;
     }
-    const rb = buildRunbook(p);
+    // A run-this surface: every command text is built for the repository (nothing raw, plain text marked).
+    const expanded = expandPlaybookCommands(p, inspection.workspace);
+    const rb = buildRunbook(expanded.playbook);
     if (flagBool(args, 'json')) {
-      process.stdout.write(asJson(rb) + '\n');
+      process.stdout.write(asJson({ ...rb, nothingToRun: expanded.nothingToRun }) + '\n');
       return 0;
     }
     process.stdout.write(`# Runbook: ${rb.title}\n\n`);
+    for (const n of expanded.nothingToRun) process.stdout.write(`nothing to run — ${n}\n`);
+    if (expanded.nothingToRun.length > 0) process.stdout.write('\n');
     for (let i = 0; i < rb.steps.length; i += 1) {
       const s = rb.steps[i]!;
       process.stdout.write(`## Step ${i + 1}: ${s.title}\n`);
@@ -213,7 +218,9 @@ export const playbooksScriptCommand: ICommandHandler = {
       return 1;
     }
     const task = flagString(args, 'task');
-    const result = buildPlaybookScript(p, task ? { task } : {});
+    // A run-this surface: every command text is built for the repository (nothing raw, plain text marked).
+    const expanded = expandPlaybookCommands(p, inspection.workspace);
+    const result = buildPlaybookScript(expanded.playbook, { ...(task ? { task } : {}), nothingToRun: expanded.nothingToRun });
     const output = flagString(args, 'output');
     if (output) {
       const abs = nodePath.isAbsolute(output) ? output : nodePath.resolve(cwd, output);
@@ -250,9 +257,11 @@ export const playbooksPreviewCommand: ICommandHandler = {
       process.stderr.write(`No playbook "${id}"\n`);
       return 1;
     }
-    const preview = buildPlaybookPreview(p);
+    // A run-this surface: every command text is built for the repository (nothing raw, plain text marked).
+    const expanded = expandPlaybookCommands(p, inspection.workspace);
+    const preview = buildPlaybookPreview(expanded.playbook);
     if (flagBool(args, 'json')) {
-      process.stdout.write(asJson(preview) + '\n');
+      process.stdout.write(asJson({ ...preview, nothingToRun: expanded.nothingToRun }) + '\n');
       return 0;
     }
     process.stdout.write(header(`Playbook preview: ${preview.title}`));
@@ -270,6 +279,10 @@ export const playbooksPreviewCommand: ICommandHandler = {
       if (s.safetyNotes.length) {
         for (const n of s.safetyNotes) process.stdout.write(`  ! ${n}\n`);
       }
+    }
+    if (expanded.nothingToRun.length > 0) {
+      process.stdout.write('\n');
+      for (const n of expanded.nothingToRun) process.stdout.write(`nothing to run — ${n}\n`);
     }
     if (preview.outputs.length > 0) {
       process.stdout.write('\nOutputs:\n');
