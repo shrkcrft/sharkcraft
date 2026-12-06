@@ -117,16 +117,20 @@ describe('a selector that resolved to 0 files → 2 (nothing was analysed)', () 
 });
 
 describe('a real selection gets a real answer', () => {
-  test('tests missing --files <existing file> never prints zero bytes', async () => {
+  test('tests missing --files <existing file> never prints zero bytes (no index: NOT VERIFIED, with the reason printed)', async () => {
     const r = await run(testsMissingCommand, args(cleanRepo(), { files: 'src/a.ts' }));
-    expect(r.code).toBe(ExitCode.VerifiedPass);
+    expect(r.code).toBe(ExitCode.NotVerified);
     expect(r.out.length).toBeGreaterThan(0);
   }, 60_000);
 
   test('tests impact / owners impact --files run as before', async () => {
-    for (const h of [testsImpactCommand, ownersImpactCommand]) {
+    // `tests impact` on a repository with no code-graph index is a file-name analysis: NOT VERIFIED (exit 2).
+    for (const [h, code] of [
+      [testsImpactCommand, ExitCode.NotVerified],
+      [ownersImpactCommand, ExitCode.VerifiedPass],
+    ] as const) {
       const r = await run(h, args(cleanRepo(), { files: 'src/a.ts' }));
-      expect(r.code).toBe(ExitCode.VerifiedPass);
+      expect(r.code).toBe(code);
       expect(r.out.length).toBeGreaterThan(0);
     }
   }, 60_000);

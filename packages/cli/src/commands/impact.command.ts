@@ -553,7 +553,7 @@ export const impactCommand: ICommandHandler = {
   description:
     'Architecture impact analysis: direct + transitive dependents, risk + suggested commands. Supports fuzzy <query> resolution. Read-only.',
   usage:
-    'shrk impact <fileOrQuery> | --file <path> | --specifier <spec> | --since <ref> | --staged | --files a,b | --plan <plan.json> | --bundle <id> | --deleted [--since <ref>] [--allow-empty] [--max-depth N] [--limit N] [--format text|markdown|html|json] [--output <path>] [--tree|--no-tree] [--json] [--html] [--resolve|--resolve-only|--explain-resolution|--no-resolve]',
+    'shrk impact <fileOrQuery> | --file <path> | --specifier <spec> | --since <ref> | --staged | --files a,b | --plan <plan.json> | --bundle <id> | --deleted [--since <ref>] [--allow-empty] [--max-depth N] [--limit N] [--format text|markdown|html|json] [--output <path>] [--tree|--no-tree] [--no-refresh] [--json] [--html] [--resolve|--resolve-only|--explain-resolution|--no-resolve]',
   // `--deleted` and `--allow-empty` take no value — they must never swallow a
   // following positional.
   booleanFlags: new Set(['deleted', 'no-refresh', ALLOW_EMPTY_FLAG]),
