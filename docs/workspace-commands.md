@@ -140,5 +140,5 @@ than the root's. So a `package.json` inside an Nx project does not take the
 project's files. A directory with both is one project, named by
 `project.json`'s `name`, then `package.json`'s.
 A file under none belongs to the workspace root. A path that leaves the root,
-including through a symlink (decided on real paths), has no owner. No command
-calls it yet: test impact will use it in a later work package.
+including through a symlink (decided on real paths), has no owner. Test impact
+(`impactedProjects`, `testProjects`, each spec's `project`) names projects through it.
