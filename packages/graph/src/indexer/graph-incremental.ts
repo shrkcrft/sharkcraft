@@ -28,6 +28,14 @@ import { createReExportIndex, reExportFactsOfFile } from './re-export-index.ts';
 import { probeBasesOf, requestedBases, resolveImport } from './resolve-imports.ts';
 import { resolveStitchedTarget, rewriteReExportedEdges, stitchedTargetsOf } from './resolve-reexports.ts';
 
+/** A file the refresh depends on changed while the refresh ran: nothing is published. */
+export class GraphInputsChangedDuringRefresh extends Error {
+  constructor(public readonly path: string) {
+    super(`${path} changed while the index was refreshed`);
+    this.name = 'GraphInputsChangedDuringRefresh';
+  }
+}
+
 export interface IIncrementalDelta {
   /** Paths to re-check (modified or added); unchanged content is skipped. */
   changed: readonly string[];
@@ -371,6 +379,12 @@ export function applyIncrementalUpdate(
       for (const rel of rels) {
         extract(rel);
         if (contributions.has(rel)) restitched.push(rel);
+        // Chain resolutions of this pass were computed with this file's stored
+        // surface; if its content moved meanwhile, nothing from this pass is
+        // published (the next refresh starts over).
+        if (oldSignature.get(rel) !== (newSignature.get(rel) ?? '')) {
+          throw new GraphInputsChangedDuringRefresh(rel);
+        }
       }
       applyContributions(rels);
       factsCache.clear();

@@ -12,7 +12,7 @@ import {
   manifestFieldsOf,
   readGraphBuildInputs,
 } from './graph-build.ts';
-import { applyIncrementalUpdate } from './graph-incremental.ts';
+import { applyIncrementalUpdate, GraphInputsChangedDuringRefresh } from './graph-incremental.ts';
 import { detectGraphFreshness, graphFreshnessBehind, type IGraphFreshness } from './incremental-updater.ts';
 
 /** What a reader or writer can say about the index it used. */
@@ -295,6 +295,9 @@ export function refreshGraphIndex(req: IGraphRefreshRequest): IGraphRefreshResul
     if (writer) store.generations.abandon(writer);
     if (isGraphDeadlineExceeded(err)) {
       return result(GraphIndexState.RefreshTimedOut, { generation: ref, freshness, reason: err.phase });
+    }
+    if (err instanceof GraphInputsChangedDuringRefresh) {
+      return result(GraphIndexState.Stale, { generation: ref, freshness, reason: `${err.message}; run it again` });
     }
     if (req.mode === GraphRefreshMode.Read && isWriteFailure(err)) {
       return result(GraphIndexState.Stale, { generation: ref, freshness, reason: writeFailureReason(err) });
