@@ -158,19 +158,24 @@ describe('alpha.33 WP2 review: the closure stays linear in what it reaches', () 
     return { api: new GraphQueryApi(snap), roots: rootNodes };
   }
 
-  test('3,000 roots over a 20,000-file hub: the default walk and the attributed walk finish in bounded time', () => {
+  test('3,000 roots over a 20,000-file hub: the default walk and the attributed walk stay small and fast', () => {
     const { api, roots } = hubGraph(3000, 20000);
     // Before the fix every reached file carried its own copy of the 3,000-root
-    // set (9 s and 2 GB here); now the sets are shared. The bound is loose
-    // (two orders of magnitude above the measured ~20 ms) so load cannot flake it.
+    // set (13 s here); a copy per reached file under attribution costs about
+    // 4 GB. Measured now: ~20 ms and ~30 MB. The heap bound pins the sharing;
+    // the time bound is loose enough that load cannot flake it.
+    const gc = (globalThis as { Bun?: { gc(force: boolean): void } }).Bun?.gc;
     let t = performance.now();
     const plain = api.reverseClosure(roots);
-    expect(performance.now() - t).toBeLessThan(3000);
+    expect(performance.now() - t).toBeLessThan(1000);
     expect(plain.reached.size).toBe(20001);
     expect(plain.reached.get('file:src/user0.ts')?.via).toBeUndefined();
+    gc?.(true);
+    const heapBefore = process.memoryUsage().heapUsed;
     t = performance.now();
     const attributed = api.reverseClosure(roots, { attribution: true });
-    expect(performance.now() - t).toBeLessThan(3000);
+    expect(performance.now() - t).toBeLessThan(1000);
+    expect(process.memoryUsage().heapUsed - heapBefore).toBeLessThan(400 * 1024 * 1024);
     expect(attributed.reached.get('file:src/user0.ts')?.viaCount).toBe(3000);
   });
 });

@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -36,37 +36,48 @@ function repo(): string {
 const written = (root: string): string[] => readdirSync(root).filter((f) => f.startsWith('pwned'));
 
 describe('alpha.33: a revision git would read as an option is refused before git runs', () => {
-  test('every call site that passes a caller revision to git', () => {
-    const root = repo();
-    try {
-      buildFullIndex({ projectRoot: root });
-      const bad = (site: string): string => `--output=${join(root, `pwned-${site}.txt`)}`;
+  let root = '';
+  const bad = (site: string): string => `--output=${join(root, `pwned-${site}.txt`)}`;
+  beforeAll(() => {
+    root = repo();
+    buildFullIndex({ projectRoot: root });
+  });
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+  afterEach(() => expect(written(root)).toEqual([]));
 
-      expect(changedFilesSince(root, bad('graph'))).toEqual([]);
-      const analysis = analyzeGraphImpact({ kind: 'gitref', ref: bad('engine') }, { projectRoot: root });
-      expect(analysis.normalizedTargets).toEqual([]);
-      expect(analysis.diagnostics.some((d) => d.startsWith('refused git revision'))).toBe(true);
-      expect(collectChangedPaths({ cwd: root, ref: bad('diff') }).isAvailable).toBe(false);
-      expect(getChangedFiles(root, { since: bad('changed') })).toEqual([]);
-      expect(getCommitSubjects(root, { since: bad('log') })).toEqual([]);
-      // `git show <rev>:./<path>`: the option's file is `<value>:./<path>`, so
-      // the directory it lands in is made here — without the guard git writes it.
-      mkdirSync(join(root, 'show-target:.', 'src'), { recursive: true });
-      expect(gitShowFile(root, `--output=${join(root, 'show-target')}`, 'src/a.ts')).toBeNull();
-      expect(existsSync(join(root, 'show-target:.', 'src', 'a.ts'))).toBe(false);
-      // `rev-parse` has no option that writes: guarded for one rule at every site.
-      expect(refExists(root, bad('rev'))).toBe(false);
-      expect(collectChangedPathsWithNeighbors(root, bad('smart'))).toEqual([]);
-
-      expect(written(root)).toEqual([]);
-      // The guarded sites still answer for an ordinary revision.
-      expect(changedFilesSince(root, 'HEAD')).toEqual(['src/a.ts']);
-      expect(getChangedFiles(root, { since: 'HEAD' })).toEqual(['src/a.ts']);
-      expect(analyzeGraphImpact({ kind: 'gitref', ref: 'HEAD' }, { projectRoot: root }).normalizedTargets).toEqual(['file:src/a.ts']);
-      expect(gitShowFile(root, 'HEAD', 'src/a.ts')).toBe('export const a = 1;\n');
-      expect(refExists(root, 'HEAD')).toBe(true);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+  test('graph changedFilesSince', () => {
+    expect(changedFilesSince(root, bad('graph'))).toEqual([]);
+    expect(changedFilesSince(root, 'HEAD')).toEqual(['src/a.ts']);
+  });
+  test('impact engine gitref input (says the revision was refused)', () => {
+    const analysis = analyzeGraphImpact({ kind: 'gitref', ref: bad('engine') }, { projectRoot: root });
+    expect(analysis.normalizedTargets).toEqual([]);
+    expect(analysis.diagnostics.some((d) => d.startsWith('refused git revision'))).toBe(true);
+    expect(analyzeGraphImpact({ kind: 'gitref', ref: 'HEAD' }, { projectRoot: root }).normalizedTargets).toEqual(['file:src/a.ts']);
+  });
+  test('CLI collectChangedPaths', () => {
+    expect(collectChangedPaths({ cwd: root, ref: bad('diff') }).isAvailable).toBe(false);
+  });
+  test('inspector getChangedFiles (the MCP task-context path)', () => {
+    expect(getChangedFiles(root, { since: bad('changed') })).toEqual([]);
+    expect(getChangedFiles(root, { since: 'HEAD' })).toEqual(['src/a.ts']);
+  });
+  test('inspector getCommitSubjects', () => {
+    expect(getCommitSubjects(root, { since: bad('log') })).toEqual([]);
+  });
+  test('inspector gitShowFile', () => {
+    // `git show <rev>:./<path>`: the option's file is `<value>:./<path>`, so
+    // the directory it lands in is made here — without the guard git writes it.
+    mkdirSync(join(root, 'show-target:.', 'src'), { recursive: true });
+    expect(gitShowFile(root, `--output=${join(root, 'show-target')}`, 'src/a.ts')).toBeNull();
+    expect(existsSync(join(root, 'show-target:.', 'src', 'a.ts'))).toBe(false);
+    expect(gitShowFile(root, 'HEAD', 'src/a.ts')).toBe('export const a = 1;\n');
+  });
+  test('inspector refExists (rev-parse has no option that writes: guarded for one rule at every site)', () => {
+    expect(refExists(root, bad('rev'))).toBe(false);
+    expect(refExists(root, 'HEAD')).toBe(true);
+  });
+  test('smart-context --since', () => {
+    expect(collectChangedPathsWithNeighbors(root, bad('smart'))).toEqual([]);
   });
 });
