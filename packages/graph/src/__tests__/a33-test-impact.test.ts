@@ -1,4 +1,6 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
+import * as nodeCrypto from 'node:crypto';
+import * as nodeFs from 'node:fs';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -512,6 +514,41 @@ describe('alpha.33 test impact: the analysis context (AD-3′, V12.12, V12.13)',
   test('a new file that imports something else only: the result stands', async () => {
     const r = await during((root) => write(root, 'src/fresh2.ts', "import { o } from './other';\nexport const f = o;\n"));
     expect(r.verdict).toBe('pass');
+  });
+});
+
+describe('alpha.33 test impact: the second observation is stat-only', () => {
+  test('with nothing changed it reads and hashes no source file', () => {
+    const root = project(chain());
+    try {
+      buildFullIndex({ projectRoot: root });
+      const source = sourceOf(root);
+      const obs = source.observe(['src/a.ts']);
+      const read = spyOn(nodeFs, 'readFileSync');
+      const hash = spyOn(nodeCrypto, 'createHash');
+      const out = obs.finish({ projectDirs: ['src'] });
+      const sourceReads = read.mock.calls.filter((c) => String(c[0]).startsWith(root));
+      read.mockRestore();
+      const hashes = hash.mock.calls.length;
+      hash.mockRestore();
+      expect(out).toEqual({ configuration: [], changes: [] });
+      expect(sourceReads).toEqual([]);
+      expect(hashes).toBe(0);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('a change is seen by its stat alone (same size)', () => {
+    const root = project(chain());
+    try {
+      buildFullIndex({ projectRoot: root });
+      const obs = sourceOf(root).observe(['src/a.ts']);
+      write(root, 'src/a.ts', 'export const a = 2;\n');
+      expect(obs.finish({ projectDirs: ['src'] }).changes.map((c) => [c.path, c.state])).toEqual([['src/a.ts', 'modified']]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 

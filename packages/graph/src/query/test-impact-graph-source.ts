@@ -1,4 +1,4 @@
-import { existsSync, statSync } from 'node:fs';
+import { type BigIntStats, existsSync, statSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import {
   analyzeTestImpact,
@@ -13,6 +13,8 @@ import {
   type ITestImpactWalk,
 } from '@shrkcrft/inspector';
 import { EdgeKind } from '../schema/edge-kind.ts';
+import type { IFileFingerprint } from '../schema/file-fingerprint.ts';
+import { walkGraphSources } from '../indexer/graph-walk.ts';
 import type { IGenerationRef } from '../store/generation-store.ts';
 import { readSourceFile } from '../store/file-fingerprint.ts';
 import { GraphStore, isGraphStoreCorruptError } from '../store/graph-store.ts';
@@ -127,7 +129,7 @@ export function createTestImpactGraphSource(options: ICreateTestImpactGraphSourc
       return out.sort((a, b) => (a.importer < b.importer ? -1 : a.importer > b.importer ? 1 : a.specifier < b.specifier ? -1 : 1));
     },
     observe(inputs) {
-      return observation(projectRoot, ref, options.baseline, inputs, importsOf);
+      return observation(projectRoot, options.baseline, api.snapshot().files, inputs, importsOf);
     },
   };
 }
@@ -178,8 +180,8 @@ function specifierMayName(u: IUnresolvedEntry, path: string, stem: string): bool
 
 function observation(
   projectRoot: string,
-  ref: IGenerationRef | undefined,
   baseline: IGraphFreshness | undefined,
+  fingerprints: ReadonlyMap<string, IFileFingerprint>,
   inputs: readonly string[],
   importsOf: (rel: string) => readonly string[],
 ): ITestImpactObservation {
@@ -190,6 +192,12 @@ function observation(
   for (const p of inputs) for (const f of configFilesAbove(nodePath.posix.dirname(p))) watched.add(f);
   const first = new Map<string, string>();
   for (const f of watched) first.set(f, signatureOf(nodePath.join(projectRoot, f)));
+  // The first observation of the source files is the generation's fingerprints;
+  // a file the read found behind the tree (stale index) is stat'ed now instead.
+  const firstSource = new Map<string, string>();
+  for (const rel of [...(baseline?.modified ?? []), ...(baseline?.added ?? []), ...(baseline?.deleted ?? [])]) {
+    firstSource.set(rel, signatureOf(nodePath.join(projectRoot, rel)));
+  }
 
   return {
     finish(scope): ITestImpactObservationResult {
@@ -201,18 +209,23 @@ function observation(
       for (const d of scope.projectDirs) for (const f of configFilesAbove(d)) if (!first.has(f)) above.add(f);
       for (const f of above) if (writtenAfter(nodePath.join(projectRoot, f), startMs)) configuration.add(f);
 
-      const before = baseline;
-      const now = detectGraphFreshness(projectRoot, ref ? { generation: ref } : {});
-      const known = (xs: readonly string[] | undefined): Set<string> => new Set(xs ?? []);
+      // The second observation: a stat-only walk over the files the freshness
+      // walk lists. No file is read or hashed here; a changed stat is a change.
       const changes: Array<{ path: string; state: 'added' | 'modified' | 'deleted'; imports?: readonly string[] }> = [];
-      const fresh = (now: readonly string[], was: Set<string>): string[] => now.filter((p) => !was.has(p));
-      for (const p of fresh(now.modified, known(before?.modified))) changes.push({ path: p, state: 'modified', imports: importsOf(p) });
-      for (const p of fresh(now.added, known(before?.added))) changes.push({ path: p, state: 'added', imports: importsOf(p) });
-      for (const p of fresh(now.deleted, known(before?.deleted))) changes.push({ path: p, state: 'deleted' });
-      if (!now.hasIndex) configuration.add('code-graph index (unreadable at the second observation)');
-      else {
-        for (const c of fresh(now.configChanged ?? [], known(before?.configChanged))) configuration.add(c);
-        for (const c of fresh(now.packagesChanged, known(before?.packagesChanged))) configuration.add(`package ${c}`);
+      const seen = new Set<string>();
+      walkGraphSources(projectRoot, {}, (_abs, rel, st) => {
+        seen.add(rel);
+        const sig = statSignature(st);
+        const was = firstSource.get(rel) ?? sigOfFingerprint(fingerprints.get(rel));
+        if (was === undefined) changes.push({ path: rel, state: 'added' });
+        else if (was !== sig) changes.push({ path: rel, state: 'modified' });
+      });
+      for (const rel of firstSource.keys()) if (!seen.has(rel) && firstSource.get(rel) !== 'absent') changes.push({ path: rel, state: 'deleted' });
+      for (const rel of fingerprints.keys()) if (!seen.has(rel) && !firstSource.has(rel)) changes.push({ path: rel, state: 'deleted' });
+      // A changed file has its imports resolved with the graph's own resolver (read once, only for what changed).
+      for (const c of changes) {
+        if (c.state === 'deleted') continue;
+        (c as { imports?: readonly string[] }).imports = importsOf(c.path);
       }
       changes.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
       return { configuration: [...configuration].sort(), changes };
@@ -229,6 +242,14 @@ function configFilesAbove(dir: string): string[] {
     d = nodePath.posix.dirname(d);
   }
   return out;
+}
+
+function statSignature(st: BigIntStats): string {
+  return `${st.mtimeNs}:${st.ctimeNs}:${st.size}:${st.ino}`;
+}
+
+function sigOfFingerprint(fp: IFileFingerprint | undefined): string | undefined {
+  return fp ? `${fp.mtimeNs}:${fp.ctimeNs}:${fp.sizeBytes}:${fp.ino}` : undefined;
 }
 
 function signatureOf(abs: string): string {
