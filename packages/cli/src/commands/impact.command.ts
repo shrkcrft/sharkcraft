@@ -365,8 +365,8 @@ async function runViaGraph(args: ParsedArgs): Promise<number> {
   }
   process.stdout.write(header(`Impact (graph): ${target ?? symbol ?? files.join(',') ?? since}`));
   process.stdout.write(`  risk: ${analysis.risk}\n`);
-  process.stdout.write(`  direct dependents: ${analysis.directDependents.length}\n`);
-  process.stdout.write(`  transitive dependents: ${analysis.transitiveDependents.length}\n`);
+  process.stdout.write(`  direct dependents: ${analysis.totalDirect}\n`);
+  process.stdout.write(`  transitive dependents: ${analysis.totalTransitive}${analysis.depthLimited ? ' (depth-limited: a lower bound)' : ''}\n`);
   process.stdout.write(`  affected symbols: ${analysis.affectedSymbols.length}\n`);
   process.stdout.write(`  caller files: ${analysis.affectedCallerFiles.length}\n`);
   process.stdout.write(`  affected packages: ${analysis.affectedPackages.length}\n`);
@@ -562,7 +562,7 @@ export const impactCommand: ICommandHandler = {
       return runImpactBaseline({ ...args, positional: args.positional.slice(1) });
     }
     // --via-graph: route through @shrkcrft/impact-engine for the v3
-    // graph-backed payload (sharkcraft.graph-impact-analysis/v3). Keeps
+    // graph-backed payload (sharkcraft.graph-impact-analysis/v4). Keeps
     // the legacy v2 inspector path as the default so existing
     // consumers don't shift.
     if (args.flags.has('via-graph')) {

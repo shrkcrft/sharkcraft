@@ -21,6 +21,9 @@ function fixtureAnalysis(): IGraphImpactAnalysis {
       { id: 'file:packages/bar/src/use.ts', label: 'use.ts', kind: 'file', path: 'packages/bar/src/use.ts' },
     ],
     transitiveDependents: [],
+    totalDirect: 1,
+    totalTransitive: 0,
+    depthLimited: false,
     affectedSymbols: [],
     affectedCallerFiles: [],
     affectedPackages: ['@x/foo', '@x/bar'],
@@ -131,6 +134,8 @@ describe('diffImpactReports', () => {
         { id: 'file:packages/extra/use.ts', label: 'use', kind: 'file', path: 'p/extra.ts' },
         { id: 'file:packages/extra2/use.ts', label: 'use', kind: 'file', path: 'p/extra2.ts' },
       ],
+      // The count is the true total (alpha.33 WP2), not the capped list's length.
+      totalDirect: 3,
     };
     const next = snapshotImpactAnalysis(inflated, 'x');
     const delta = diffImpactReports(base, next);

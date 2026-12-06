@@ -1,5 +1,5 @@
 import * as nodePath from 'node:path';
-import { runGitLines } from '@shrkcrft/shared';
+import { isSafeGitRevision, runGitLines } from '@shrkcrft/shared';
 
 /**
  * CLI-side `--since <ref>` helper. Thin wrapper over a two-dot `git diff
@@ -117,6 +117,9 @@ export function collectChangedPaths(opts: {
   // changes and the working tree relative to <ref>. `runGitLines` is
   // shell-free + high-maxBuffer, so a large changeset no longer ENOBUFS-crashes
   // the `impact --deleted` orphan check (this is its only write-safety guard).
+  if (!isSafeGitRevision(ref)) {
+    return { ref, changed: [], deleted: [], isAvailable: false, error: `refused git revision "${ref}" (git would read it as an option)` };
+  }
   const out = runGitLines(opts.cwd, ['diff', '--name-status', ref]);
   if (!out.ok) {
     return {

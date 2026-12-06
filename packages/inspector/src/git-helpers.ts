@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import * as nodePath from 'node:path';
+import { isSafeGitRevision } from '@shrkcrft/shared';
 import { detectProjectRoot } from '@shrkcrft/workspace';
 
 export interface IGitChangedOptions {
@@ -115,6 +116,9 @@ export function getChangedFiles(cwd: string, opts: IGitChangedOptions = {}): str
   const prefix = gitPrefix(root);
   const args = ['-c', 'diff.relative=false', 'diff', '--name-only'];
   if (opts.staged) args.push('--cached');
+  // A revision git would read as an option (`--output=<file>`) is refused:
+  // no git runs, as for a bad ref (refExists tells the two apart for a gate).
+  if (opts.since && !isSafeGitRevision(opts.since)) return [];
   if (opts.since) args.push(opts.since);
   const a = runGit(root, args);
   const set = new Set<string>();
@@ -150,7 +154,7 @@ export function getChangedFiles(cwd: string, opts: IGitChangedOptions = {}): str
  * (a false verified-nothing) over a typo'd ref.
  */
 export function refExists(cwd: string, ref: string): boolean {
-  if (!ref) return false;
+  if (!isSafeGitRevision(ref)) return false;
   const r = runGit(cwd, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]);
   return r.ok && r.stdout.trim().length > 0;
 }
@@ -168,6 +172,7 @@ export function refExists(cwd: string, ref: string): boolean {
  * provide/register.
  */
 export function gitShowFile(cwd: string, ref: string, relPath: string): string | null {
+  if (!isSafeGitRevision(ref)) return null;
   const r = runGit(changedScopeRoot(cwd), ['show', `${ref}:./${relPath.replace(/^\.\//, '')}`]);
   return r.ok ? r.stdout : null;
 }
@@ -229,7 +234,7 @@ export interface ICommitInfo {
  * entries with the commit that surfaced them ("why this entry now").
  */
 export function getCommitSubjects(cwd: string, opts: { since: string }): ICommitInfo[] {
-  if (!isGitRepo(cwd)) return [];
+  if (!isGitRepo(cwd) || !isSafeGitRevision(opts.since)) return [];
   const range = `${opts.since}..HEAD`;
   // NUL-delimited records: \0<hash>\t<subject> then one file path per line.
   const r = runGit(cwd, [

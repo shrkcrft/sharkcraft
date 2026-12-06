@@ -258,8 +258,8 @@ Every payload self-describes via a `schema` field:
 | `sharkcraft.graph/v2` | graph store + manifest (generations, [graph-store.md](graph-store.md)) |
 | `sharkcraft.graph-search/v1` | `get_graph_search` |
 | `sharkcraft.graph-context/v1` | `get_graph_context` (+ bridge + framework subobjects) |
-| `sharkcraft.graph-impact/v1` | `get_graph_impact` (basic) |
-| `sharkcraft.graph-impact-analysis/v3` | `get_graph_impact_analysis` (full) |
+| `sharkcraft.graph-impact/v2` | `get_graph_impact` / `shrk graph impact` (one reverse closure, never cut; lists display-capped with `totalDirect` / `totalTransitive` / `totalReached`) |
+| `sharkcraft.graph-impact-analysis/v4` | `get_graph_impact_analysis` / `shrk graph impact --full` (same closure; true counts in `totalDirect` / `totalTransitive`, `truncations` count entries a display cap left out, `depthLimited` marks counts that are a lower bound) |
 | `sharkcraft.graph-callers/v1` | `get_graph_callers` |
 | `sharkcraft.rule-graph/v1` | bridge store + manifest |
 | `sharkcraft.rule-graph-for-file/v1` | `get_rules_for_file` |

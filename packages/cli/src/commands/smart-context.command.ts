@@ -15,7 +15,7 @@ import {
   type IEnhancementStageResult,
 } from '@shrkcrft/ai';
 import { buildContext } from '@shrkcrft/context';
-import { runGitLines } from '@shrkcrft/shared';
+import { isSafeGitRevision, runGitLines } from '@shrkcrft/shared';
 import { EdgeKind, GraphQueryApi, GraphStore, NodeKind, type INode } from '@shrkcrft/graph';
 import {
   buildProjectOverview,
@@ -2719,7 +2719,9 @@ function isSemanticAutomationDisabled(): boolean {
  * the focused bundle covers the diff *and* the places it likely
  * ripples through. Empty array on git failure or no-graph.
  */
-function collectChangedPathsWithNeighbors(cwd: string, gitRef: string): string[] {
+export function collectChangedPathsWithNeighbors(cwd: string, gitRef: string): string[] {
+  // A revision git would read as an option (`--output=<file>`) is refused.
+  if (!isSafeGitRevision(gitRef)) return [];
   // `runGitLines` is shell-free + high-maxBuffer, so a large changeset can't
   // ENOBUFS-crash the feedback bundle. (It also keeps the CLI on
   // `node:child_process` rather than `Bun.*`, which the compat-node preflight

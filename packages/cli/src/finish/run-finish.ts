@@ -1025,8 +1025,8 @@ async function impactSummary(cwd: string, changedFiles: readonly string[]): Prom
     return {
       ran: true,
       risk: analysis.risk,
-      directDependents: analysis.directDependents.length,
-      transitiveDependents: analysis.transitiveDependents.length,
+      directDependents: analysis.totalDirect,
+      transitiveDependents: analysis.totalTransitive,
     };
   } catch (e) {
     return { ran: false, note: `impact summary unavailable: ${e instanceof Error ? e.message : String(e)}` };

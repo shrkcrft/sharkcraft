@@ -268,7 +268,7 @@ describe('graph code-intelligence CLI subverbs', () => {
       const out = cap.restore();
       expect(code).toBe(0);
       const json = JSON.parse(out);
-      expect(json.schema).toBe('sharkcraft.graph-impact/v1');
+      expect(json.schema).toBe('sharkcraft.graph-impact/v2');
       expect(json.directDependents).toEqual([]);
     } finally {
       rmSync(root, { recursive: true, force: true });
@@ -285,7 +285,7 @@ describe('graph code-intelligence CLI subverbs', () => {
       const out = cap.restore();
       expect(code).toBe(0);
       const json = JSON.parse(out);
-      expect(json.schema).toBe('sharkcraft.graph-impact/v1');
+      expect(json.schema).toBe('sharkcraft.graph-impact/v2');
       expect(json.directDependents.some((d: { path?: string }) => d.path === 'packages/p/src/consumer.ts')).toBe(true);
     } finally {
       rmSync(root, { recursive: true, force: true });

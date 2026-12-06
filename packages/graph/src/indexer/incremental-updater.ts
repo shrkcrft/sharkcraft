@@ -1,7 +1,7 @@
 import { statSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import type { IVerdictCoverage } from '@shrkcrft/core';
-import { runGitLines } from '@shrkcrft/shared';
+import { isSafeGitRevision, runGitLines } from '@shrkcrft/shared';
 import type { IGraphManifest } from '../schema/manifest.ts';
 import type { IGenerationRef } from '../store/generation-store.ts';
 import { isFingerprintStatTrusted, sha1OfFile } from '../store/file-fingerprint.ts';
@@ -313,5 +313,7 @@ export function detectChangedAndDeleted(projectRoot: string): {
 export function changedFilesSince(projectRoot: string, ref: string): readonly string[] {
   // Shell-free + high-maxBuffer: a large changeset no longer ENOBUFS-crashes
   // the incremental graph update. Failure → [] (caller falls back to a full scan).
+  // A ref that git would read as an option (`--output=<file>`) is refused.
+  if (!isSafeGitRevision(ref)) return [];
   return runGitLines(projectRoot, ['diff', '--name-only', ref]).lines;
 }

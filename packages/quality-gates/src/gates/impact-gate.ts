@@ -81,10 +81,10 @@ export function impactGate(projectRoot: string, options: IImpactGateOptions = {}
   const status = rank >= failThreshold ? 'fail' : rank >= (RISK_RANK['high'] ?? 2) ? 'warn' : 'pass';
   const message =
     status === 'fail'
-      ? `Risk: ${analysis.risk}. ${analysis.directDependents.length} direct dependents.`
+      ? `Risk: ${analysis.risk}. ${analysis.totalDirect} direct dependents.`
       : status === 'warn'
         ? advisoryOnly
-          ? `Risk: ${analysis.risk} (advisory — pre-existing blast radius, ${analysis.directDependents.length} direct dependents). Validate broadly; \`--fail-on ${analysis.risk === 'critical' ? 'critical' : 'high'}\` to block.`
+          ? `Risk: ${analysis.risk} (advisory — pre-existing blast radius, ${analysis.totalDirect} direct dependents). Validate broadly; \`--fail-on ${analysis.risk === 'critical' ? 'critical' : 'high'}\` to block.`
           : `Risk: ${analysis.risk}. Review the validation scope.`
         : `Risk: ${analysis.risk}. Looks safe.`;
   return {
@@ -95,8 +95,8 @@ export function impactGate(projectRoot: string, options: IImpactGateOptions = {}
     details: {
       risk: analysis.risk,
       reasons: analysis.riskReasons,
-      direct: analysis.directDependents.length,
-      transitive: analysis.transitiveDependents.length,
+      direct: analysis.totalDirect,
+      transitive: analysis.totalTransitive,
       publicApiTouched: analysis.publicApiTouched,
       validationScope: analysis.validationScope,
     },

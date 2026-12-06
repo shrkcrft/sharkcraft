@@ -58,6 +58,7 @@
     "@shrkcrft/importer": "workspace:*",
     "@shrkcrft/plugin-api": "workspace:*",
     "@shrkcrft/dashboard-api": "workspace:*",
+    "@shrkcrft/shared": "workspace:*",
     "typescript": "^5.6.0"
   },
   "publishConfig": {

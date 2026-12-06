@@ -8,6 +8,7 @@ import type { INode } from '../schema/node.ts';
 import { NodeKind } from '../schema/node-kind.ts';
 import { GraphStore } from '../store/graph-store.ts';
 import type { IGenerationRef } from '../store/generation-store.ts';
+import type { IReverseClosure, IReverseClosureEntry } from './reverse-closure-model.ts';
 import { isFingerprintStatTrusted, sha1OfFile } from '../store/file-fingerprint.ts';
 import { isContainedRelPath } from '../indexer/graph-source-path.ts';
 import { findFileCycles, type IFileCycle, type IFindFileCyclesOptions } from './cycle-detection.ts';
@@ -190,6 +191,11 @@ export class GraphQueryApi {
     this.symbolByName = symbolByName;
     this.outByFrom = outByFrom;
     this.inByTo = inByTo;
+  }
+
+  /** The snapshot this API answers from (read-only), e.g. to build a joined view over the same generation. */
+  snapshot(): IGraphSnapshot {
+    return this.snap;
   }
 
   /**
@@ -776,6 +782,109 @@ export class GraphQueryApi {
       return this.packageDependents(anchor.id.replace(/^package:/, ''));
     }
     return [...this.importersOf(anchor.id)];
+  }
+
+  /**
+   * THE reverse closure — the one walk behind `graph impact` (CLI and MCP),
+   * the impact engine and test impact (plan §14.1):
+   *
+   *  - a file reaches its importers (every import kind: value, type-only,
+   *    dynamic, `require`, side-effect, `export … from`), and so on from each;
+   *  - a symbol root reaches the files that reference, call or subtype it
+   *    (without its declaring file), else its declaring file's importers; from
+   *    there, as files;
+   *  - a package reaches the packages that depend on it, at every depth; package
+   *    walks never cross into files.
+   *
+   * Distance is the shortest number of edges from any root. With
+   * `attribution`, `via` is the root at that distance (the smallest id among
+   * ties) and `viaCount` the number of tied roots; without it the walk is
+   * linear in the edges it crosses. The seen set ends cycles; `maxDepth` is
+   * optional. There is no display limit: callers cap what they print and
+   * report the true totals.
+   */
+  reverseClosure(roots: readonly INode[], opts: { maxDepth?: number; attribution?: boolean } = {}): IReverseClosure {
+    const maxDepth = opts.maxDepth !== undefined && opts.maxDepth > 0 ? Math.floor(opts.maxDepth) : Number.POSITIVE_INFINITY;
+    const attribution = opts.attribution === true;
+    const rootIds = new Set(roots.map((r) => r.id));
+    const distanceOf = new Map<string, number>();
+    // Root sets only when attribution is asked for. A node reached from one
+    // parent shares that parent's set; only a union across parents copies, so
+    // a fan-out from one hub costs one set, not one per node.
+    const rootsOf = new Map<string, ReadonlySet<string>>();
+    const layers: string[][] = [];
+    const next = (node: INode, isRoot: boolean): readonly INode[] => {
+      if (node.kind === NodeKind.Package) return this.packageDependents(node.id.replace(/^package:/, ''));
+      if (isRoot && node.kind === NodeKind.Symbol) return this.directDependentsOf(node);
+      if (node.kind === NodeKind.File) return this.importersOf(node.id);
+      return [];
+    };
+    const EMPTY: ReadonlySet<string> = new Set();
+    let frontier: Array<{ node: INode; roots: ReadonlySet<string>; isRoot: boolean }> = roots.map((r) => ({
+      node: r,
+      roots: attribution ? new Set([r.id]) : EMPTY,
+      isRoot: true,
+    }));
+    let depth = 0;
+    let depthLimited = false;
+    while (frontier.length > 0) {
+      if (depth >= maxDepth) {
+        depthLimited = frontier.some(({ node, isRoot }) =>
+          next(node, isRoot).some((d) => !rootIds.has(d.id) && !distanceOf.has(d.id)),
+        );
+        break;
+      }
+      const layer = new Map<string, { node: INode; roots: ReadonlySet<string>; owned: boolean }>();
+      for (const { node, roots: from, isRoot } of frontier) {
+        for (const dep of next(node, isRoot)) {
+          if (rootIds.has(dep.id) || distanceOf.has(dep.id)) continue;
+          const cur = layer.get(dep.id);
+          if (!cur) {
+            layer.set(dep.id, { node: dep, roots: from, owned: false });
+          } else if (attribution && cur.roots !== from) {
+            let missing = false;
+            for (const r of from) {
+              if (!cur.roots.has(r)) {
+                missing = true;
+                break;
+              }
+            }
+            if (missing) {
+              const union = cur.owned ? (cur.roots as Set<string>) : new Set(cur.roots);
+              for (const r of from) union.add(r);
+              cur.roots = union;
+              cur.owned = true;
+            }
+          }
+        }
+      }
+      depth += 1;
+      const ids = [...layer.keys()].sort();
+      if (ids.length > 0) layers.push(ids);
+      for (const [id, { roots: rs }] of layer) {
+        distanceOf.set(id, depth);
+        if (attribution) rootsOf.set(id, rs);
+      }
+      frontier = [...layer.values()].map(({ node, roots: rs }) => ({ node, roots: rs, isRoot: false }));
+    }
+    const reached = new Map<string, IReverseClosureEntry>();
+    const viaCache = new Map<ReadonlySet<string>, { via: string; viaCount: number }>();
+    for (const [id, d] of distanceOf) {
+      if (!attribution) {
+        reached.set(id, { id, distance: d });
+        continue;
+      }
+      const rs = rootsOf.get(id)!;
+      let v = viaCache.get(rs);
+      if (!v) {
+        let min: string | undefined;
+        for (const r of rs) if (min === undefined || r < min) min = r;
+        v = { via: min!, viaCount: rs.size };
+        viaCache.set(rs, v);
+      }
+      reached.set(id, { id, distance: d, via: v.via, viaCount: v.viaCount });
+    }
+    return { reached, layers, depthLimited };
   }
 
   /** The file that declares a symbol (the `declares-symbol` source), if known. */

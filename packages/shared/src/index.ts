@@ -6,3 +6,4 @@
 export const SHARKCRAFT_VERSION = '0.1.0-alpha.32';
 
 export { runGitLines, type IGitLinesResult } from './run-git-lines.ts';
+export { isSafeGitRevision } from './git-revision.ts';
