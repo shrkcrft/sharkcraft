@@ -14,9 +14,10 @@
 >    extractor re-uses `buildSymbolIndex` from inspector; placing
 >    graph above keeps SharkCraft's "lower-cannot-import-higher" rule
 >    intact.
-> 2. **JSONL writes wipe per-kind files** on every snapshot rewrite.
->    This is the simplest correctness guarantee — kinds that become
->    empty after a delete don't survive across writes.
+> 2. **The store and its refresh were redesigned in alpha.33:** immutable
+>    generations behind sequence-numbered pointers, an incremental refresh
+>    equal to a full build, and bounded reads. The store sections below are
+>    the original design; [`graph-store.md`](graph-store.md) is current.
 
 ## 1. Why this exists
 

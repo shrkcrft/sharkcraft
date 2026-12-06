@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildFullIndex } from '@shrkcrft/graph';
+import { buildFullIndex, currentTsconfigPathsDigest, GraphStore } from '@shrkcrft/graph';
 import { inspectSharkcraft } from '@shrkcrft/inspector';
 import { isColumnarTable, expandColumnar } from '@shrkcrft/compress';
 import { ALL_TOOLS } from '../tools/index.ts';
@@ -45,6 +45,20 @@ function setupFixture(): string {
 async function ctxFor(root: string) {
   const inspection = await inspectSharkcraft({ cwd: root });
   return { cwd: root, inspection };
+}
+
+/** An index of an empty tree, published by the real store writer. */
+function writeEmptyGraph(root: string): void {
+  new GraphStore(root).writeSnapshot([], [], [], {
+    projectRoot: root,
+    lastIndexedAt: new Date().toISOString(),
+    lastIndexDurationMs: 0,
+    filesIndexed: 0,
+    nodesByKind: {},
+    edgesByKind: {},
+    workspacePackages: [],
+    tsconfigPathsDigest: currentTsconfigPathsDigest(root),
+  });
 }
 
 describe('r65 graph mcp tools', () => {
@@ -95,7 +109,7 @@ describe('r65 graph mcp tools', () => {
       expect(result.isError).not.toBe(true);
       const data = result.data as { state: string; fileCount: number; schema: string };
       expect(data.state).toBe('fresh');
-      expect(data.schema).toBe('sharkcraft.graph/v1');
+      expect(data.schema).toBe('sharkcraft.graph/v2');
       expect(data.fileCount).toBe(2);
     } finally {
       rmSync(root, { recursive: true, force: true });
@@ -553,21 +567,10 @@ describe('round-6 read-only MCP tools', () => {
   test('get_code_intelligence_state returns the full check set in one shot', async () => {
     const root = mkdtempSync(join(tmpdir(), 'shrk-mcp-ci-state-'));
     try {
-      mkdirSync(join(root, '.sharkcraft', 'graph'), { recursive: true });
-      writeFileSync(
-        join(root, '.sharkcraft', 'graph', 'meta.json'),
-        JSON.stringify({
-          schema: 'sharkcraft.graph/v1',
-          lastIndexedAt: new Date().toISOString(),
-          filesIndexed: 1,
-          nodesByKind: { file: 1 },
-          edgesByKind: {},
-        }),
-      );
-      // A COMPLETE store: the graph verdict now comes from working-tree
-      // divergence, and a store missing `files.json` cannot be measured — it
-      // reports "not verified" rather than inventing a verdict from the age.
-      writeFileSync(join(root, '.sharkcraft', 'graph', 'files.json'), '{}');
+      // A COMPLETE store, written by the real writer: the graph verdict comes
+      // from working-tree divergence, which needs the stored fingerprints and
+      // the resolver configuration the index was built with.
+      writeEmptyGraph(root);
       const ctx = { cwd: root, inspection: { projectRoot: root } };
       const tool = ALL_TOOLS.find((t) => t.name === 'get_code_intelligence_state')!;
       expect(tool).toBeDefined();
@@ -591,18 +594,7 @@ describe('round-6 read-only MCP tools', () => {
   test('get_code_intelligence_state honours checkId + only filters', async () => {
     const root = mkdtempSync(join(tmpdir(), 'shrk-mcp-ci-state-filter-'));
     try {
-      mkdirSync(join(root, '.sharkcraft', 'graph'), { recursive: true });
-      writeFileSync(
-        join(root, '.sharkcraft', 'graph', 'meta.json'),
-        JSON.stringify({
-          schema: 'sharkcraft.graph/v1',
-          lastIndexedAt: new Date().toISOString(),
-          filesIndexed: 1,
-          nodesByKind: { file: 1 },
-          edgesByKind: {},
-        }),
-      );
-      writeFileSync(join(root, '.sharkcraft', 'graph', 'files.json'), '{}');
+      writeEmptyGraph(root);
       const ctx = { cwd: root, inspection: { projectRoot: root } };
       const tool = ALL_TOOLS.find((t) => t.name === 'get_code_intelligence_state')!;
       const result = await tool.handler(

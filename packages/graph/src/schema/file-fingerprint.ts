@@ -1,15 +1,25 @@
 /**
- * Per-file fingerprint used for incremental indexing.
+ * Per-file fingerprint used for incremental indexing and freshness.
  *
- * MVP uses mtime + sha1(content). Falling back to sha1-only is fine when
- * mtime is unreliable (e.g., docker bind mounts on Linux). The store keeps
- * both so the comparison is cheap.
+ * A file is trusted as unchanged only when its modification time, change time
+ * (both in nanoseconds), size and inode all equal the stored ones; otherwise
+ * its SHA-1 decides (`isFingerprintStatTrusted` in the store). Every write
+ * through the filesystem moves the change time and no unprivileged process can
+ * set it back, so a same-size edit with a restored modification time is still
+ * seen. The nanosecond and inode fields are decimal strings: they exceed the
+ * safe integer range of a JSON number.
  */
 export interface IFileFingerprint {
   /** Project-relative path. */
   path: string;
-  /** ms since epoch. */
+  /** Modification time, whole ms since epoch (display; the trust rule reads `mtimeNs`). */
   mtime: number;
+  /** Modification time, ns since epoch, decimal string. */
+  mtimeNs: string;
+  /** Change time (inode change), ns since epoch, decimal string. */
+  ctimeNs: string;
+  /** Inode number, decimal string. */
+  ino: string;
   /** SHA-1 of file contents, hex. */
   sha1: string;
   /** File size in bytes. */

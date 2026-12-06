@@ -1,0 +1,385 @@
+import type { IGraphManifest } from '../schema/manifest.ts';
+import type { IGraphSnapshot } from '../schema/graph-snapshot.ts';
+import type { IGenerationRef, IGenerationWriter } from '../store/generation-store.ts';
+import { PublishOutcome } from '../store/generation-store.ts';
+import { GraphStore } from '../store/graph-store.ts';
+import { acquireWriterLock, LockAcquireOutcome, removeLockLeftovers } from '../store/writer-lock.ts';
+import { checkGraphDeadline, type GraphDeadline, isGraphDeadlineExceeded } from './graph-deadline.ts';
+import {
+  buildGraphInMemory,
+  type IFullBuildOptions,
+  type IInMemoryGraph,
+  manifestFieldsOf,
+  readGraphBuildInputs,
+} from './graph-build.ts';
+import { applyIncrementalUpdate } from './graph-incremental.ts';
+import { detectGraphFreshness, graphFreshnessBehind, type IGraphFreshness } from './incremental-updater.ts';
+
+/** What a reader or writer can say about the index it used. */
+export enum GraphIndexState {
+  /** The pinned generation matches the working tree; nothing was written. */
+  Current = 'current',
+  /** A refresh published a new generation that matches the tree as read. */
+  Refreshed = 'refreshed',
+  /** A full build published a new generation. */
+  Rebuilt = 'rebuilt',
+  /** Behind the tree and not refreshed (too large for a read, configuration changed, or superseded). */
+  Stale = 'stale',
+  Missing = 'missing',
+  Corrupt = 'corrupt',
+  /** The refresh did not finish before its deadline; nothing was published. */
+  RefreshTimedOut = 'refresh-timed-out',
+  /** Another writer held the lock until the deadline. */
+  LockTimeout = 'lock-timeout',
+}
+
+export enum GraphRefreshMode {
+  /** A read verb's refresh: bounded by a deadline, never a full rebuild. */
+  Read = 'read',
+  /** `graph index --changed`: incremental, or a full build past the crossover / on a configuration change. */
+  Changed = 'changed',
+  /** `graph index`: always a full build. */
+  Full = 'full',
+}
+
+export interface IGraphRefreshRequest {
+  projectRoot: string;
+  mode: GraphRefreshMode;
+  /** Recorded with the writer (which command is writing). */
+  command: string;
+  /** Absolute epoch ms; bounds the lock wait too. Undefined: no deadline. */
+  deadline?: GraphDeadline;
+  /** Lock wait when there is no deadline (default 10 minutes). */
+  lockWaitMs?: number;
+  /** Read mode: a drift larger than this is not attempted (answer NOT VERIFIED at once). */
+  readDriftLimit?: number;
+  /** Changed mode: a drift larger than this takes the full build. */
+  crossoverFiles?: number;
+  /** Explicit paths instead of a freshness walk (`--since`, `updateChanged`). */
+  explicit?: { changed: readonly string[]; deleted: readonly string[] };
+  /** Return the published (or pinned) graph in memory, so the caller does not load it again. */
+  keepSnapshot?: boolean;
+  full?: IFullBuildOptions;
+}
+
+export interface IGraphRefreshResult {
+  state: GraphIndexState;
+  /** The generation to analyze: the new one, or the pinned one when nothing was published. */
+  generation?: IGenerationRef;
+  /** `generation` in memory, when `keepSnapshot` and it was loaded or built. */
+  snapshot?: IGraphSnapshot;
+  manifest?: IGraphManifest;
+  /** The freshness measured against the pinned generation before acting. */
+  freshness?: IGraphFreshness;
+  updated: string[];
+  deleted: string[];
+  skipped: string[];
+  restitched: string[];
+  durationMs: number;
+  reason?: string;
+  /** Wall time per phase (ms), for the deadline overshoot measurements. */
+  phasesMs: Record<string, number>;
+}
+
+/**
+ * Default bounds (set from the post-optimization measurements, plan §16, M-d).
+ * `SHRK_GRAPH_READ_DRIFT_LIMIT` / `SHRK_GRAPH_CROSSOVER_FILES` override them
+ * (used to measure both paths at every drift size).
+ */
+export const GRAPH_READ_DRIFT_LIMIT = 2000;
+export const GRAPH_CROSSOVER_FILES = 12000;
+
+function envNumber(name: string): number | undefined {
+  const v = Number(process.env[name] ?? '');
+  return Number.isFinite(v) && v > 0 ? v : undefined;
+}
+const DEFAULT_LOCK_WAIT_MS = 10 * 60 * 1000;
+/** Pruning is skipped when less than this remains before the deadline. */
+const PRUNE_MARGIN_MS = 500;
+
+/**
+ * THE writer entry point of the code graph — every refresh and build goes
+ * through it: a read verb's bounded refresh, `graph index --changed` and
+ * `graph index` (also under `--watch`).
+ *
+ * Under the writer lock, a writer registers, confirms the pointer it builds on,
+ * builds a generation apart and publishes it with the exclusive pointer link.
+ * Past the deadline it stops between units and publishes nothing. When the
+ * tree already matches the pinned generation nothing is written (no lock, no
+ * new pointer, no new generation).
+ */
+export function refreshGraphIndex(req: IGraphRefreshRequest): IGraphRefreshResult {
+  const t0 = Date.now();
+  const phases: Record<string, number> = {};
+  let phaseStart = t0;
+  const mark = (name: string): void => {
+    const now = Date.now();
+    phases[name] = (phases[name] ?? 0) + (now - phaseStart);
+    phaseStart = now;
+  };
+  const result = (state: GraphIndexState, extra: Partial<IGraphRefreshResult> = {}): IGraphRefreshResult => ({
+    state,
+    updated: [],
+    deleted: [],
+    skipped: [],
+    restitched: [],
+    ...extra,
+    durationMs: Date.now() - t0,
+    phasesMs: phases,
+  });
+  const store = new GraphStore(req.projectRoot);
+  const deadline = req.deadline;
+
+  let ref: IGenerationRef | undefined;
+  try {
+    ref = store.current();
+  } catch (err) {
+    if (req.mode === GraphRefreshMode.Read) return result(GraphIndexState.Corrupt, { reason: (err as Error).message });
+  }
+  if (req.mode === GraphRefreshMode.Full || (ref === undefined && req.mode === GraphRefreshMode.Changed)) {
+    return locked(store, req, t0, (writerBase) => fullBuild(store, req, writerBase, mark), result);
+  }
+  if (ref === undefined) return result(GraphIndexState.Missing);
+
+  let freshness: IGraphFreshness | undefined;
+  const measure = (at: IGenerationRef): IGraphFreshness | undefined => {
+    if (req.explicit) return undefined;
+    const f = detectGraphFreshness(req.projectRoot, { generation: at, deadline });
+    mark('freshness');
+    return f;
+  };
+  try {
+    freshness = measure(ref);
+  } catch (err) {
+    if (isGraphDeadlineExceeded(err)) return result(GraphIndexState.RefreshTimedOut, { generation: ref, reason: 'freshness walk' });
+    throw err;
+  }
+  if (freshness && !freshness.hasIndex) {
+    if (req.mode === GraphRefreshMode.Read) {
+      return result(GraphIndexState.Corrupt, { generation: ref, freshness, reason: freshness.unreadable });
+    }
+    return locked(store, req, t0, (writerBase) => fullBuild(store, req, writerBase, mark), result);
+  }
+  if (freshness && graphFreshnessBehind(freshness) === 0) {
+    return result(GraphIndexState.Current, { generation: ref, freshness });
+  }
+  const needsFull = (f: IGraphFreshness | undefined): boolean =>
+    f !== undefined && (f.packagesChanged.length > 0 || (f.configChanged?.length ?? 0) > 0);
+  const driftOf = (f: IGraphFreshness | undefined): number =>
+    f ? f.modified.length + f.added.length + f.deleted.length : (req.explicit?.changed.length ?? 0) + (req.explicit?.deleted.length ?? 0);
+  if (req.mode === GraphRefreshMode.Read) {
+    if (needsFull(freshness)) {
+      return result(GraphIndexState.Stale, {
+        generation: ref,
+        freshness,
+        reason: 'the graph configuration changed (tsconfig path aliases or workspace packages); a full `shrk graph index` is needed',
+      });
+    }
+    const limit = req.readDriftLimit ?? envNumber('SHRK_GRAPH_READ_DRIFT_LIMIT') ?? GRAPH_READ_DRIFT_LIMIT;
+    if (driftOf(freshness) > limit) {
+      return result(GraphIndexState.Stale, {
+        generation: ref,
+        freshness,
+        reason: `${driftOf(freshness)} changed files exceed what a read refreshes (${limit}); run \`shrk graph index --changed\``,
+      });
+    }
+  }
+
+  const lockDeadline = deadline ?? t0 + (req.lockWaitMs ?? DEFAULT_LOCK_WAIT_MS);
+  const acq = acquireWriterLock(store.storeDir, req.command, lockDeadline);
+  mark('lock');
+  if (acq.outcome !== LockAcquireOutcome.Acquired) {
+    return result(GraphIndexState.LockTimeout, { generation: ref, freshness, reason: `writer lock held by pid ${acq.heldBy?.pid ?? '?'} (${acq.heldBy?.command ?? 'unknown'})` });
+  }
+  let writer: IGenerationWriter | undefined;
+  try {
+    // Another writer may have published while this one waited: measure again.
+    const cur = store.current();
+    if (cur && cur.id !== ref.id) {
+      ref = cur;
+      freshness = measure(ref);
+      if (freshness && graphFreshnessBehind(freshness) === 0) {
+        return result(GraphIndexState.Current, { generation: ref, freshness });
+      }
+    }
+    if (req.mode === GraphRefreshMode.Read && needsFull(freshness)) {
+      return result(GraphIndexState.Stale, { generation: ref, freshness, reason: 'the graph configuration changed; a full `shrk graph index` is needed' });
+    }
+    if (
+      req.mode === GraphRefreshMode.Changed &&
+      (needsFull(freshness) ||
+        driftOf(freshness) > (req.crossoverFiles ?? envNumber('SHRK_GRAPH_CROSSOVER_FILES') ?? GRAPH_CROSSOVER_FILES))
+    ) {
+      const built = fullBuildUnderLock(store, req, mark);
+      return result(built.state, { ...built.extra, freshness });
+    }
+
+    writer = store.generations.beginGeneration(req.command);
+    if (!store.generations.confirmBase(ref)) {
+      store.generations.abandon(writer);
+      writer = undefined;
+      return result(GraphIndexState.Stale, { generation: store.current(), freshness, reason: 'superseded by another writer' });
+    }
+    const base = store.loadGeneration(ref, () => checkGraphDeadline(deadline, 'load'));
+    mark('load');
+    const inputs = readGraphBuildInputs(req.projectRoot);
+    const delta = req.explicit ?? {
+      changed: [...freshness!.modified, ...freshness!.added],
+      deleted: freshness!.deleted,
+      touched: freshness!.touched ?? [],
+    };
+    const out = applyIncrementalUpdate(base, delta, req.projectRoot, inputs, deadline);
+    mark('update');
+    if (out.updated.length === 0 && out.deleted.length === 0 && out.restitched.length === 0) {
+      // Nothing changed in the graph (only touched files): publish nothing.
+      store.generations.abandon(writer);
+      writer = undefined;
+      return result(GraphIndexState.Current, {
+        generation: ref,
+        freshness,
+        skipped: out.skipped,
+        manifest: base.manifest,
+        ...(req.keepSnapshot ? { snapshot: { ...base, generation: ref } } : {}),
+      });
+    }
+    checkGraphDeadline(deadline, 'summaries');
+    const fields = manifestFieldsOf(out.graph, req.projectRoot, Date.now() - t0);
+    mark('summaries');
+    const manifest = store.writeGeneration(
+      writer,
+      out.graph.nodes.values(),
+      out.graph.edges.values(),
+      out.graph.files.values(),
+      fields,
+      () => checkGraphDeadline(deadline, 'write'),
+    );
+    mark('write');
+    checkGraphDeadline(deadline, 'publish');
+    const pub = store.generations.publish(writer, ref);
+    mark('publish');
+    if (pub.outcome !== PublishOutcome.Published) {
+      store.generations.abandon(writer);
+      writer = undefined;
+      return result(GraphIndexState.Stale, { generation: store.current(), freshness, reason: 'superseded by another writer' });
+    }
+    writer = undefined;
+    if (deadline === undefined || deadline - Date.now() > PRUNE_MARGIN_MS) {
+      store.generations.prune();
+      mark('prune');
+    }
+    return result(GraphIndexState.Refreshed, {
+      generation: pub.ref,
+      freshness,
+      manifest,
+      updated: out.updated,
+      deleted: out.deleted,
+      skipped: out.skipped,
+      restitched: out.restitched,
+      ...(req.keepSnapshot ? { snapshot: snapshotOf(out.graph, manifest, pub.ref!) } : {}),
+    });
+  } catch (err) {
+    if (writer) store.generations.abandon(writer);
+    if (isGraphDeadlineExceeded(err)) {
+      return result(GraphIndexState.RefreshTimedOut, { generation: ref, freshness, reason: err.phase });
+    }
+    throw err;
+  } finally {
+    acq.lock!.release();
+    removeLockLeftovers(store.storeDir);
+  }
+}
+
+function snapshotOf(graph: IInMemoryGraph, manifest: IGraphManifest, ref: IGenerationRef): IGraphSnapshot {
+  return { manifest, nodes: graph.nodes, edges: graph.edges, files: graph.files, generation: ref };
+}
+
+interface IBuiltOutcome {
+  state: GraphIndexState;
+  extra: Partial<IGraphRefreshResult>;
+}
+
+/** Take the lock, then run `body`. */
+function locked(
+  store: GraphStore,
+  req: IGraphRefreshRequest,
+  t0: number,
+  body: (base: IGenerationRef | undefined) => IBuiltOutcome,
+  result: (state: GraphIndexState, extra?: Partial<IGraphRefreshResult>) => IGraphRefreshResult,
+): IGraphRefreshResult {
+  const acq = acquireWriterLock(store.storeDir, req.command, req.deadline ?? t0 + (req.lockWaitMs ?? DEFAULT_LOCK_WAIT_MS));
+  if (acq.outcome !== LockAcquireOutcome.Acquired) {
+    return result(GraphIndexState.LockTimeout, {
+      reason: `writer lock held by pid ${acq.heldBy?.pid ?? '?'} (${acq.heldBy?.command ?? 'unknown'})`,
+    });
+  }
+  try {
+    const built = body(undefined);
+    return result(built.state, built.extra);
+  } catch (err) {
+    if (isGraphDeadlineExceeded(err)) return result(GraphIndexState.RefreshTimedOut, { reason: err.phase });
+    throw err;
+  } finally {
+    acq.lock!.release();
+    removeLockLeftovers(store.storeDir);
+  }
+}
+
+function fullBuild(
+  store: GraphStore,
+  req: IGraphRefreshRequest,
+  _base: IGenerationRef | undefined,
+  mark: (name: string) => void,
+): IBuiltOutcome {
+  return fullBuildUnderLock(store, req, mark);
+}
+
+/**
+ * A full build under the held lock. It does not depend on the generation it
+ * replaces, so a lost publication race is retried on the new current pointer
+ * (a new, higher sequence — never a reused one).
+ */
+function fullBuildUnderLock(
+  store: GraphStore,
+  req: IGraphRefreshRequest,
+  mark: (name: string) => void,
+): IBuiltOutcome {
+  const t0 = Date.now();
+  const writer = store.generations.beginGeneration(req.command);
+  try {
+    const graph = buildGraphInMemory(req.projectRoot, { ...(req.full ?? {}), deadline: req.deadline });
+    mark('build');
+    const manifest = store.writeGeneration(
+      writer,
+      graph.nodes.values(),
+      graph.edges.values(),
+      graph.files.values(),
+      manifestFieldsOf(graph, req.projectRoot, Date.now() - t0),
+      () => checkGraphDeadline(req.deadline, 'write'),
+    );
+    mark('write');
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      checkGraphDeadline(req.deadline, 'publish');
+      const pub = store.generations.publish(writer, store.current());
+      if (pub.outcome === PublishOutcome.Published) {
+        mark('publish');
+        if (req.deadline === undefined || req.deadline - Date.now() > PRUNE_MARGIN_MS) {
+          store.generations.prune();
+          mark('prune');
+        }
+        return {
+          state: GraphIndexState.Rebuilt,
+          extra: {
+            generation: pub.ref,
+            manifest,
+            ...(req.keepSnapshot ? { snapshot: snapshotOf(graph, manifest, pub.ref!) } : {}),
+          },
+        };
+      }
+    }
+    store.generations.abandon(writer);
+    return { state: GraphIndexState.Stale, extra: { generation: store.current(), reason: 'superseded by other writers' } };
+  } catch (err) {
+    store.generations.abandon(writer);
+    throw err;
+  }
+}

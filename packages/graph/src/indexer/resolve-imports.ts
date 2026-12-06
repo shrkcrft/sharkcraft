@@ -144,6 +144,59 @@ export function resolveImport(
 }
 
 /**
+ * The base paths the resolver probes for `specifier` imported from
+ * `fromAbsPath` (absolute): the joined relative path, every tsconfig alias
+ * expansion, or the workspace package's entry, `src` directory or subpath.
+ * {@link resolveImport} turns each base into candidates (the literal file, the
+ * TypeScript source of a `.js` specifier, each extension, a declaration file,
+ * a directory index); {@link probeBasesOf} inverts that. Together they tell
+ * which imports an added or deleted file can change, without re-parsing.
+ */
+export function requestedBases(
+  specifier: string,
+  fromAbsPath: string,
+  ctx: IImportResolverContext,
+): string[] {
+  if (specifier.startsWith('.')) return [nodePath.resolve(nodePath.dirname(fromAbsPath), specifier)];
+  const out = resolveAliasCandidates(specifier, ctx.tsconfigPaths).map((c) => nodePath.resolve(ctx.projectRoot, c));
+  const ws = findWorkspacePackage(specifier, ctx.workspacePackages);
+  if (ws) {
+    if (specifier === ws.name) {
+      if (ws.entry) out.push(nodePath.resolve(ctx.projectRoot, ws.entry));
+      out.push(nodePath.resolve(ctx.projectRoot, ws.dir, 'src'));
+    } else {
+      out.push(nodePath.resolve(ctx.projectRoot, ws.dir, specifier.slice(ws.name.length + 1)));
+    }
+  }
+  return out;
+}
+
+/**
+ * Every base whose probe can test the file `absPath`: the path itself, the
+ * path without each probed extension (or `.d.ts`), the JavaScript-specifier
+ * forms a TypeScript file answers for, and the directory a file named
+ * `index.<ext>` makes importable. An import whose requested base is in this
+ * set may resolve differently once `absPath` appears or disappears.
+ */
+export function probeBasesOf(absPath: string): string[] {
+  const out = new Set<string>([absPath]);
+  const lower = absPath.toLowerCase();
+  for (const e of [...PROBE_EXTS, DECL_EXT]) {
+    if (lower.endsWith(e)) out.add(absPath.slice(0, -e.length));
+  }
+  for (const [jsExt, tsExts] of Object.entries(JS_TO_TS_EXTS)) {
+    for (const t of [...tsExts, DECL_EXT]) {
+      if (lower.endsWith(t)) out.add(absPath.slice(0, -t.length) + jsExt);
+    }
+  }
+  const base = nodePath.basename(absPath).toLowerCase();
+  for (const e of [...PROBE_EXTS, DECL_EXT]) {
+    if (base === `index${e}`) out.add(nodePath.dirname(absPath));
+  }
+  return [...out];
+}
+
+/**
  * TS NodeNext / ESM resolution requires import specifiers to carry a JS-family
  * extension even though the file on disk is TypeScript (`import './x.js'` →
  * `x.ts`). Map each JS extension to the TS source extension(s) the compiler

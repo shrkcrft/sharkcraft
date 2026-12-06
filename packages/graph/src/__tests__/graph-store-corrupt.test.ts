@@ -28,7 +28,7 @@ function buildStore(root: string): GraphStore {
         source: 'test@v1',
       },
     ],
-    [{ path: 'src/a.ts', mtime: 1, sha1: 'abc', sizeBytes: 10, language: 'typescript', nodeId: 'file:src/a.ts' }],
+    [{ path: 'src/a.ts', mtime: 1, mtimeNs: '1000000', ctimeNs: '1000000', ino: '1', sha1: 'abc', sizeBytes: 10, language: 'typescript', nodeId: 'file:src/a.ts' }],
     {
       projectRoot: root,
       lastIndexedAt: 'now',
@@ -50,7 +50,9 @@ describe('GraphStore corrupt-store handling (E2)', () => {
       // Append a garbled row to a nodes JSONL file — a truncated/partial write
       // or a hand-edit. The store should refuse to load with a TYPED error, not
       // a raw `Fatal: JSON Parse error` that crashes the whole CLI.
-      const nodesDir = join(root, '.sharkcraft', 'graph', 'nodes');
+      // The current generation's own directory (a published generation is
+      // never modified by SharkCraft; this simulates outside damage).
+      const nodesDir = join(store.current()!.dir, 'nodes');
       const jsonl = readdirSync(nodesDir).find((f) => f.endsWith('.jsonl'))!;
       appendFileSync(join(nodesDir, jsonl), '{ this is not valid json\n');
 

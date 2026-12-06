@@ -16,7 +16,7 @@ the standard `shrk doctor` output.
 
 | Check id | Source file | Triggers | Default severity |
 |---|---|---|---|
-| `code-intelligence-graph` | `.sharkcraft/graph/meta.json` + working-tree divergence | missing / not-verified / stale / corrupt / current | Info / Info advisory / Warning advisory / Warning / Ok |
+| `code-intelligence-graph` | the current generation's `meta.json` + working-tree divergence | missing / not-verified / stale / corrupt / current | Info / Info advisory / Warning advisory / Warning / Ok |
 | `code-intelligence-graph-cycles` | same | `largestCycleSize ≥ 3` OR `cycleCount ≥ 5` | Warning advisory |
 | `code-intelligence-graph-unresolved` | same | `unresolvedImportCount > 0` | Warning |
 | `code-intelligence-rule-graph` | `.sharkcraft/bridge/meta.json` | stale / corrupt / fresh | Warning advisory / Warning / Ok |
@@ -51,7 +51,7 @@ whole section in the headline.
 
 ### `code-intelligence-graph` + `-graph-cycles` + `-graph-unresolved`
 
-**Source:** `.sharkcraft/graph/meta.json` (schema `sharkcraft.graph/v1`).
+**Source:** the current generation's `meta.json` under `.sharkcraft/graph/generations/` (schema `sharkcraft.graph/v2`; [graph-store.md](graph-store.md)). A top-level `.sharkcraft/graph/meta.json` is a store from before alpha.33 and is reported as a schema mismatch.
 
 The graph check is the load-bearing freshness signal — every other
 code-intelligence check depends on the graph being current.
@@ -285,7 +285,7 @@ shrk doctor --strict=all                   # fail on advisory warnings too
 
 | Package | Schema |
 |---|---|
-| `@shrkcrft/graph` | `sharkcraft.graph/v1` |
+| `@shrkcrft/graph` | `sharkcraft.graph/v2` |
 | `@shrkcrft/rule-graph` | `sharkcraft.rule-graph/v1` |
 | `@shrkcrft/api-surface-diff` | `sharkcraft.api-surface-cache/v1` |
 | `@shrkcrft/quality-gates` | `sharkcraft.quality-gate-report/v1` |

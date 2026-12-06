@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import * as nodePath from 'node:path';
+import { graphStoreDir, readCurrentGraphGeneration } from '@shrkcrft/core';
 import { DoctorSeverity, type IDoctorCheck } from './doctor-result.ts';
 
 /**
@@ -216,6 +217,8 @@ export interface IGraphDivergence {
    * fingerprint covers. Optional: absent reads as none.
    */
   readonly packagesChanged?: readonly string[];
+  /** Graph configuration changed since the index was built (tsconfig path aliases). Absent reads as none. */
+  readonly configChanged?: readonly string[];
 }
 
 /**
@@ -225,7 +228,9 @@ export interface IGraphDivergence {
  */
 function behindCount(d: IGraphDivergence | undefined): number | undefined {
   if (!d || !d.hasIndex) return undefined;
-  return d.modified.length + d.added.length + d.deleted.length + (d.packagesChanged?.length ?? 0);
+  return (
+    d.modified.length + d.added.length + d.deleted.length + (d.packagesChanged?.length ?? 0) + (d.configChanged?.length ?? 0)
+  );
 }
 
 /** "N file(s)", plus " and P workspace package(s)" when any package diverged. */
@@ -283,8 +288,13 @@ export function buildCodeIntelligenceChecks(
  * matching reader on the producing side; the doctor flags any tree
  * that still has the older version.
  */
+/** `@shrkcrft/graph`'s store schema (this layer cannot import it). */
+const GRAPH_STORE_SCHEMA = 'sharkcraft.graph/v2';
+
 const EXPECTED_SCHEMAS: ReadonlyArray<{ rel: string; expected: string; package: string }> = [
-  { rel: 'graph/meta.json', expected: 'sharkcraft.graph/v1', package: '@shrkcrft/graph' },
+  // Only a store written before alpha.33 has a top-level graph/meta.json
+  // (generations live under graph/generations/); it is reported for a rebuild.
+  { rel: 'graph/meta.json', expected: GRAPH_STORE_SCHEMA, package: '@shrkcrft/graph' },
   { rel: 'bridge/meta.json', expected: 'sharkcraft.rule-graph/v1', package: '@shrkcrft/rule-graph' },
   { rel: 'api-surface/signatures.json', expected: 'sharkcraft.api-surface-cache/v1', package: '@shrkcrft/api-surface-diff' },
   { rel: 'quality-gates/last.json', expected: 'sharkcraft.quality-gate-report/v1', package: '@shrkcrft/quality-gates' },
@@ -302,8 +312,16 @@ function graphChecks(
   nowMs: number,
   divergence: IGraphDivergence | undefined,
 ): IDoctorCheck[] {
-  const metaPath = nodePath.join(projectRoot, '.sharkcraft', 'graph', 'meta.json');
-  if (!existsSync(metaPath)) {
+  // The current generation's manifest, through THE pointer reader the graph
+  // store itself uses (this layer cannot import @shrkcrft/graph).
+  let metaPath: string | undefined;
+  try {
+    const current = readCurrentGraphGeneration(graphStoreDir(projectRoot));
+    metaPath = current ? nodePath.join(current.dir, 'meta.json') : undefined;
+  } catch {
+    metaPath = undefined;
+  }
+  if (metaPath === undefined || !existsSync(metaPath)) {
     return [
       {
         id: 'code-intelligence-graph',
@@ -325,7 +343,7 @@ function graphChecks(
         title: 'Code-intelligence graph index',
         severity: DoctorSeverity.Warning,
         category: CATEGORY,
-        message: '.sharkcraft/graph/meta.json exists but is not valid JSON.',
+        message: 'The current code-graph generation\'s meta.json exists but is not valid JSON.',
         fix: 'Rebuild with `shrk graph index --full`.',
         whyThisMatters:
           'Without a usable graph manifest the dependent surfaces (impact, callers, context-planner) silently degrade.',
@@ -1329,7 +1347,17 @@ function schemaCompatChecks(projectRoot: string): IDoctorCheck[] {
       }
     }
   }
-  for (const target of EXPECTED_SCHEMAS) {
+  // The code graph's current generation (its directory is per generation).
+  const graphTargets: Array<{ rel: string; expected: string; package: string }> = [];
+  try {
+    const current = readCurrentGraphGeneration(graphStoreDir(projectRoot));
+    if (current) {
+      graphTargets.push({ rel: `graph/generations/${current.id}/meta.json`, expected: GRAPH_STORE_SCHEMA, package: '@shrkcrft/graph' });
+    }
+  } catch {
+    // A malformed pointer is reported by the graph check itself.
+  }
+  for (const target of [...EXPECTED_SCHEMAS, ...graphTargets]) {
     const abs = nodePath.join(projectRoot, '.sharkcraft', target.rel);
     if (!existsSync(abs)) continue;
     const data = readJsonFile<{ schema?: string }>(abs);

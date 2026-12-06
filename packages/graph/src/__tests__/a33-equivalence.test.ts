@@ -1,0 +1,381 @@
+import { describe, expect, test } from 'bun:test';
+import { mkdirSync, mkdtempSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { buildFullIndex } from '../indexer/index-builder.ts';
+import { buildGraphInMemory } from '../indexer/graph-build.ts';
+import { GraphIndexState, GraphRefreshMode, refreshGraphIndex } from '../indexer/graph-refresh.ts';
+import { GraphStore } from '../store/graph-store.ts';
+import { EdgeKind } from '../schema/edge-kind.ts';
+import type { IGraphSnapshot } from '../schema/graph-snapshot.ts';
+
+/**
+ * alpha.33 WP1 — incremental refresh against a full build of the same tree
+ * (V1.1, V1.2, V12.14, W1, W2, §21.3): after every drift the published
+ * generation must equal a full build row for row (nodes, edges, file
+ * fingerprints).
+ */
+
+function project(files: Record<string, string>): string {
+  const root = mkdtempSync(join(tmpdir(), 'shrk-a33-eq-'));
+  write(root, {
+    'package.json': JSON.stringify({ name: 'demo', private: true }),
+    'tsconfig.json': JSON.stringify({ compilerOptions: { baseUrl: '.', paths: { '@lib/*': ['libs/*/src/index.ts'] } } }),
+    ...files,
+  });
+  return root;
+}
+
+function write(root: string, files: Record<string, string>): void {
+  for (const [rel, body] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, rel)), { recursive: true });
+    writeFileSync(join(root, rel), body);
+  }
+}
+
+function refresh(root: string): ReturnType<typeof refreshGraphIndex> {
+  return refreshGraphIndex({ projectRoot: root, mode: GraphRefreshMode.Changed, command: 'test' });
+}
+
+/** Rows of a snapshot that differ from a full in-memory build of the same tree. */
+function diffAgainstFull(root: string): string[] {
+  const published = new GraphStore(root).loadSnapshot();
+  const full = buildGraphInMemory(root);
+  const out: string[] = [];
+  const cmp = (kind: string, a: ReadonlyMap<string, unknown>, b: ReadonlyMap<string, unknown>): void => {
+    for (const [id, row] of a) {
+      if (!b.has(id)) out.push(`${kind} only incremental: ${JSON.stringify(row)}`);
+      else if (JSON.stringify(row) !== JSON.stringify(b.get(id))) {
+        out.push(`${kind} differs: ${JSON.stringify(row)} != ${JSON.stringify(b.get(id))}`);
+      }
+    }
+    for (const [id, row] of b) if (!a.has(id)) out.push(`${kind} only full: ${JSON.stringify(row)}`);
+  };
+  cmp('node', published.nodes, full.nodes);
+  cmp('edge', published.edges, full.edges);
+  cmp('file', published.files, full.files);
+  return out;
+}
+
+function importEdge(snap: IGraphSnapshot, from: string, to: string) {
+  return [...snap.edges.values()].find((e) => e.kind === EdgeKind.ImportsFile && e.from === `file:${from}` && e.to === to);
+}
+
+describe('alpha.33 incremental ≡ full build', () => {
+  test('V1.1: an added, a modified, a deleted and a renamed file', () => {
+    const root = project({
+      'src/a.ts': "import { b } from './b';\nexport const a = b + 1;\n",
+      'src/b.ts': 'export const b = 1;\n',
+      'src/c.ts': "import { a } from './a';\nexport const c = a;\n",
+      'src/old.ts': "export function moved() { return 1; }\n",
+      'src/user.ts': "import { moved } from './old';\nexport const u = moved();\n",
+    });
+    try {
+      buildFullIndex({ projectRoot: root });
+      write(root, { 'src/b.ts': 'export const b = 2;\nexport const extra = 3;\n', 'src/d.ts': "import { c } from './c';\nexport const d = c;\n" });
+      unlinkSync(join(root, 'src/c.ts'));
+      renameSync(join(root, 'src/old.ts'), join(root, 'src/new.ts'));
+      const r = refresh(root);
+      expect(r.state).toBe(GraphIndexState.Refreshed);
+      expect(diffAgainstFull(root)).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('V1.2: a deleted file an unchanged file imports — both record it unresolved', () => {
+    const root = project({
+      'src/dep.ts': 'export const dep = 1;\n',
+      'src/keep.ts': "import { dep } from './dep';\nexport const k = dep;\n",
+    });
+    try {
+      buildFullIndex({ projectRoot: root });
+      unlinkSync(join(root, 'src/dep.ts'));
+      expect(refresh(root).state).toBe(GraphIndexState.Refreshed);
+      const snap = new GraphStore(root).loadSnapshot();
+      expect(importEdge(snap, 'src/keep.ts', 'unresolved:./dep')).toBeDefined();
+      expect(diffAgainstFull(root)).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('W1: an asset import in a re-indexed file is recorded as an asset by both paths', () => {
+    const root = project({
+      'src/data.json': '{"x":1}\n',
+      'src/use.ts': "import data from './data.json';\nexport const x = data;\n",
+    });
+    try {
+      buildFullIndex({ projectRoot: root });
+      write(root, { 'src/use.ts': "import data from './data.json';\nexport const x = data;\nexport const y = 2;\n" });
+      expect(refresh(root).state).toBe(GraphIndexState.Refreshed);
+      const snap = new GraphStore(root).loadSnapshot();
+      expect(importEdge(snap, 'src/use.ts', 'asset:./data.json')).toBeDefined();
+      expect(diffAgainstFull(root)).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('W1: an asset added later turns an unresolved import into an asset import (re-checked every refresh)', () => {
+    const root = project({ 'src/use.ts': "import cfg from './cfg.json';\nexport const c = cfg;\n", 'src/other.ts': 'export const o = 1;\n' });
+    try {
+      buildFullIndex({ projectRoot: root });
+      write(root, { 'src/cfg.json': '{}\n', 'src/other.ts': 'export const o = 2;\n' });
+      expect(refresh(root).state).toBe(GraphIndexState.Refreshed);
+      expect(diffAgainstFull(root)).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('W2: several statements on one edge — a value import is never type-only; the representative is the strongest coupling', () => {
+    const root = project({
+      'src/a.ts': 'export interface A { x: number }\nexport const b = 1;\n',
+      'src/use.ts': [
+        "import type { A } from './a';",
+        "import { b } from './a';",
+        "export const lazy = () => import('./a');",
+        'export const v: A = { x: b };',
+        '',
+      ].join('\n'),
+      'src/lazy.ts': "export const l = () => import('./a');\nimport type { A } from './a';\nexport type T = A;\n",
+    });
+    try {
+      buildFullIndex({ projectRoot: root });
+      const snap = new GraphStore(root).loadSnapshot();
+      const use = importEdge(snap, 'src/use.ts', 'file:src/a.ts')!;
+      expect(use.data?.['typeOnly']).toBe(false);
+      expect(use.data?.['importKind']).toBe('static');
+      expect(use.data?.['line']).toBe(2);
+      // Only a dynamic value import and a type-only static import: still a
+      // runtime dependency, and the representative is the value import.
+      const lazy = importEdge(snap, 'src/lazy.ts', 'file:src/a.ts')!;
+      expect(lazy.data?.['typeOnly']).toBe(false);
+      expect(lazy.data?.['importKind']).toBe('dynamic');
+      // Incremental path, same tree: identical rows.
+      write(root, { 'src/use.ts': "import { b } from './a';\nimport type { A } from './a';\nexport const lazy = () => import('./a');\nexport const v: A = { x: b };\n" });
+      expect(refresh(root).state).toBe(GraphIndexState.Refreshed);
+      expect(diffAgainstFull(root)).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('W2: a name declared locally and exported is exported, with its declaration kind and line', () => {
+    const root = project({ 'src/m.ts': 'const modal = () => 1;\nexport const other = 2;\n\nexport { modal };\n' });
+    try {
+      buildFullIndex({ projectRoot: root });
+      const snap = new GraphStore(root).loadSnapshot();
+      const sym = snap.nodes.get('symbol:src/m.ts#modal')!;
+      expect(sym.data?.['isExported']).toBe(true);
+      expect(sym.data?.['visibility']).toBe('export');
+      expect(sym.line).toBe(1);
+      const decl = [...snap.edges.values()].find((e) => e.kind === EdgeKind.DeclaresSymbol && e.to === 'symbol:src/m.ts#modal')!;
+      expect(decl.data?.['visibility']).toBe('export');
+      expect(decl.data?.['line']).toBe(1);
+      write(root, { 'src/m.ts': 'const modal = () => 1;\nexport const other = 3;\n\nexport { modal };\n' });
+      expect(refresh(root).state).toBe(GraphIndexState.Refreshed);
+      expect(diffAgainstFull(root)).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('W2: two specifiers resolving to one file are both kept, so a barrel re-export through either resolves', () => {
+    const root = project({
+      'src/impl.ts': 'export function real() { return 1; }\n',
+      'src/barrel.ts': "import { real as r } from './impl';\nexport * from './impl.js';\nexport const touch = r;\n",
+      'src/consumer.ts': "import { real } from './barrel';\nexport const c = real();\n",
+    });
+    try {
+      buildFullIndex({ projectRoot: root });
+      const snap = new GraphStore(root).loadSnapshot();
+      const e = importEdge(snap, 'src/barrel.ts', 'file:src/impl.ts')!;
+      expect(e.data?.['specifiers']).toEqual(['./impl', './impl.js']);
+      const call = [...snap.edges.values()].find((x) => x.kind === EdgeKind.CallsSymbol && x.from === 'file:src/consumer.ts');
+      expect(call?.to).toBe('symbol:src/impl.ts#real');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('§21.3: an added file shadowing a directory index, and a deletion handing the import back', () => {
+    const root = project({
+      'src/foo/index.ts': 'export const fromIndex = 1;\n',
+      'src/use.ts': "import { fromIndex } from './foo';\nexport const u = fromIndex;\n",
+    });
+    try {
+      buildFullIndex({ projectRoot: root });
+      write(root, { 'src/foo.ts': 'export const fromIndex = 2;\n' });
+      expect(refresh(root).state).toBe(GraphIndexState.Refreshed);
+      let snap = new GraphStore(root).loadSnapshot();
+      expect(importEdge(snap, 'src/use.ts', 'file:src/foo.ts')).toBeDefined();
+      expect(diffAgainstFull(root)).toEqual([]);
+      unlinkSync(join(root, 'src/foo.ts'));
+      expect(refresh(root).state).toBe(GraphIndexState.Refreshed);
+      snap = new GraphStore(root).loadSnapshot();
+      expect(importEdge(snap, 'src/use.ts', 'file:src/foo/index.ts')).toBeDefined();
+      expect(diffAgainstFull(root)).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('§21.3: a candidate earlier in the extension order, and a .js specifier gaining its TypeScript source', () => {
+    const root = project({
+      'src/x.tsx': 'export const x = 1;\n',
+      'src/y.js': 'export const y = 1;\n',
+      'src/use.ts': "import { x } from './x';\nimport { y } from './y.js';\nexport const u = x + y;\n",
+    });
+    try {
+      buildFullIndex({ projectRoot: root });
+      write(root, { 'src/x.ts': 'export const x = 2;\n' });
+      expect(refresh(root).state).toBe(GraphIndexState.Refreshed);
+      expect(importEdge(new GraphStore(root).loadSnapshot(), 'src/use.ts', 'file:src/x.ts')).toBeDefined();
+      expect(diffAgainstFull(root)).toEqual([]);
+      unlinkSync(join(root, 'src/y.js'));
+      write(root, { 'src/y.ts': 'export const y = 2;\n' });
+      expect(refresh(root).state).toBe(GraphIndexState.Refreshed);
+      expect(importEdge(new GraphStore(root).loadSnapshot(), 'src/use.ts', 'file:src/y.ts')).toBeDefined();
+      expect(diffAgainstFull(root)).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('V12.14: an added file that resolves a previously unresolved import; an alias target added', () => {
+    const root = project({
+      'src/use.ts': "import { later } from './later';\nimport { lib } from '@lib/core';\nexport const u = later + lib;\n",
+    });
+    try {
+      buildFullIndex({ projectRoot: root });
+      let snap = new GraphStore(root).loadSnapshot();
+      expect(importEdge(snap, 'src/use.ts', 'unresolved:./later')).toBeDefined();
+      write(root, { 'src/later.ts': 'export const later = 1;\n', 'libs/core/src/index.ts': 'export const lib = 1;\n' });
+      expect(refresh(root).state).toBe(GraphIndexState.Refreshed);
+      snap = new GraphStore(root).loadSnapshot();
+      expect(importEdge(snap, 'src/use.ts', 'file:src/later.ts')).toBeDefined();
+      expect(importEdge(snap, 'src/use.ts', 'file:libs/core/src/index.ts')).toBeDefined();
+      expect(diffAgainstFull(root)).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('V12.14: three mutually importing files deleted together', () => {
+    const root = project({
+      'src/p.ts': "import { q } from './q';\nexport const p = () => q();\n",
+      'src/q.ts': "import { r } from './r';\nexport const q = () => r();\n",
+      'src/r.ts': "import { p } from './p';\nexport const r = () => p();\n",
+      'src/outside.ts': "import { p } from './p';\nexport const o = p;\n",
+    });
+    try {
+      buildFullIndex({ projectRoot: root });
+      for (const f of ['p', 'q', 'r']) unlinkSync(join(root, `src/${f}.ts`));
+      expect(refresh(root).state).toBe(GraphIndexState.Refreshed);
+      expect(diffAgainstFull(root)).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('V12.14: an alias target changed in tsconfig — the full-rebuild path, equal stores', () => {
+    const root = project({
+      'libs/one/src/index.ts': 'export const v = 1;\n',
+      'libs/two/src/index.ts': 'export const v = 2;\n',
+      'src/use.ts': "import { v } from '@lib/one';\nexport const u = v;\n",
+    });
+    try {
+      buildFullIndex({ projectRoot: root });
+      write(root, { 'tsconfig.json': JSON.stringify({ compilerOptions: { baseUrl: '.', paths: { '@lib/one': ['libs/two/src/index.ts'], '@lib/*': ['libs/*/src/index.ts'] } } }) });
+      const r = refresh(root);
+      expect(r.state).toBe(GraphIndexState.Rebuilt);
+      expect(importEdge(new GraphStore(root).loadSnapshot(), 'src/use.ts', 'file:libs/two/src/index.ts')).toBeDefined();
+      expect(diffAgainstFull(root)).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('V12.14: a package.json entry changed — the full-rebuild path, equal stores', () => {
+    const root = project({
+      'package.json': JSON.stringify({ name: 'demo', private: true, workspaces: ['packages/*'] }),
+      'packages/p/package.json': JSON.stringify({ name: '@demo/p', main: 'src/a.ts' }),
+      'packages/p/src/a.ts': 'export const a = 1;\n',
+      'packages/p/src/b.ts': 'export const a = 2;\n',
+      'src/use.ts': "import { a } from '@demo/p';\nexport const u = a;\n",
+    });
+    try {
+      buildFullIndex({ projectRoot: root });
+      write(root, { 'packages/p/package.json': JSON.stringify({ name: '@demo/p', main: 'src/b.ts' }) });
+      const r = refresh(root);
+      expect(r.state).toBe(GraphIndexState.Rebuilt);
+      expect(importEdge(new GraphStore(root).loadSnapshot(), 'src/use.ts', 'file:packages/p/src/b.ts')).toBeDefined();
+      expect(diffAgainstFull(root)).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('barrel chain: a symbol renamed behind a barrel re-stitches the consumers that reached it through the barrel', () => {
+    const root = project({
+      'src/lib/impl.ts': 'export function helper() { return 1; }\n',
+      'src/lib/index.ts': "export * from './impl';\n",
+      'src/app/consumer.ts': "import { helper } from '../lib';\nexport const c = helper();\n",
+    });
+    try {
+      buildFullIndex({ projectRoot: root });
+      let snap = new GraphStore(root).loadSnapshot();
+      const callOf = (s: IGraphSnapshot) =>
+        [...s.edges.values()].filter((e) => e.kind === EdgeKind.CallsSymbol && e.from === 'file:src/app/consumer.ts').map((e) => e.to);
+      expect(callOf(snap)).toEqual(['symbol:src/lib/impl.ts#helper']);
+      write(root, { 'src/lib/impl.ts': 'export function renamed() { return 1; }\n' });
+      expect(refresh(root).state).toBe(GraphIndexState.Refreshed);
+      snap = new GraphStore(root).loadSnapshot();
+      expect(callOf(snap)).toEqual(['symbol:src/lib/index.ts#helper']);
+      expect(diffAgainstFull(root)).toEqual([]);
+      write(root, { 'src/lib/impl.ts': 'export function renamed() { return 1; }\nexport function helper() { return 2; }\n' });
+      expect(refresh(root).state).toBe(GraphIndexState.Refreshed);
+      expect(callOf(new GraphStore(root).loadSnapshot())).toEqual(['symbol:src/lib/impl.ts#helper']);
+      expect(diffAgainstFull(root)).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('a default export renamed re-stitches its default importers', () => {
+    const root = project({
+      'src/d.ts': 'export default function first() { return 1; }\n',
+      'src/use.ts': "import thing from './d';\nexport const u = thing();\n",
+    });
+    try {
+      buildFullIndex({ projectRoot: root });
+      write(root, { 'src/d.ts': 'export default function second() { return 1; }\n' });
+      expect(refresh(root).state).toBe(GraphIndexState.Refreshed);
+      expect(diffAgainstFull(root)).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('a body-only edit re-stitches nobody and still equals a full build', () => {
+    const root = project({
+      'src/core.ts': 'export function core() { return 1; }\n',
+      ...Object.fromEntries(
+        Array.from({ length: 20 }, (_, i) => [`src/u${i}.ts`, `import { core } from './core';\nexport const u${i} = core();\n`]),
+      ),
+    });
+    try {
+      buildFullIndex({ projectRoot: root });
+      write(root, { 'src/core.ts': 'export function core() { return 2 + 2; }\n' });
+      const r = refresh(root);
+      expect(r.state).toBe(GraphIndexState.Refreshed);
+      expect(r.updated).toEqual(['src/core.ts']);
+      expect(r.restitched).toEqual([]);
+      expect(diffAgainstFull(root)).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});

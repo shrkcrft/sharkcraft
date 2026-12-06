@@ -200,7 +200,7 @@ MCP: `get_framework_entities` (with optional `routes: true`).
 | Verb | What it answers |
 |---|---|
 | `shrk graph index` | (re)build the code graph |
-| `shrk graph index --changed` | incremental update from mtime + content hash |
+| `shrk graph index --changed` | incremental update (stat fingerprint, then content hash); a full build on a configuration change ([graph-store.md](graph-store.md)) |
 | `shrk graph index --since <gitref>` | incremental from `git diff` |
 | `shrk graph status` | graph health |
 | `shrk graph search <name>` | find files / symbols / packages by name |
@@ -255,7 +255,7 @@ Every payload self-describes via a `schema` field:
 
 | Schema | Producer |
 |---|---|
-| `sharkcraft.graph/v1` | graph store + manifest |
+| `sharkcraft.graph/v2` | graph store + manifest (generations, [graph-store.md](graph-store.md)) |
 | `sharkcraft.graph-search/v1` | `get_graph_search` |
 | `sharkcraft.graph-context/v1` | `get_graph_context` (+ bridge + framework subobjects) |
 | `sharkcraft.graph-impact/v1` | `get_graph_impact` (basic) |

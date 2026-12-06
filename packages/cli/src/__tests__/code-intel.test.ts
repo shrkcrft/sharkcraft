@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { currentTsconfigPathsDigest, GraphStore } from '@shrkcrft/graph';
 import { codeIntelCommand } from '../commands/code-intel.command.ts';
 
 function makeArgs(positional: string[], flags: Record<string, string | boolean> = {}, cwd?: string): {
@@ -36,6 +37,21 @@ function writeJson(root: string, rel: string, body: unknown): void {
   writeFileSync(abs, JSON.stringify(body, null, 2), 'utf8');
 }
 
+/** A graph manifest published by the real store writer (alpha.33 layout), with the given fields. */
+function writeGraph(root: string, fields: Record<string, unknown>): void {
+  new GraphStore(root).writeSnapshot([], [], [], {
+    projectRoot: root,
+    lastIndexedAt: new Date().toISOString(),
+    lastIndexDurationMs: 0,
+    filesIndexed: 0,
+    nodesByKind: {},
+    edgesByKind: {},
+    workspacePackages: [],
+    tsconfigPathsDigest: currentTsconfigPathsDigest(root),
+    ...fields,
+  } as Parameters<GraphStore['writeSnapshot']>[3]);
+}
+
 describe('shrk code-intel', () => {
   let root: string;
   beforeEach(() => {
@@ -55,8 +71,7 @@ describe('shrk code-intel', () => {
   });
 
   test('--json emits a stable schema with summary + checks', async () => {
-    writeJson(root, '.sharkcraft/graph/meta.json', {
-      schema: 'sharkcraft.graph/v1',
+    writeGraph(root, {
       lastIndexedAt: new Date().toISOString(),
       filesIndexed: 1,
       nodesByKind: { file: 1 },
@@ -74,8 +89,7 @@ describe('shrk code-intel', () => {
   });
 
   test('--check filters to a single id', async () => {
-    writeJson(root, '.sharkcraft/graph/meta.json', {
-      schema: 'sharkcraft.graph/v1',
+    writeGraph(root, {
       lastIndexedAt: new Date().toISOString(),
       filesIndexed: 1,
       nodesByKind: { file: 1 },
@@ -102,8 +116,7 @@ describe('shrk code-intel', () => {
   });
 
   test('--only narrows by severity', async () => {
-    writeJson(root, '.sharkcraft/graph/meta.json', {
-      schema: 'sharkcraft.graph/v1',
+    writeGraph(root, {
       lastIndexedAt: new Date().toISOString(),
       filesIndexed: 1,
       nodesByKind: { file: 1 },
@@ -122,8 +135,7 @@ describe('shrk code-intel', () => {
     // alone is a partial store, and the digest reports "not verified" for it
     // rather than inventing a verdict from the timestamp.
     writeJson(root, '.sharkcraft/graph/files.json', {});
-    writeJson(root, '.sharkcraft/graph/meta.json', {
-      schema: 'sharkcraft.graph/v1',
+    writeGraph(root, {
       lastIndexedAt: new Date().toISOString(),
       filesIndexed: 1,
       nodesByKind: { file: 1 },
@@ -142,8 +154,7 @@ describe('shrk code-intel', () => {
     // The graph index answers to working-tree divergence, not to a clock. The
     // age threshold survives for the stored artefacts that have no working-tree
     // counterpart to diverge from, like the rule-graph bridge.
-    writeJson(root, '.sharkcraft/graph/meta.json', {
-      schema: 'sharkcraft.graph/v1',
+    writeGraph(root, {
       lastIndexedAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString(),
       filesIndexed: 1,
       nodesByKind: { file: 1 },

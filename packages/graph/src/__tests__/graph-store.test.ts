@@ -54,6 +54,9 @@ describe('GraphStore round-trip', () => {
         {
           path: 'src/a.ts',
           mtime: 1,
+          mtimeNs: '1000000',
+          ctimeNs: '1000000',
+          ino: '1',
           sha1: 'abc',
           sizeBytes: 10,
           language: 'typescript',

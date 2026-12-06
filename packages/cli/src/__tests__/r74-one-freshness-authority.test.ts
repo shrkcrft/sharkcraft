@@ -10,7 +10,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { detectGraphFreshness } from '@shrkcrft/graph';
+import { detectGraphFreshness, GraphStore } from '@shrkcrft/graph';
 import { buildCodeIntelligenceChecks, DoctorSeverity } from '@shrkcrft/inspector';
 import { graphCommand } from '../commands/graph.command.ts';
 import { codeIntelCommand } from '../commands/code-intel.command.ts';
@@ -132,7 +132,7 @@ describe('age is a display detail, never the verdict', () => {
   test('an index built long ago with nothing changed since is CURRENT', () => {
     // The inversion that makes the point. The old check would have called this
     // stale purely because of the timestamp.
-    const meta = join(root, '.sharkcraft', 'graph', 'meta.json');
+    const meta = join(new GraphStore(root).current()!.dir, 'meta.json');
     const parsed = JSON.parse(readFileSync(meta, 'utf8')) as { lastIndexedAt: string };
     const nowMs = Date.parse(parsed.lastIndexedAt) + 90 * 24 * 60 * 60 * 1000;
     const checks = buildCodeIntelligenceChecks(root, {

@@ -12,6 +12,9 @@ export * from './schema/graph-snapshot.ts';
 
 export * from './store/file-fingerprint.ts';
 export * from './store/graph-store.ts';
+export * from './store/generation-store.ts';
+export * from './store/writer-lock.ts';
+export * from './store/process-identity.ts';
 
 export * from './indexer/extract-ts-file.ts';
 export * from './indexer/extract-python-file.ts';
@@ -29,6 +32,13 @@ export * from './indexer/detect-workspace.ts';
 export * from './indexer/resolve-imports.ts';
 export * from './indexer/index-builder.ts';
 export * from './indexer/incremental-updater.ts';
+export * from './indexer/graph-refresh.ts';
+export * from './indexer/graph-build.ts';
+export * from './indexer/graph-incremental.ts';
+export * from './indexer/graph-deadline.ts';
+export * from './indexer/graph-walk.ts';
+export * from './indexer/edge-merge.ts';
+export * from './indexer/file-contribution.ts';
 export * from './indexer/unresolved-imports.ts';
 export * from './indexer/call-graph-support.ts';
 export * from './indexer/resolve-reexports.ts';

@@ -2,6 +2,7 @@ import type { IEdge } from './edge.ts';
 import type { IFileFingerprint } from './file-fingerprint.ts';
 import type { IGraphManifest } from './manifest.ts';
 import type { INode } from './node.ts';
+import type { IGenerationRef } from '../store/generation-store.ts';
 
 /**
  * In-memory snapshot of the graph — the unit the query API operates on.
@@ -15,4 +16,6 @@ export interface IGraphSnapshot {
   nodes: ReadonlyMap<string, INode>;
   edges: ReadonlyMap<string, IEdge>;
   files: ReadonlyMap<string, IFileFingerprint>;
+  /** The published generation this snapshot was loaded from (or just published as). */
+  generation?: IGenerationRef;
 }

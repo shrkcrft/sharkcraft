@@ -13,6 +13,12 @@ function writeJson(root: string, rel: string, body: unknown): void {
   writeFileSync(abs, JSON.stringify(body, null, 2), 'utf8');
 }
 
+/** A graph manifest in the store layout of alpha.33: generation g1 behind pointer 1. */
+function writeGraphManifest(root: string, body: Record<string, unknown>): void {
+  writeJson(root, '.sharkcraft/graph/generations/g1/meta.json', { generation: 'g1', ...body });
+  writeJson(root, '.sharkcraft/graph/pointers/000000000001', { seq: 1, generation: 'g1' });
+}
+
 /** An index the working tree has not moved past. */
 const CLEAN = { hasIndex: true, modified: [], added: [], deleted: [] } as const;
 
@@ -37,8 +43,8 @@ describe('buildCodeIntelligenceChecks', () => {
 
   test('fresh graph manifest passes as OK with counts', () => {
     const now = Date.parse('2026-05-22T12:00:00Z');
-    writeJson(root, '.sharkcraft/graph/meta.json', {
-      schema: 'sharkcraft.graph/v1',
+    writeGraphManifest(root, {
+      schema: 'sharkcraft.graph/v2',
       projectRoot: root,
       lastIndexedAt: new Date(now - 60_000).toISOString(),
       lastIndexDurationMs: 1234,
@@ -67,8 +73,8 @@ describe('buildCodeIntelligenceChecks', () => {
 
   test('stale graph manifest emits advisory warning + fix hint', () => {
     const now = Date.parse('2026-05-22T12:00:00Z');
-    writeJson(root, '.sharkcraft/graph/meta.json', {
-      schema: 'sharkcraft.graph/v1',
+    writeGraphManifest(root, {
+      schema: 'sharkcraft.graph/v2',
       projectRoot: root,
       lastIndexedAt: new Date(now - 10 * 24 * 60 * 60 * 1000).toISOString(),
       lastIndexDurationMs: 1234,
@@ -101,9 +107,10 @@ describe('buildCodeIntelligenceChecks', () => {
   });
 
   test('corrupt graph manifest emits structural warning, not advisory', () => {
-    mkdirSync(nodePath.join(root, '.sharkcraft', 'graph'), { recursive: true });
+    writeJson(root, '.sharkcraft/graph/pointers/000000000001', { seq: 1, generation: 'g1' });
+    mkdirSync(nodePath.join(root, '.sharkcraft', 'graph', 'generations', 'g1'), { recursive: true });
     writeFileSync(
-      nodePath.join(root, '.sharkcraft', 'graph', 'meta.json'),
+      nodePath.join(root, '.sharkcraft', 'graph', 'generations', 'g1', 'meta.json'),
       'not valid json',
       'utf8',
     );
@@ -117,8 +124,8 @@ describe('buildCodeIntelligenceChecks', () => {
 
   test('fresh bridge manifest passes alongside graph', () => {
     const now = Date.parse('2026-05-22T12:00:00Z');
-    writeJson(root, '.sharkcraft/graph/meta.json', {
-      schema: 'sharkcraft.graph/v1',
+    writeGraphManifest(root, {
+      schema: 'sharkcraft.graph/v2',
       lastIndexedAt: new Date(now - 60_000).toISOString(),
       filesIndexed: 1,
       nodesByKind: { file: 1 },
@@ -392,8 +399,8 @@ describe('buildCodeIntelligenceChecks', () => {
 
   test('graph with cycle count surfaces both inline tag and cycles advisory', () => {
     const now = Date.parse('2026-05-22T12:00:00Z');
-    writeJson(root, '.sharkcraft/graph/meta.json', {
-      schema: 'sharkcraft.graph/v1',
+    writeGraphManifest(root, {
+      schema: 'sharkcraft.graph/v2',
       lastIndexedAt: new Date(now - 60_000).toISOString(),
       filesIndexed: 50,
       nodesByKind: { file: 50 },
@@ -416,8 +423,8 @@ describe('buildCodeIntelligenceChecks', () => {
 
   test('graph with single small 2-file cycle stays Ok without cycles advisory', () => {
     const now = Date.parse('2026-05-22T12:00:00Z');
-    writeJson(root, '.sharkcraft/graph/meta.json', {
-      schema: 'sharkcraft.graph/v1',
+    writeGraphManifest(root, {
+      schema: 'sharkcraft.graph/v2',
       lastIndexedAt: new Date(now - 60_000).toISOString(),
       filesIndexed: 10,
       nodesByKind: { file: 10 },
@@ -434,8 +441,8 @@ describe('buildCodeIntelligenceChecks', () => {
 
   test('unresolved imports surface as regular warning with sample specifiers', () => {
     const now = Date.parse('2026-05-22T12:00:00Z');
-    writeJson(root, '.sharkcraft/graph/meta.json', {
-      schema: 'sharkcraft.graph/v1',
+    writeGraphManifest(root, {
+      schema: 'sharkcraft.graph/v2',
       lastIndexedAt: new Date(now - 60_000).toISOString(),
       filesIndexed: 10,
       nodesByKind: { file: 10 },
@@ -456,8 +463,8 @@ describe('buildCodeIntelligenceChecks', () => {
 
   test('zero unresolved imports → no doctor warning even when field present', () => {
     const now = Date.parse('2026-05-22T12:00:00Z');
-    writeJson(root, '.sharkcraft/graph/meta.json', {
-      schema: 'sharkcraft.graph/v1',
+    writeGraphManifest(root, {
+      schema: 'sharkcraft.graph/v2',
       lastIndexedAt: new Date(now - 60_000).toISOString(),
       filesIndexed: 10,
       nodesByKind: { file: 10 },
@@ -472,8 +479,8 @@ describe('buildCodeIntelligenceChecks', () => {
 
   test('graph without cycle fields stays backward-compatible (no inline tag, no warning)', () => {
     const now = Date.parse('2026-05-22T12:00:00Z');
-    writeJson(root, '.sharkcraft/graph/meta.json', {
-      schema: 'sharkcraft.graph/v1',
+    writeGraphManifest(root, {
+      schema: 'sharkcraft.graph/v2',
       lastIndexedAt: new Date(now - 60_000).toISOString(),
       filesIndexed: 10,
       nodesByKind: { file: 10 },
@@ -853,9 +860,9 @@ describe('buildCodeIntelligenceChecks', () => {
 
   test('schema mismatch across multiple stores surfaces a single warning', () => {
     const now = Date.parse('2026-05-22T12:00:00Z');
-    // Graph stamped with a future v2 schema
-    writeJson(root, '.sharkcraft/graph/meta.json', {
-      schema: 'sharkcraft.graph/v2',
+    // Graph stamped with a future v3 schema
+    writeGraphManifest(root, {
+      schema: 'sharkcraft.graph/v3',
       lastIndexedAt: new Date(now - 60_000).toISOString(),
       filesIndexed: 1,
       nodesByKind: {},
@@ -873,14 +880,14 @@ describe('buildCodeIntelligenceChecks', () => {
     expect(sc).toBeDefined();
     expect(sc.severity).toBe(DoctorSeverity.Warning);
     expect(sc.message).toContain('2 stored file');
-    expect(sc.message).toContain('graph/meta.json');
+    expect(sc.message).toContain('graph/generations/g1/meta.json');
     expect(sc.message).toContain('migrations/old.state.json');
   });
 
   test('matching schemas across stores → no mismatch warning', () => {
     const now = Date.parse('2026-05-22T12:00:00Z');
-    writeJson(root, '.sharkcraft/graph/meta.json', {
-      schema: 'sharkcraft.graph/v1',
+    writeGraphManifest(root, {
+      schema: 'sharkcraft.graph/v2',
       lastIndexedAt: new Date(now - 60_000).toISOString(),
       filesIndexed: 1,
       nodesByKind: {},
@@ -892,8 +899,8 @@ describe('buildCodeIntelligenceChecks', () => {
 
   test('the age threshold no longer governs the GRAPH verdict — divergence does', () => {
     const now = Date.parse('2026-05-22T12:00:00Z');
-    writeJson(root, '.sharkcraft/graph/meta.json', {
-      schema: 'sharkcraft.graph/v1',
+    writeGraphManifest(root, {
+      schema: 'sharkcraft.graph/v2',
       lastIndexedAt: new Date(now - 2 * 24 * 60 * 60 * 1000).toISOString(),
       filesIndexed: 1,
       nodesByKind: {},

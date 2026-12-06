@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { GraphStore } from '@shrkcrft/graph';
 import {
   runGraphCallers,
   runGraphIndex,
@@ -87,7 +88,9 @@ async function index(root: string): Promise<void> {
 
 /** Append a malformed row to a nodes JSONL so the next load is corrupt. */
 function corruptStore(root: string): void {
-  const nodesDir = join(root, '.sharkcraft', 'graph', 'nodes');
+  // Damage to the current generation from outside (SharkCraft never modifies a
+  // published generation).
+  const nodesDir = join(new GraphStore(root).current()!.dir, 'nodes');
   const jsonl = readdirSync(nodesDir).find((f) => f.endsWith('.jsonl'))!;
   appendFileSync(join(nodesDir, jsonl), '{ truncated row not valid json\n');
 }

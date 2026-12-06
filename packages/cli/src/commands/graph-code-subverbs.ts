@@ -6,12 +6,12 @@
  * first positional matches the subverb name.
  */
 import {
-  buildFullIndex,
   changedFilesSince,
-  detectChangedAndDeleted,
   detectGraphFreshness,
   EdgeKind,
+  GraphIndexState,
   GraphQueryApi,
+  GraphRefreshMode,
   GraphStore,
   graphFreshnessBehind,
   graphFreshnessCoverage,
@@ -19,7 +19,7 @@ import {
   hasCallGraphReferences,
   isGraphStoreCorruptError,
   NodeKind,
-  updateChanged,
+  refreshGraphIndex,
 } from '@shrkcrft/graph';
 import type { IImporterEdge, INode } from '@shrkcrft/graph';
 import { analyzeGraphImpact } from '@shrkcrft/impact-engine';
@@ -32,6 +32,7 @@ import { flagBool, flagNumber, flagPositiveInt, flagString, resolveCwd, type Par
 import { asJson, header, kv } from '../output/format-output.ts';
 import { maybeRunInWatchMode } from '../output/watch-loop.ts';
 import { indexBehindHint } from '../graph/index-behind-hint.ts';
+import { openGraphForRead } from '../graph/graph-read-context.ts';
 import { settleVerdict } from '../gates/settle-verdict.ts';
 import { verdictLine } from '../gates/verdict-line.ts';
 
@@ -110,34 +111,6 @@ function resolveListLimit(args: ParsedArgs, fallback: number): number {
   if (v === undefined) return fallback;
   if (v <= 0) return Number.POSITIVE_INFINITY;
   return Math.floor(v);
-}
-
-/**
- * Refresh-by-default: incrementally reindex changed/deleted files BEFORE
- * querying so an agent's just-saved edits are reflected, then print a one-line
- * `(refreshed, N files)` notice to stderr. The incremental updater is
- * sub-second on SharkCraft-sized indexes, so this removes the manual `shrk
- * graph index --changed` step that otherwise leaves every read command
- * answering from a silently-stale index — the #1 daily-friction tax.
- *
- * Opt out with `--no-refresh` or `SHRK_GRAPH_NO_REFRESH=1` (e.g. to keep a read
- * perfectly side-effect-free, or on a huge repo where the rewrite is felt).
- * `--refresh` is still accepted as a harmless explicit-on alias.
- *
- * CLI-only — it writes the gitignored `.sharkcraft` cache; MCP never calls this
- * (the read-only contract). When there is no index yet, `detectChangedAndDeleted`
- * returns nothing, so `updateChanged` (which requires an existing store) is
- * never reached. The notice goes to stderr so it never corrupts a `--json`
- * payload on stdout.
- */
-function maybeRefresh(args: ParsedArgs, cwd: string): void {
-  if (flagBool(args, 'no-refresh')) return;
-  if ((process.env.SHRK_GRAPH_NO_REFRESH ?? '').trim().length > 0) return;
-  const d = detectChangedAndDeleted(cwd);
-  if (d.changed.length === 0 && d.deleted.length === 0) return;
-  const result = updateChanged({ projectRoot: cwd, changedFiles: d.changed, deletedFiles: d.deleted });
-  const n = result.updated.length + result.deleted.length;
-  if (n > 0) process.stderr.write(`(refreshed, ${n} file${n === 1 ? '' : 's'})\n`);
 }
 
 interface IResultStaleness {
@@ -220,84 +193,84 @@ async function runGraphIndexOnce(args: ParsedArgs): Promise<number> {
   const since = flagString(args, 'since');
   const wantFull = flagBool(args, 'full');
 
-  // Incremental path: --changed OR --since OR no store yet but the user
-  // asked for incremental — fall through to a full build in that case.
-  const store = new GraphStore(cwd);
+  // Incremental: --changed or --since (a full build when there is no index,
+  // the configuration changed, or the drift passes the crossover). Otherwise a
+  // full build. Every path publishes a new generation under the writer lock,
+  // or writes nothing when the tree already matches the current one.
   const isIncremental = (wantChanged || since) && !wantFull;
-
-  if (isIncremental && store.exists()) {
-    let changed: readonly string[] = [];
-    let deleted: readonly string[] = [];
-    if (since) {
-      changed = changedFilesSince(cwd, since);
-    } else {
-      const detected = detectChangedAndDeleted(cwd);
-      changed = detected.changed;
-      deleted = detected.deleted;
-    }
-    const result = updateChanged({ projectRoot: cwd, changedFiles: changed, deletedFiles: deleted });
+  const result = refreshGraphIndex({
+    projectRoot: cwd,
+    mode: isIncremental ? GraphRefreshMode.Changed : GraphRefreshMode.Full,
+    command: isIncremental ? (since ? `graph index --since ${since}` : 'graph index --changed') : 'graph index',
+    ...(since ? { explicit: { changed: changedFilesSince(cwd, since), deleted: [] } } : {}),
+  });
+  const published =
+    result.state === GraphIndexState.Refreshed ||
+    result.state === GraphIndexState.Rebuilt ||
+    result.state === GraphIndexState.Current;
+  const manifest =
+    result.manifest ?? (result.generation ? new GraphStore(cwd).readManifest(result.generation) : undefined);
+  if (!published || !manifest) {
+    const message = `Graph index not written (${result.state}${result.reason ? `: ${result.reason}` : ''}).`;
     if (wantJson) {
-      process.stdout.write(
-        asJson({
-          ok: true,
-          mode: 'incremental',
-          manifest: result.manifest,
-          durationMs: result.durationMs,
-          updated: result.updated,
-          deleted: result.deleted,
-          skipped: result.skipped,
-        }) + '\n',
-      );
-      return 0;
+      process.stdout.write(asJson({ ok: false, state: result.state, reason: result.reason, message }) + '\n');
+    } else {
+      process.stderr.write(message + '\n');
     }
+    return 1;
+  }
+  const mode = result.state === GraphIndexState.Rebuilt ? 'full' : 'incremental';
+  if (wantJson) {
+    process.stdout.write(
+      asJson({
+        ok: true,
+        mode,
+        state: result.state,
+        generation: result.generation?.seq,
+        manifest,
+        durationMs: result.durationMs,
+        phasesMs: result.phasesMs,
+        ...(mode === 'incremental'
+          ? { updated: result.updated, deleted: result.deleted, skipped: result.skipped, restitched: result.restitched }
+          : {}),
+      }) + '\n',
+    );
+    return 0;
+  }
+  if (mode === 'incremental') {
     process.stdout.write(header('Graph index (incremental)'));
+    process.stdout.write(kv('state', result.state) + '\n');
     process.stdout.write(kv('updated', String(result.updated.length)) + '\n');
     process.stdout.write(kv('deleted', String(result.deleted.length)) + '\n');
     process.stdout.write(kv('skipped', String(result.skipped.length)) + '\n');
-    process.stdout.write(kv('files total', String(result.manifest.filesIndexed)) + '\n');
+    process.stdout.write(kv('re-stitched', String(result.restitched.length)) + '\n');
+    process.stdout.write(kv('files total', String(manifest.filesIndexed)) + '\n');
     process.stdout.write(kv('duration', `${result.durationMs}ms`) + '\n');
-    process.stdout.write(kv('digest', result.manifest.digest.slice(0, 12) + '…') + '\n');
-    return 0;
-  }
-
-  // Full path.
-  const result = buildFullIndex({ projectRoot: cwd });
-  if (wantJson) {
-    process.stdout.write(asJson({
-      ok: true,
-      mode: 'full',
-      manifest: result.manifest,
-      durationMs: result.durationMs,
-    }) + '\n');
+    process.stdout.write(kv('digest', manifest.digest.slice(0, 12) + '…') + '\n');
     return 0;
   }
   process.stdout.write(header('Graph index'));
-  process.stdout.write(kv('files', String(result.manifest.filesIndexed)) + '\n');
-  process.stdout.write(kv('nodes', String(sumValues(result.manifest.nodesByKind))) + '\n');
-  process.stdout.write(kv('edges', String(sumValues(result.manifest.edgesByKind))) + '\n');
-  process.stdout.write(kv('packages', String(result.manifest.workspacePackages.length)) + '\n');
-  if (typeof result.manifest.cycleCount === 'number') {
+  process.stdout.write(kv('files', String(manifest.filesIndexed)) + '\n');
+  process.stdout.write(kv('nodes', String(sumValues(manifest.nodesByKind))) + '\n');
+  process.stdout.write(kv('edges', String(sumValues(manifest.edgesByKind))) + '\n');
+  process.stdout.write(kv('packages', String(manifest.workspacePackages.length)) + '\n');
+  if (typeof manifest.cycleCount === 'number') {
     const largest =
-      typeof result.manifest.largestCycleSize === 'number' && result.manifest.largestCycleSize > 0
-        ? ` (largest ${result.manifest.largestCycleSize})`
+      typeof manifest.largestCycleSize === 'number' && manifest.largestCycleSize > 0
+        ? ` (largest ${manifest.largestCycleSize})`
         : '';
-    process.stdout.write(kv('cycles', `${result.manifest.cycleCount}${largest}`) + '\n');
+    process.stdout.write(kv('cycles', `${manifest.cycleCount}${largest}`) + '\n');
   }
-  if (
-    typeof result.manifest.unresolvedImportCount === 'number' &&
-    result.manifest.unresolvedImportCount > 0
-  ) {
+  if (typeof manifest.unresolvedImportCount === 'number' && manifest.unresolvedImportCount > 0) {
     process.stdout.write(
       kv(
         'unresolved imports',
-        `${result.manifest.unresolvedImportCount} across ${
-          result.manifest.filesWithUnresolvedImports ?? 0
-        } file(s)`,
+        `${manifest.unresolvedImportCount} across ${manifest.filesWithUnresolvedImports ?? 0} file(s)`,
       ) + '\n',
     );
   }
   process.stdout.write(kv('duration', `${result.durationMs}ms`) + '\n');
-  process.stdout.write(kv('digest', result.manifest.digest.slice(0, 12) + '…') + '\n');
+  process.stdout.write(kv('digest', manifest.digest.slice(0, 12) + '…') + '\n');
   return 0;
 }
 
@@ -327,7 +300,10 @@ export async function runGraphCycles(args: ParsedArgs): Promise<number> {
     process.stderr.write(STALE_HINT + '\n');
     return 1;
   }
-  const api = loadGuarded(() => GraphQueryApi.fromStore(cwd), wantJson);
+  // The verdict below is settled on this generation's freshness, so the
+  // analysis loads that same generation.
+  const freshness = detectGraphFreshness(cwd);
+  const api = loadGuarded(() => GraphQueryApi.fromGeneration(cwd, freshness.generation), wantJson);
   if (!api) return 1;
   // Type-only import edges (`import type`, `export type … from`) are erased at
   // emit time, so they cannot cause a runtime cycle — excluded by default.
@@ -344,7 +320,6 @@ export async function runGraphCycles(args: ParsedArgs): Promise<number> {
   // clean answer is NOT VERIFIED (2), never "No cycles ✓" (round 11 review
   // R11-GAP-1). THE freshness authority decides — `detectGraphFreshness`, the
   // one `graph status` reads — through the shared coverage record.
-  const freshness = detectGraphFreshness(cwd);
   const staleCoverage = graphFreshnessCoverage(freshness, 'graph index');
   const settled = settleVerdict(0, staleCoverage ? [staleCoverage] : []);
   const behind = graphFreshnessBehind(freshness);
@@ -455,7 +430,12 @@ export async function runGraphUnresolved(args: ParsedArgs): Promise<number> {
     process.stderr.write(STALE_HINT + '\n');
     return 1;
   }
-  const snap = loadGuarded(() => store.loadSnapshot(), wantJson);
+  // Pinned: the listing and its freshness note describe the same generation.
+  const freshness = detectGraphFreshness(cwd);
+  const snap = loadGuarded(
+    () => (freshness.generation ? store.loadGeneration(freshness.generation) : store.loadSnapshot()),
+    wantJson,
+  );
   if (!snap) return 1;
   // Group unresolved edges by source file.
   type Group = { from: string; path?: string; specifiers: string[] };
@@ -489,7 +469,6 @@ export async function runGraphUnresolved(args: ParsedArgs): Promise<number> {
   // A listing (not a verdict verb, so its exit is unchanged) — but a ✓ over an
   // index behind the working tree is a clean answer derived from a stale input,
   // so it is dropped and the gap named (the shared freshness record).
-  const freshness = detectGraphFreshness(cwd);
   const stale = graphFreshnessCoverage(freshness) !== undefined;
   const behind = graphFreshnessBehind(freshness);
 
@@ -647,11 +626,17 @@ export async function runGraphStatus(args: ParsedArgs): Promise<number> {
   }
   // A corrupt store (a truncated/garbled JSONL row) must surface as a `corrupt`
   // status line + non-zero exit, NOT a raw `Fatal: JSON Parse error` crash.
+  // Status reads the manifest and verifies the digest of one pinned
+  // generation, and measures freshness against that same generation; it never
+  // loads the graph itself.
   let verify: ReturnType<GraphStore['verifyDigest']>;
-  let snap: ReturnType<GraphStore['loadSnapshot']>;
+  let snap: { manifest: ReturnType<GraphStore['readManifest']> };
+  let fresh: ReturnType<typeof detectGraphFreshness>;
   try {
-    verify = store.verifyDigest();
-    snap = store.loadSnapshot();
+    const ref = store.current()!;
+    verify = store.verifyDigest(ref);
+    snap = { manifest: store.readManifest(ref) };
+    fresh = detectGraphFreshness(cwd, { generation: ref });
   } catch (err) {
     const code = emitCorruptStore(err, wantJson);
     if (code !== null) return code;
@@ -662,7 +647,6 @@ export async function runGraphStatus(args: ParsedArgs): Promise<number> {
   // Honest freshness vs the working tree. `corrupt` (store self-integrity) and
   // `stale` (disk drift) are orthogonal — a store can be digest-valid yet
   // stale — so precedence is corrupt > stale > fresh.
-  const fresh = detectGraphFreshness(cwd);
   // Files AND workspace package entries (a package.json-only edit changes what
   // a bare import resolves to while every source file is byte-identical).
   const behind = graphFreshnessBehind(fresh);
@@ -690,6 +674,8 @@ export async function runGraphStatus(args: ParsedArgs): Promise<number> {
     deletedSinceIndex: fresh.deleted.length,
     packagesChangedSinceIndex: pkgsChanged.length,
     ...(pkgsChanged.length > 0 ? { packagesChanged: pkgsChanged } : {}),
+    ...((fresh.configChanged?.length ?? 0) > 0 ? { configChanged: fresh.configChanged } : {}),
+    generation: fresh.generation?.seq ?? null,
     // An incremental update does not re-resolve unchanged files' imports of a
     // package whose entry changed; only a full index does.
     ...(behind > 0 ? { nextCommand: graphFreshnessRemedy(fresh) } : {}),
@@ -722,6 +708,9 @@ export async function runGraphStatus(args: ParsedArgs): Promise<number> {
   }
   process.stdout.write(kv('last indexed', payload.lastIndexedAt) + '\n');
   process.stdout.write(kv('state', payload.state) + '\n');
+  // The digest of the stored generation no longer matches its manifest: say
+  // how to recover where a human reads it.
+  if (payload.state === 'corrupt') process.stderr.write(CORRUPT_HINT + '\n');
   if (behind > 0) {
     const pkgPart =
       pkgsChanged.length > 0
@@ -756,9 +745,9 @@ export async function runGraphSearch(args: ParsedArgs): Promise<number> {
   // NaN-safe --limit: a fat-fingered `--limit abc` must fall back to the default,
   // not become `Number('abc') === NaN` (which zeroed the result via a NaN slice).
   const limit = flagPositiveInt(args, 'limit', 20);
-  maybeRefresh(args, cwd);
-  const api = loadOrFail(cwd, wantJson);
-  if (!api) return 1;
+  const read = openGraphForRead(args, cwd, wantJson, 'search');
+  if (!read) return 1;
+  const api = read.api;
 
   // Compute the TRUE pre-slice match count so `total`/`truncated` stay honest —
   // the old code reported the post-cap length as the total, so 285 matches read
@@ -789,6 +778,7 @@ export async function runGraphSearch(args: ParsedArgs): Promise<number> {
 
   if (wantJson) {
     process.stdout.write(asJson({
+      ...read.json(),
       schema: 'sharkcraft.graph-search/v1',
       query,
       kind: kindFlag ?? 'any',
@@ -797,12 +787,12 @@ export async function runGraphSearch(args: ParsedArgs): Promise<number> {
       matches: live,
       ...(fresh.field ?? {}),
     }) + '\n');
-    return 0;
+    return read.settle(0);
   }
   const headerLabel = query ?? (hasUnresolved ? 'files with unresolved imports' : '');
   if (live.length === 0) {
     process.stdout.write(`No matches for "${headerLabel}".\n`);
-    return 0;
+    return read.settle(0);
   }
   process.stdout.write(header(`Graph search: ${headerLabel}`));
   for (const m of live) {
@@ -811,7 +801,7 @@ export async function runGraphSearch(args: ParsedArgs): Promise<number> {
   if (truncated) {
     process.stdout.write(`\n(${adjustedTotal - live.length} more — pass --limit ${adjustedTotal} to see all)\n`);
   }
-  return 0;
+  return read.settle(0);
 }
 
 // ─── shrk graph context ───────────────────────────────────────────────
@@ -828,15 +818,15 @@ export async function runGraphContext(args: ParsedArgs): Promise<number> {
   const cap = resolveListLimit(args, CONTEXT_LIST_CAP);
   const includeBridge = !flagBool(args, 'no-bridge');
   const includeFramework = !flagBool(args, 'no-framework');
-  maybeRefresh(args, cwd);
-  const api = loadOrFail(cwd, wantJson);
-  if (!api) return 1;
+  const read = openGraphForRead(args, cwd, wantJson, 'context');
+  if (!read) return 1;
+  const api = read.api;
   const anchor = resolveAnchor(api, target);
   if (!anchor) {
-    const hint = indexBehindHint(cwd);
+    const hint = (read.verified ? null : indexBehindHint(cwd));
     const payload = { ok: false, error: 'not-found', target, ...(hint ? { hint } : {}) };
     if (wantJson) {
-      process.stdout.write(asJson(payload) + '\n');
+      process.stdout.write(asJson({ ...payload, ...read.json() }) + '\n');
       return 1;
     }
     process.stderr.write(`No graph node matched "${target}".${hint ? ' ' + hint : ''}\n`);
@@ -936,8 +926,8 @@ export async function runGraphContext(args: ParsedArgs): Promise<number> {
       : null,
   };
   if (wantJson) {
-    process.stdout.write(asJson(maybeColumnarize(payload, args)) + '\n');
-    return 0;
+    process.stdout.write(asJson(maybeColumnarize({ ...payload, ...read.json() }, args)) + '\n');
+    return read.settle(0);
   }
   process.stdout.write(header(`Graph context: ${anchor.kind}:${anchor.label}`));
   process.stdout.write(kv('path', anchor.path ?? '(none)') + '\n');
@@ -1018,7 +1008,7 @@ export async function runGraphContext(args: ParsedArgs): Promise<number> {
       `\n  ⚠ ${fresh.modified.length} referenced file(s) changed, ${fresh.deleted.length} deleted since indexing — run \`shrk graph index --changed\`.\n`,
     );
   }
-  return 0;
+  return read.settle(0);
 }
 
 // ─── shrk graph impact ────────────────────────────────────────────────
@@ -1036,7 +1026,8 @@ export async function runGraphImpact(args: ParsedArgs): Promise<number> {
   }
   const maxDepth = Math.min(10, flagPositiveInt(args, 'max-depth', 5));
   const limit = resolveListLimit(args, 200);
-  maybeRefresh(args, cwd);
+  const read = openGraphForRead(args, cwd, wantJson, 'impact');
+  if (!read) return 1;
 
   // --full → delegate to the impact-engine for a richer v3 payload.
   if (wantFull) {
@@ -1058,10 +1049,10 @@ export async function runGraphImpact(args: ParsedArgs): Promise<number> {
     // Pre-merge blast radius drives which tests an agent runs — so it must also
     // say when the index is behind the working tree (repo-level: a stale --full
     // analysis can still MISS new dependents the prune can't see).
-    const behind = indexBehindHint(cwd);
+    const behind = (read.verified ? null : indexBehindHint(cwd));
     if (wantJson) {
-      process.stdout.write(asJson(behind ? { ...analysis, staleHint: behind } : analysis) + '\n');
-      return 0;
+      process.stdout.write(asJson({ ...(behind ? { ...analysis, staleHint: behind } : analysis), ...read.json() }) + '\n');
+      return read.settle(0);
     }
     process.stdout.write(header(`Graph impact (full): ${target}`));
     process.stdout.write(kv('risk', analysis.risk) + '\n');
@@ -1084,17 +1075,16 @@ export async function runGraphImpact(args: ParsedArgs): Promise<number> {
     }
     for (const d of analysis.diagnostics.slice(0, 5)) process.stdout.write(`! ${d}\n`);
     if (behind) process.stdout.write(`\n  ⚠ ${behind}\n`);
-    return 0;
+    return read.settle(0);
   }
 
-  const api = loadOrFail(cwd, wantJson);
-  if (!api) return 1;
+  const api = read.api;
   const anchor = resolveAnchor(api, target);
   if (!anchor) {
-    const hint = indexBehindHint(cwd);
+    const hint = (read.verified ? null : indexBehindHint(cwd));
     const payload = { ok: false, error: 'not-found', target, ...(hint ? { hint } : {}) };
     if (wantJson) {
-      process.stdout.write(asJson(payload) + '\n');
+      process.stdout.write(asJson({ ...payload, ...read.json() }) + '\n');
       return 1;
     }
     process.stderr.write(`No graph node matched "${target}".${hint ? ' ' + hint : ''}\n`);
@@ -1126,8 +1116,8 @@ export async function runGraphImpact(args: ParsedArgs): Promise<number> {
     ...(fresh.field ?? {}),
   };
   if (wantJson) {
-    process.stdout.write(asJson(maybeColumnarize(payload, args)) + '\n');
-    return 0;
+    process.stdout.write(asJson(maybeColumnarize({ ...payload, ...read.json() }, args)) + '\n');
+    return read.settle(0);
   }
   process.stdout.write(header(`Graph impact: ${anchor.label}`));
   process.stdout.write(kv('direct', String(liveDirect.length)) + '\n');
@@ -1149,7 +1139,7 @@ export async function runGraphImpact(args: ParsedArgs): Promise<number> {
       `\n  ⚠ ${fresh.modified.length} dependent file(s) changed, ${fresh.deleted.length} deleted since indexing — run \`shrk graph index --changed\`.\n`,
     );
   }
-  return 0;
+  return read.settle(0);
 }
 
 // ─── shrk graph hubs ──────────────────────────────────────────────────
@@ -1183,9 +1173,9 @@ export async function runGraphHubs(args: ParsedArgs): Promise<number> {
     return 2;
   }
   const pathScope = pathFlag ?? positionalPath;
-  maybeRefresh(args, cwd);
-  const api = loadOrFail(cwd, wantJson);
-  if (!api) return 1;
+  const read = openGraphForRead(args, cwd, wantJson, 'hubs');
+  if (!read) return 1;
+  const api = read.api;
   const hubs = api.topHubs(limit, pathScope);
   const toRow = (h: { node: INode; inDegree: number }): Record<string, unknown> => ({
     ...nodeSummary(h.node),
@@ -1198,8 +1188,8 @@ export async function runGraphHubs(args: ParsedArgs): Promise<number> {
     files: hubs.files.map(toRow),
   };
   if (wantJson) {
-    process.stdout.write(asJson(maybeColumnarize(payload, args)) + '\n');
-    return 0;
+    process.stdout.write(asJson(maybeColumnarize({ ...payload, ...read.json() }, args)) + '\n');
+    return read.settle(0);
   }
   process.stdout.write(header(`Graph hubs (most-depended-on)${pathScope ? ` under ${pathScope}` : ''}`));
   if (hubs.symbols.length === 0 && hubs.files.length === 0) {
@@ -1208,7 +1198,7 @@ export async function runGraphHubs(args: ParsedArgs): Promise<number> {
         ? `  No referenced/imported code under "${pathScope}" (check the path, or the call/reference graph is TS/JS-only).\n`
         : '  No reference/import edges yet (call/reference graph is TS/JS-only — run `shrk graph index`).\n',
     );
-    return 0;
+    return read.settle(0);
   }
   if (hubs.symbols.length > 0) {
     process.stdout.write('\nMost-referenced symbols (distinct dependent files):\n');
@@ -1224,7 +1214,7 @@ export async function runGraphHubs(args: ParsedArgs): Promise<number> {
       process.stdout.write(`  ${String(h.inDegree).padStart(4)}  ${h.node.path ?? h.node.id}\n`);
     }
   }
-  return 0;
+  return read.settle(0);
 }
 
 // ─── shrk graph importers ─────────────────────────────────────────────
@@ -1262,16 +1252,16 @@ export async function runGraphImporters(args: ParsedArgs): Promise<number> {
   }
   const mode = modeRaw as ImporterMode;
   const limit = resolveListLimit(args, 200);
-  maybeRefresh(args, cwd);
-  const api = loadOrFail(cwd, wantJson);
-  if (!api) return 1;
+  const read = openGraphForRead(args, cwd, wantJson, 'importers');
+  if (!read) return 1;
+  const api = read.api;
 
   const file = resolveModuleTarget(api, target);
   if (!file) {
-    const behind = indexBehindHint(cwd);
+    const behind = (read.verified ? null : indexBehindHint(cwd));
     const payload = { ok: false, error: 'not-found', target, ...(behind ? { hint: behind } : {}) };
     if (wantJson) {
-      process.stdout.write(asJson(payload) + '\n');
+      process.stdout.write(asJson({ ...payload, ...read.json() }) + '\n');
       return 1;
     }
     process.stderr.write(
@@ -1312,8 +1302,8 @@ export async function runGraphImporters(args: ParsedArgs): Promise<number> {
     ...(fresh.field ?? {}),
   };
   if (wantJson) {
-    process.stdout.write(asJson(maybeColumnarize(payload, args)) + '\n');
-    return 0;
+    process.stdout.write(asJson(maybeColumnarize({ ...payload, ...read.json() }, args)) + '\n');
+    return read.settle(0);
   }
   process.stdout.write(header(`Graph importers: ${file.path ?? file.id} (${mode})`));
   process.stdout.write(kv('total', String(live.length)) + '\n');
@@ -1332,7 +1322,7 @@ export async function runGraphImporters(args: ParsedArgs): Promise<number> {
       `\n  ⚠ ${fresh.modified.length} result file(s) changed, ${fresh.deleted.length} deleted since indexing — run \`shrk graph index --changed\`.\n`,
     );
   }
-  return 0;
+  return read.settle(0);
 }
 
 /** The edge kinds `graph importers --mode` can isolate. */
@@ -1391,15 +1381,15 @@ export async function runGraphCallers(args: ParsedArgs): Promise<number> {
   // honest. resolveListLimit guards non-numeric input (NaN → fallback) so a
   // fat-fingered `--limit foo` can't zero the list via `slice(0, NaN)`.
   const limit = resolveListLimit(args, 200);
-  maybeRefresh(args, cwd);
-  const api = loadOrFail(cwd, wantJson);
-  if (!api) return 1;
+  const read = openGraphForRead(args, cwd, wantJson, 'callers');
+  if (!read) return 1;
+  const api = read.api;
   const resolved = resolveSymbolTarget(api, target);
   if (!resolved) {
-    const behind = indexBehindHint(cwd);
+    const behind = (read.verified ? null : indexBehindHint(cwd));
     const payload = { ok: false, error: 'not-found', target, ...(behind ? { hint: behind } : {}) };
     if (wantJson) {
-      process.stdout.write(asJson(payload) + '\n');
+      process.stdout.write(asJson({ ...payload, ...read.json() }) + '\n');
       return 1;
     }
     process.stderr.write(`No symbol matched "${target}".${behind ? ' ' + behind : ''}\n`);
@@ -1457,8 +1447,8 @@ export async function runGraphCallers(args: ParsedArgs): Promise<number> {
     ...(fresh.field ?? {}),
   };
   if (wantJson) {
-    process.stdout.write(asJson(maybeColumnarize(payload, args)) + '\n');
-    return 0;
+    process.stdout.write(asJson(maybeColumnarize({ ...payload, ...read.json() }, args)) + '\n');
+    return read.settle(0);
   }
   process.stdout.write(header(`Graph callers: ${sym.label} (${mode})`));
   process.stdout.write(kv('total', String(liveSites.length)) + '\n');
@@ -1473,7 +1463,7 @@ export async function runGraphCallers(args: ParsedArgs): Promise<number> {
       `\n  ⚠ ${fresh.modified.length} result file(s) changed, ${fresh.deleted.length} deleted since indexing — run \`shrk graph index --changed\`.\n`,
     );
   }
-  return 0;
+  return read.settle(0);
 }
 
 /**
@@ -1522,17 +1512,17 @@ export async function runGraphPath(args: ParsedArgs): Promise<number> {
     return 2;
   }
   const maxDepth = Math.min(32, flagPositiveInt(args, 'max-depth', 16));
-  maybeRefresh(args, cwd);
-  const api = loadOrFail(cwd, wantJson);
-  if (!api) return 1;
+  const read = openGraphForRead(args, cwd, wantJson, 'path');
+  if (!read) return 1;
+  const api = read.api;
   const from = resolveAnchor(api, fromArg);
   const to = resolveAnchor(api, toArg);
   if (!from || !to) {
     const missing = !from ? fromArg : toArg;
-    const behind = indexBehindHint(cwd);
+    const behind = (read.verified ? null : indexBehindHint(cwd));
     const payload = { ok: false, error: 'not-found', target: missing, ...(behind ? { hint: behind } : {}) };
     if (wantJson) {
-      process.stdout.write(asJson(payload) + '\n');
+      process.stdout.write(asJson({ ...payload, ...read.json() }) + '\n');
       return 1;
     }
     process.stderr.write(`No graph node matched "${missing}".${behind ? ' ' + behind : ''}\n`);
@@ -1597,15 +1587,15 @@ export async function runGraphPath(args: ParsedArgs): Promise<number> {
     ...(fresh.field ?? {}),
   };
   if (wantJson) {
-    process.stdout.write(asJson(maybeColumnarize(payload, args)) + '\n');
-    return 0;
+    process.stdout.write(asJson(maybeColumnarize({ ...payload, ...read.json() }, args)) + '\n');
+    return read.settle(0);
   }
   process.stdout.write(header(`Graph path: ${from.label} → ${to.label}`));
   if (direction === 'none') {
     process.stdout.write(`  No code path ${from.label} → ${to.label} (or back) within ${maxDepth} hops.\n`);
     process.stdout.write(`  explored ${payload.explored} node(s).\n`);
     if (langNote) process.stdout.write(`  ⓘ ${langNote}\n`);
-    return 0;
+    return read.settle(0);
   }
   if (direction === 'reverse') {
     process.stdout.write(
@@ -1623,7 +1613,7 @@ export async function runGraphPath(args: ParsedArgs): Promise<number> {
       `\n  ⚠ ${fresh.modified.length} file(s) on the path changed, ${fresh.deleted.length} deleted since indexing — run \`shrk graph index --changed\`.\n`,
     );
   }
-  return 0;
+  return read.settle(0);
 }
 
 // ─── helpers ──────────────────────────────────────────────────────────
@@ -1667,25 +1657,6 @@ function loadGuarded<T>(load: () => T, wantJson: boolean): T | undefined {
   }
 }
 
-function loadOrFail(cwd: string, wantJson: boolean): GraphQueryApi | undefined {
-  const store = new GraphStore(cwd);
-  if (!store.exists()) {
-    if (wantJson) {
-      process.stdout.write(
-        asJson({
-          ok: false,
-          state: 'missing',
-          nextCommand: 'shrk graph index',
-          message: STALE_HINT,
-        }) + '\n',
-      );
-    } else {
-      process.stderr.write(STALE_HINT + '\n');
-    }
-    return undefined;
-  }
-  return loadGuarded(() => GraphQueryApi.fromStore(cwd), wantJson);
-}
 
 function resolveAnchor(api: GraphQueryApi, target: string): INode | undefined {
   // Exact node id wins.

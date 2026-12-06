@@ -50,4 +50,17 @@ export interface IGraphManifest {
   filesWithUnresolvedImports?: number;
   /** First N distinct unresolved specifiers (sample for human/agent). */
   unresolvedImportSamples?: readonly string[];
+  /**
+   * The generation this manifest belongs to (`generations/<id>/`). A load
+   * reads every file from that directory and requires this id, so one load is
+   * exactly one generation.
+   */
+  generation?: string;
+  /**
+   * SHA-256 of the tsconfig path aliases the resolver used (as loaded:
+   * `baseUrl` and every alias with its targets, in order). Freshness recomputes
+   * it: a different value means the aliases changed and every import may
+   * resolve differently, so the index needs a full rebuild.
+   */
+  tsconfigPathsDigest?: string;
 }

@@ -1,4 +1,4 @@
-import { detectGraphFreshness, GraphStore, graphFreshnessBehind } from '@shrkcrft/graph';
+import { detectGraphFreshness, GraphStore, graphFreshnessBehind, graphFreshnessRemedy } from '@shrkcrft/graph';
 import type { IToolDefinition } from '../server/tool-definition.ts';
 
 const NEXT = 'shrk graph index';
@@ -30,9 +30,13 @@ export const getGraphStatusTool: IToolDefinition = {
         },
       };
     }
-    const verify = store.verifyDigest();
-    const snap = store.loadSnapshot();
-    const fresh = detectGraphFreshness(ctx.inspection.projectRoot);
+    // One pinned generation: its manifest, its digest and its freshness. The
+    // graph itself is not loaded (the counts are the manifest's).
+    const ref = store.current()!;
+    const verify = store.verifyDigest(ref);
+    const snap = { manifest: store.readManifest(ref) };
+    const fresh = detectGraphFreshness(ctx.inspection.projectRoot, { generation: ref });
+    const sum = (r: Readonly<Record<string, number>>): number => Object.values(r).reduce((a, b) => a + b, 0);
     // Files AND workspace package entries — the same count `shrk graph status` reads.
     const behind = graphFreshnessBehind(fresh);
     const state = !verify.ok ? 'corrupt' : behind > 0 ? 'stale' : 'fresh';
@@ -42,8 +46,9 @@ export const getGraphStatusTool: IToolDefinition = {
         state,
         digestOk: verify.ok,
         fileCount: snap.manifest.filesIndexed,
-        nodeCount: snap.nodes.size,
-        edgeCount: snap.edges.size,
+        nodeCount: sum(snap.manifest.nodesByKind),
+        edgeCount: sum(snap.manifest.edgesByKind),
+        generation: ref.seq,
         nodesByKind: snap.manifest.nodesByKind,
         edgesByKind: snap.manifest.edgesByKind,
         workspacePackages: snap.manifest.workspacePackages,
@@ -54,9 +59,8 @@ export const getGraphStatusTool: IToolDefinition = {
         deletedSinceIndex: fresh.deleted.length,
         packagesChangedSinceIndex: fresh.packagesChanged.length,
         ...(fresh.packagesChanged.length > 0 ? { packagesChanged: fresh.packagesChanged } : {}),
-        ...(behind > 0
-          ? { nextCommand: fresh.packagesChanged.length > 0 ? 'shrk graph index' : 'shrk graph index --changed' }
-          : {}),
+        ...((fresh.configChanged?.length ?? 0) > 0 ? { configChanged: fresh.configChanged } : {}),
+        ...(behind > 0 ? { nextCommand: graphFreshnessRemedy(fresh) } : {}),
         ...(verify.ok ? {} : { expectedDigest: verify.expected, actualDigest: verify.actual }),
       },
     };

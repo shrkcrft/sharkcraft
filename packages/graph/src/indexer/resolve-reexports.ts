@@ -3,6 +3,7 @@ import type { IEdge } from '../schema/edge.ts';
 import { EdgeKind } from '../schema/edge-kind.ts';
 import type { INode } from '../schema/node.ts';
 import { buildReExportIndex } from './re-export-index.ts';
+import type { IReExportIndex } from './re-export-index-model.ts';
 
 /**
  * Resolve barrel re-export chains so a reference/call edge that targets a
@@ -33,14 +34,23 @@ import { buildReExportIndex } from './re-export-index.ts';
  * The chain follower itself lives in {@link buildReExportIndex} — the one
  * barrel-chain authority, shared with the public-surface walk — so this is a
  * thin caller over it. It runs identically in the full and incremental
- * builders. The caller is responsible for de-duping (a rewrite can collide a
- * rewritten edge id with an existing one).
+ * builders. The caller merges duplicates (a rewrite can collide a rewritten
+ * edge id with an existing one) by the one occurrence rule (`edge-merge.ts`).
  */
 export function resolveReExportedReferenceEdges(
   nodes: readonly INode[],
   edges: readonly IEdge[],
 ): IEdge[] {
-  const index = buildReExportIndex(nodes, edges);
+  return rewriteReExportedEdges(edges, buildReExportIndex(nodes, edges));
+}
+
+/**
+ * The rewrite over an existing index: the full build passes one built over the
+ * whole graph, the incremental refresh one that reads its in-memory graph
+ * lazily — both through the same chain follower, so the same edge is rewritten
+ * the same way.
+ */
+export function rewriteReExportedEdges(edges: readonly IEdge[], index: IReExportIndex): IEdge[] {
   return edges.map((e) => {
     // Re-target the same symbol-pointing edges that cross a package barrel:
     // references/calls AND the typed heritage edges. Without heritage here, a

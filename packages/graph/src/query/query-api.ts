@@ -7,7 +7,8 @@ import type { IGraphSnapshot } from '../schema/graph-snapshot.ts';
 import type { INode } from '../schema/node.ts';
 import { NodeKind } from '../schema/node-kind.ts';
 import { GraphStore } from '../store/graph-store.ts';
-import { fingerprintFile } from '../store/file-fingerprint.ts';
+import type { IGenerationRef } from '../store/generation-store.ts';
+import { isFingerprintStatTrusted, sha1OfFile } from '../store/file-fingerprint.ts';
 import { findFileCycles, type IFileCycle, type IFindFileCyclesOptions } from './cycle-detection.ts';
 import { buildReExportIndex } from '../indexer/re-export-index.ts';
 import type { IReExportIndex } from '../indexer/re-export-index-model.ts';
@@ -199,6 +200,16 @@ export class GraphQueryApi {
   static fromStore(projectRoot: string): GraphQueryApi {
     const store = new GraphStore(projectRoot);
     return new GraphQueryApi(store.loadSnapshot());
+  }
+
+  /**
+   * The query API over one pinned generation — the one a freshness check
+   * measured (`detectGraphFreshness(...).generation`), so the verdict and the
+   * analysis describe the same generation. Without a generation: the current one.
+   */
+  static fromGeneration(projectRoot: string, generation: IGenerationRef | undefined): GraphQueryApi {
+    const store = new GraphStore(projectRoot);
+    return new GraphQueryApi(generation ? store.loadGeneration(generation) : store.loadSnapshot());
   }
 
   /**
@@ -559,7 +570,7 @@ export class GraphQueryApi {
       const abs = nodePath.isAbsolute(rel) ? rel : nodePath.join(cwd, rel);
       let st;
       try {
-        st = statSync(abs);
+        st = statSync(abs, { bigint: true });
       } catch {
         deleted.push(rel);
         continue;
@@ -568,8 +579,9 @@ export class GraphQueryApi {
         deleted.push(rel);
         continue;
       }
-      if (Math.floor(st.mtimeMs) === fp.mtime && st.size === fp.sizeBytes) continue; // fresh
-      if (fingerprintFile(abs, cwd).sha1 !== fp.sha1) modified.push(rel);
+      // THE fingerprint trust rule; anything else is decided by content.
+      if (isFingerprintStatTrusted(st, fp)) continue;
+      if (sha1OfFile(abs) !== fp.sha1) modified.push(rel);
     }
     modified.sort((a, b) => a.localeCompare(b));
     deleted.sort((a, b) => a.localeCompare(b));

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readFileSync, statSync } from 'node:fs';
+import { type BigIntStats, readFileSync, statSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import type { IFileFingerprint } from '../schema/file-fingerprint.ts';
 
@@ -28,34 +28,79 @@ function languageOf(absPath: string): string {
   return 'unknown';
 }
 
-/**
- * Compute a fingerprint for a file. Reads the file once; callers that
- * already have the contents should use `fingerprintFromContent` instead.
- */
-export function fingerprintFile(
-  absPath: string,
-  projectRoot: string,
-): IFileFingerprint {
-  const st = statSync(absPath);
-  const buf = readFileSync(absPath);
-  return fingerprintFromBuffer(buf, absPath, projectRoot, st.mtimeMs, st.size);
+/** A file's content read once, with the stat taken BEFORE the read. */
+export interface IReadSourceFile {
+  fingerprint: IFileFingerprint;
+  /** The bytes the fingerprint's SHA-1 was computed from, as UTF-8 text. */
+  text: string;
 }
 
-export function fingerprintFromBuffer(
+/**
+ * Stat, then read, a file once: the fingerprint's SHA-1 and the returned text
+ * are the same bytes, and the stored stat is never newer than those bytes. A
+ * write after the stat moves the change time, so the next freshness check
+ * hashes the file and sees any difference from what was extracted. Every
+ * builder reads source through this, so what is fingerprinted is what is
+ * extracted.
+ */
+export function readSourceFile(absPath: string, projectRoot: string): IReadSourceFile {
+  const st = statSync(absPath, { bigint: true });
+  const buf = readFileSync(absPath);
+  return {
+    fingerprint: fingerprintFromStat(buf, absPath, projectRoot, st),
+    text: buf.toString('utf8'),
+  };
+}
+
+/** Compute a fingerprint for a file (stat, then one read). */
+export function fingerprintFile(absPath: string, projectRoot: string): IFileFingerprint {
+  return readSourceFile(absPath, projectRoot).fingerprint;
+}
+
+function fingerprintFromStat(
   buf: Buffer,
   absPath: string,
   projectRoot: string,
-  mtimeMs: number,
-  sizeBytes: number,
+  st: BigIntStats,
 ): IFileFingerprint {
   const sha1 = createHash('sha1').update(buf).digest('hex');
-  const rel = nodePath.relative(projectRoot, absPath);
+  const rel = nodePath.relative(projectRoot, absPath).split(nodePath.sep).join('/');
   return {
-    path: rel.split(nodePath.sep).join('/'),
-    mtime: Math.floor(mtimeMs),
+    path: rel,
+    mtime: Number(st.mtimeMs),
+    mtimeNs: st.mtimeNs.toString(),
+    ctimeNs: st.ctimeNs.toString(),
+    ino: st.ino.toString(),
     sha1,
-    sizeBytes,
+    sizeBytes: Number(st.size),
     language: languageOf(absPath),
-    nodeId: `file:${rel.split(nodePath.sep).join('/')}`,
+    nodeId: `file:${rel}`,
   };
+}
+
+/**
+ * THE trust rule: a stored fingerprint describes the file on disk without
+ * reading it only when modification time, change time (ns), size and inode all
+ * match. Anything else — a touched file, a replaced file (new inode), a
+ * same-size edit whose modification time was set back (the change time still
+ * moved) — must be hashed. A fingerprint written before these fields existed
+ * is never trusted.
+ */
+export function isFingerprintStatTrusted(st: BigIntStats, fp: IFileFingerprint): boolean {
+  return (
+    typeof fp.ctimeNs === 'string' &&
+    st.mtimeNs.toString() === fp.mtimeNs &&
+    st.ctimeNs.toString() === fp.ctimeNs &&
+    st.ino.toString() === fp.ino &&
+    Number(st.size) === fp.sizeBytes
+  );
+}
+
+/** SHA-1 of a file's current content, or undefined when it cannot be read. */
+export function sha1OfFile(absPath: string): string | undefined {
+  try {
+    return createHash('sha1').update(readFileSync(absPath)).digest('hex');
+  } catch {
+    return undefined;
+  }
 }

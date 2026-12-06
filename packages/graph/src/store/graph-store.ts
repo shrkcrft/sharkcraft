@@ -1,12 +1,5 @@
 import { createHash } from 'node:crypto';
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import { AppErrorImpl, ERROR_CODES, type AppError } from '@shrkcrft/core';
 import type { IEdge } from '../schema/edge.ts';
@@ -15,207 +8,304 @@ import type { IGraphManifest } from '../schema/manifest.ts';
 import type { INode } from '../schema/node.ts';
 import { GRAPH_SCHEMA } from '../schema/schema-version.ts';
 import type { IGraphSnapshot } from '../schema/graph-snapshot.ts';
+import { GenerationStore, type IGenerationRef, type IGenerationWriter, PublishOutcome } from './generation-store.ts';
 
 const NODES_DIR = 'nodes';
 const EDGES_DIR = 'edges';
 const META_FILE = 'meta.json';
 const FILES_FILE = 'files.json';
+const PACKAGE_NODES_FILE = 'package.jsonl';
 
 /**
- * On-disk JSONL graph store under `<root>/.sharkcraft/graph/`.
+ * The code-graph store under `<root>/.sharkcraft/graph/`: immutable
+ * generations behind sequence-numbered pointers ({@link GenerationStore}).
+ * Each generation holds
  *
- * Layout (MVP):
- *   meta.json            manifest, schema version
+ *   meta.json            manifest (schema, digest, generation id)
  *   files.json           { path: IFileFingerprint }
  *   nodes/<kind>.jsonl   one row per node, sorted by id
  *   edges/<kind>.jsonl   one row per edge, sorted by id
  *
- * The store is the only writer; callers go through `writeSnapshot` for a
- * full rewrite or `appendNodes` / `appendEdges` for surgical updates (R64).
- *
- * `loadSnapshot` reads everything into memory. For SharkCraft-sized
- * repos that's a few MB at most; SQLite swap is not on the MVP path
- * (see code-intelligence.md §6.3 upgrade triggers).
+ * A read pins the current pointer once and loads only from that generation,
+ * which is never modified, so a successful load is exactly one generation. A
+ * generation pruned during a load is a failed read, retried once with the new
+ * pointer. Writers build a generation apart and publish it with an exclusive
+ * pointer link (`graph-refresh.ts`).
  */
 export class GraphStore {
   public readonly storeDir: string;
+  public readonly generations: GenerationStore;
 
   constructor(private readonly projectRoot: string) {
     this.storeDir = nodePath.join(projectRoot, '.sharkcraft', 'graph');
+    this.generations = new GenerationStore(this.storeDir);
   }
 
+  /** The current published generation, or undefined when there is none. */
+  current(): IGenerationRef | undefined {
+    try {
+      return this.generations.current();
+    } catch (cause) {
+      throw corruptStoreError(this.generations.pointersDir, cause);
+    }
+  }
+
+  /** True when a published generation exists and its manifest is on disk. */
   exists(): boolean {
-    return existsSync(nodePath.join(this.storeDir, META_FILE));
+    try {
+      const ref = this.generations.current();
+      return ref !== undefined && existsSync(nodePath.join(ref.dir, META_FILE));
+    } catch {
+      // A malformed pointer is a store that exists but cannot be read: the
+      // loaders turn it into the typed corrupt-store error.
+      return true;
+    }
   }
 
   /**
-   * Read just the stored content digest from `meta.json` — cheap (no snapshot
-   * load), so a caller can key a derived cache on "has the graph changed?"
-   * without paying to load nodes/edges. Undefined if the store is
-   * absent/unreadable. The digest rotates on every reindex, so it is a sound
-   * invalidation key for anything computed from the current source tree.
+   * The current generation's content digest, without loading it — a cache key
+   * for anything derived from the graph. Undefined if absent or unreadable.
    */
   manifestDigest(): string | undefined {
     try {
-      const raw = readFileSync(nodePath.join(this.storeDir, META_FILE), 'utf8');
-      const digest = (JSON.parse(raw) as { digest?: unknown }).digest;
-      return typeof digest === 'string' ? digest : undefined;
+      const ref = this.generations.current();
+      if (!ref) return undefined;
+      return this.readManifest(ref).digest;
     } catch {
       return undefined;
     }
   }
 
+  /** Remove the whole store (every generation, pointer and build). */
   clear(): void {
-    if (existsSync(this.storeDir)) {
-      rmSync(this.storeDir, { recursive: true, force: true });
-    }
+    if (existsSync(this.storeDir)) rmSync(this.storeDir, { recursive: true, force: true });
   }
 
-  /**
-   * Write a full snapshot. Overwrites any existing store. Manifest digest
-   * is computed from the resulting JSONL files.
-   */
-  writeSnapshot(
-    nodes: readonly INode[],
-    edges: readonly IEdge[],
-    files: readonly IFileFingerprint[],
-    partial: Omit<IGraphManifest, 'schema' | 'digest'>,
-  ): IGraphManifest {
-    // Clear stale per-kind JSONL files so kinds that became empty
-    // (e.g. PackageDependsOn after a delete) don't survive across
-    // writes. This is the simplest correctness guarantee — the store
-    // is small enough that the cost is negligible.
-    const nodesDir = nodePath.join(this.storeDir, NODES_DIR);
-    const edgesDir = nodePath.join(this.storeDir, EDGES_DIR);
-    if (existsSync(nodesDir)) rmSync(nodesDir, { recursive: true, force: true });
-    if (existsSync(edgesDir)) rmSync(edgesDir, { recursive: true, force: true });
-    mkdirSync(nodesDir, { recursive: true });
-    mkdirSync(edgesDir, { recursive: true });
-
-    const uniqueNodes = dedupeById(nodes);
-    const uniqueEdges = dedupeById(edges);
-    const nodesByKind = bucketBy(uniqueNodes, (n) => n.kind);
-    const edgesByKind = bucketBy(uniqueEdges, (e) => e.kind);
-
-    const nodeCounts: Record<string, number> = {};
-    const edgeCounts: Record<string, number> = {};
-
-    for (const [kind, list] of Object.entries(nodesByKind)) {
-      list.sort((a, b) => a.id.localeCompare(b.id));
-      writeJsonl(nodePath.join(this.storeDir, NODES_DIR, `${kind}.jsonl`), list);
-      nodeCounts[kind] = list.length;
-    }
-    for (const [kind, list] of Object.entries(edgesByKind)) {
-      list.sort((a, b) => a.id.localeCompare(b.id));
-      writeJsonl(nodePath.join(this.storeDir, EDGES_DIR, `${kind}.jsonl`), list);
-      edgeCounts[kind] = list.length;
-    }
-    writeJson(
-      nodePath.join(this.storeDir, FILES_FILE),
-      Object.fromEntries([...files].sort((a, b) => a.path.localeCompare(b.path)).map((f) => [f.path, f])),
-    );
-
-    const digest = computeStoreDigest(this.storeDir);
-    const manifest: IGraphManifest = {
-      schema: GRAPH_SCHEMA,
-      digest,
-      ...partial,
-      nodesByKind: nodeCounts,
-      edgesByKind: edgeCounts,
-    };
-    writeJson(nodePath.join(this.storeDir, META_FILE), manifest);
-    return manifest;
-  }
-
-  /**
-   * Load the full store into memory. Throws if the store is missing or
-   * malformed — callers should check `exists()` first or wrap in a try.
-   */
-  loadSnapshot(): IGraphSnapshot {
-    if (!this.exists()) {
-      throw new Error(
-        `code-graph store not found under ${this.storeDir}. Run 'shrk graph index' to build it.`,
-      );
-    }
-    const manifest = readJson<IGraphManifest>(nodePath.join(this.storeDir, META_FILE));
+  /** The manifest of one generation (checked against its id and schema). */
+  readManifest(ref: IGenerationRef): IGraphManifest {
+    const manifest = readJson<IGraphManifest>(nodePath.join(ref.dir, META_FILE));
     if (manifest.schema !== GRAPH_SCHEMA) {
       throw new Error(
         `code-graph schema mismatch: store=${manifest.schema}, expected=${GRAPH_SCHEMA}. Rebuild with 'shrk graph index'.`,
       );
     }
-    const filesRaw = readJson<Record<string, IFileFingerprint>>(
-      nodePath.join(this.storeDir, FILES_FILE),
-    );
-    const files = new Map<string, IFileFingerprint>(Object.entries(filesRaw));
+    if (manifest.generation !== ref.id) {
+      throw corruptStoreError(nodePath.join(ref.dir, META_FILE), new Error('generation id mismatch'));
+    }
+    return manifest;
+  }
 
-    const nodes = new Map<string, INode>();
-    const nodesDir = nodePath.join(this.storeDir, NODES_DIR);
-    if (existsSync(nodesDir)) {
-      for (const fname of readdirSync(nodesDir)) {
-        if (!fname.endsWith('.jsonl')) continue;
-        for (const row of readJsonl<INode>(nodePath.join(nodesDir, fname))) {
-          nodes.set(row.id, row);
-        }
-      }
-    }
-    const edges = new Map<string, IEdge>();
-    const edgesDir = nodePath.join(this.storeDir, EDGES_DIR);
-    if (existsSync(edgesDir)) {
-      for (const fname of readdirSync(edgesDir)) {
-        if (!fname.endsWith('.jsonl')) continue;
-        for (const row of readJsonl<IEdge>(nodePath.join(edgesDir, fname))) {
-          edges.set(row.id, row);
-        }
-      }
-    }
-    return { manifest, nodes, edges, files };
+  /** One generation's file fingerprints (`files.json` only — what freshness needs). */
+  readFingerprints(ref: IGenerationRef): Map<string, IFileFingerprint> {
+    const raw = readJson<Record<string, IFileFingerprint>>(nodePath.join(ref.dir, FILES_FILE));
+    return new Map(Object.entries(raw));
+  }
+
+  /** One generation's package nodes (`nodes/package.jsonl` only). */
+  readPackageNodes(ref: IGenerationRef): INode[] {
+    const p = nodePath.join(ref.dir, NODES_DIR, PACKAGE_NODES_FILE);
+    return existsSync(p) ? readJsonl<INode>(p) : [];
   }
 
   /**
-   * Recompute the digest from disk and verify it matches the manifest.
-   * Used by `shrk graph status` and as a sanity check before queries.
+   * Load the current generation into memory. A generation pruned while it is
+   * read is retried once with the new pointer; a second failure is the typed
+   * corrupt-store error (the caller answers NOT VERIFIED).
    */
-  verifyDigest(): { ok: boolean; expected: string; actual: string } {
-    if (!this.exists()) return { ok: false, expected: '', actual: '' };
-    const manifest = readJson<IGraphManifest>(nodePath.join(this.storeDir, META_FILE));
-    const actual = computeStoreDigest(this.storeDir);
+  loadSnapshot(): IGraphSnapshot {
+    for (let attempt = 0; ; attempt += 1) {
+      const ref = this.current();
+      if (!ref) {
+        throw new Error(`code-graph store not found under ${this.storeDir}. Run 'shrk graph index' to build it.`);
+      }
+      try {
+        return this.loadGeneration(ref);
+      } catch (err) {
+        if (attempt === 0 && isVanished(err)) continue;
+        if (isVanished(err)) {
+          throw corruptStoreError(ref.dir, err, undefined, 'the generation was removed while it was read, twice');
+        }
+        throw err;
+      }
+    }
+  }
+
+  /**
+   * Load one published generation. Throws ENOENT when it was pruned meanwhile.
+   * `checkpoint` runs before each store file (a deadline check), so a caller
+   * can stop between files rather than after the whole load.
+   */
+  loadGeneration(ref: IGenerationRef, checkpoint?: () => void): IGraphSnapshot {
+    checkpoint?.();
+    const manifest = this.readManifest(ref);
+    const files = this.readFingerprints(ref);
+    const nodes = new Map<string, INode>();
+    for (const fname of readKindFiles(nodePath.join(ref.dir, NODES_DIR))) {
+      checkpoint?.();
+      for (const row of readJsonl<INode>(nodePath.join(ref.dir, NODES_DIR, fname))) nodes.set(row.id, row);
+    }
+    const edges = new Map<string, IEdge>();
+    for (const fname of readKindFiles(nodePath.join(ref.dir, EDGES_DIR))) {
+      checkpoint?.();
+      for (const row of readJsonl<IEdge>(nodePath.join(ref.dir, EDGES_DIR, fname))) edges.set(row.id, row);
+    }
+    return { manifest, nodes, edges, files, generation: ref };
+  }
+
+  /**
+   * Recompute the current generation's digest from disk and compare it with
+   * its manifest (`shrk graph status`).
+   */
+  verifyDigest(generation?: IGenerationRef): { ok: boolean; expected: string; actual: string } {
+    const ref = generation ?? this.generations.current();
+    if (!ref) return { ok: false, expected: '', actual: '' };
+    const manifest = readJson<IGraphManifest>(nodePath.join(ref.dir, META_FILE));
+    const actual = digestOfDirectory(ref.dir);
     return { ok: actual === manifest.digest, expected: manifest.digest, actual };
+  }
+
+  /**
+   * Publish a whole snapshot as a new generation (built apart, then linked as
+   * the successor of the current pointer; a lost race is retried on the new
+   * current pointer). The graph builders go through `refreshGraphIndex`, which
+   * also takes the writer lock; this is the direct path for callers that
+   * already hold a complete snapshot.
+   */
+  writeSnapshot(
+    nodes: readonly INode[],
+    edges: readonly IEdge[],
+    files: readonly IFileFingerprint[],
+    partial: Omit<IGraphManifest, 'schema' | 'digest' | 'generation'>,
+  ): IGraphManifest {
+    const writer = this.generations.beginGeneration('writeSnapshot');
+    try {
+      const manifest = this.writeGeneration(writer, nodes, edges, files, partial);
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        const pub = this.generations.publish(writer, this.generations.current());
+        if (pub.outcome === PublishOutcome.Published) {
+          this.generations.prune();
+          return manifest;
+        }
+      }
+      throw new Error('code-graph snapshot was superseded by other writers five times; nothing was published.');
+    } catch (err) {
+      this.generations.abandon(writer);
+      throw err;
+    }
+  }
+
+  /**
+   * Write a whole generation into a registered writer's build directory
+   * (`meta.json` last). Rows are sorted by id in code-unit order, so equal
+   * content gives byte-equal files and an equal digest whichever path built it.
+   */
+  writeGeneration(
+    writer: IGenerationWriter,
+    nodes: Iterable<INode>,
+    edges: Iterable<IEdge>,
+    files: Iterable<IFileFingerprint>,
+    partial: Omit<IGraphManifest, 'schema' | 'digest' | 'generation'>,
+    checkpoint?: () => void,
+  ): IGraphManifest {
+    const dir = writer.dir;
+    mkdirSync(nodePath.join(dir, NODES_DIR), { recursive: true });
+    mkdirSync(nodePath.join(dir, EDGES_DIR), { recursive: true });
+    const nodesByKind = bucketById(nodes, (n) => n.kind);
+    const edgesByKind = bucketById(edges, (e) => e.kind);
+    const nodeCounts: Record<string, number> = {};
+    const edgeCounts: Record<string, number> = {};
+    // Each store file is produced, written and hashed in path order, one at a
+    // time, so at most one file body is held in memory.
+    const entries: Array<{ rel: string; produce: () => string }> = [];
+    for (const [kind, rows] of nodesByKind) {
+      nodeCounts[kind] = rows.length;
+      entries.push({ rel: `${NODES_DIR}/${kind}.jsonl`, produce: () => jsonl(rows) });
+    }
+    for (const [kind, rows] of edgesByKind) {
+      edgeCounts[kind] = rows.length;
+      entries.push({ rel: `${EDGES_DIR}/${kind}.jsonl`, produce: () => jsonl(rows) });
+    }
+    entries.push({
+      rel: FILES_FILE,
+      produce: () => {
+        const fileList = [...files].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+        return JSON.stringify(Object.fromEntries(fileList.map((f) => [f.path, f])), null, 2);
+      },
+    });
+    entries.sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
+    const hash = createHash('sha256');
+    for (const entry of entries) {
+      checkpoint?.();
+      const body = entry.produce();
+      writeFileSync(nodePath.join(dir, entry.rel), body);
+      hashEntry(hash, entry.rel, body);
+    }
+    const manifest: IGraphManifest = {
+      schema: GRAPH_SCHEMA,
+      digest: hash.digest('hex'),
+      ...partial,
+      nodesByKind: sortedRecord(nodeCounts),
+      edgesByKind: sortedRecord(edgeCounts),
+      generation: writer.id,
+    };
+    writeFileSync(nodePath.join(dir, META_FILE), JSON.stringify(manifest, null, 2));
+    return manifest;
   }
 }
 
-function bucketBy<T>(list: readonly T[], key: (t: T) => string): Record<string, T[]> {
-  const out: Record<string, T[]> = {};
-  for (const item of list) {
+function bucketById<T extends { id: string }>(list: Iterable<T>, key: (t: T) => string): Map<string, T[]> {
+  const byId = new Map<string, T>();
+  for (const item of list) byId.set(item.id, item);
+  const out = new Map<string, T[]>();
+  for (const item of byId.values()) {
     const k = key(item);
-    if (!out[k]) out[k] = [];
-    out[k]!.push(item);
+    const arr = out.get(k);
+    if (arr) arr.push(item);
+    else out.set(k, [item]);
   }
+  for (const arr of out.values()) arr.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   return out;
 }
 
-function dedupeById<T extends { id: string }>(list: readonly T[]): readonly T[] {
-  const byId = new Map<string, T>();
-  for (const item of list) byId.set(item.id, item);
-  return [...byId.values()];
+function jsonl(rows: readonly unknown[]): string {
+  if (rows.length === 0) return '';
+  const parts: string[] = new Array(rows.length);
+  for (let i = 0; i < rows.length; i += 1) parts[i] = JSON.stringify(rows[i]);
+  return parts.join('\n') + '\n';
 }
 
-function writeJsonl(path: string, rows: readonly unknown[]): void {
-  const body = rows.map((r) => JSON.stringify(r)).join('\n');
-  writeFileSync(path, body.length > 0 ? body + '\n' : '');
+function readKindFiles(dir: string): string[] {
+  try {
+    return readdirSync(dir).filter((f) => f.endsWith('.jsonl')).sort();
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw err;
+  }
 }
 
+/**
+ * Parse a JSONL file. The fast path parses all rows in one call (a JSON string
+ * never contains a raw newline, so the rows joined by commas form an array);
+ * on failure the rows are parsed one by one to name the bad line in the typed
+ * corrupt-store error.
+ */
 function readJsonl<T>(path: string): T[] {
   const raw = readFileSync(path, 'utf8');
   if (!raw) return [];
+  const body = raw.endsWith('\n') ? raw.slice(0, -1) : raw;
+  try {
+    return JSON.parse(`[${body.replaceAll('\n', ',')}]`) as T[];
+  } catch {
+    // Fall through to the line-by-line parse for a precise error.
+  }
   const out: T[] = [];
   const lines = raw.split('\n');
   for (let i = 0; i < lines.length; i += 1) {
     const trimmed = lines[i]!.trim();
     if (!trimmed) continue;
-    // A single malformed line (truncated write, hand-edit, partial fsync)
-    // must NOT crash the whole CLI with a raw `Fatal: JSON Parse error` — it
-    // surfaces as a typed corrupt-store error citing the file + 1-based line so
-    // the caller can print a deterministic "rebuild the index" hint instead.
+    // A single malformed line (truncated write, hand-edit) surfaces as a typed
+    // corrupt-store error citing the file + 1-based line, never a raw parse
+    // error, so the caller prints a deterministic "rebuild the index" hint.
     try {
       out.push(JSON.parse(trimmed) as T);
     } catch (cause) {
@@ -223,10 +313,6 @@ function readJsonl<T>(path: string): T[] {
     }
   }
   return out;
-}
-
-function writeJson(path: string, value: unknown): void {
-  writeFileSync(path, JSON.stringify(value, null, 2));
 }
 
 function readJson<T>(path: string): T {
@@ -238,19 +324,21 @@ function readJson<T>(path: string): T {
   }
 }
 
+function isVanished(err: unknown): boolean {
+  return (err as NodeJS.ErrnoException | undefined)?.code === 'ENOENT';
+}
+
 /**
- * `details.kind` marker on the AppError thrown when a store file fails to
- * parse, so callers distinguish "store is corrupt, rebuild it" from any other
- * IO error WITHOUT brittle message-matching. Module-private — callers use
- * {@link isGraphStoreCorruptError}.
+ * `details.kind` marker on the AppError thrown when the store cannot be read
+ * (a file fails to parse, or a generation vanished twice while it was read),
+ * so callers distinguish "rebuild or retry" from any other IO error WITHOUT
+ * message-matching. Module-private — callers use {@link isGraphStoreCorruptError}.
  */
 const GRAPH_STORE_CORRUPT_KIND = 'graph-store-corrupt';
 
 /**
- * True when `err` is the typed corrupt-store error thrown by the JSONL/JSON
- * loaders. Duck-typed (not `instanceof`) so it stays reliable even if two
- * copies of `@shrkcrft/core`'s AppErrorImpl class exist across package
- * boundaries — the `details.kind` marker is the contract.
+ * True when `err` is the typed corrupt-store error. Duck-typed (not
+ * `instanceof`) so it stays reliable across two copies of `@shrkcrft/core`.
  */
 export function isGraphStoreCorruptError(err: unknown): err is AppError {
   return (
@@ -260,43 +348,51 @@ export function isGraphStoreCorruptError(err: unknown): err is AppError {
   );
 }
 
-/** Build the typed corrupt-store AppError, carrying the file (+ 1-based line). */
-function corruptStoreError(file: string, cause: unknown, line?: number): AppError {
+function corruptStoreError(file: string, cause: unknown, line?: number, what?: string): AppError {
   const at = line !== undefined ? `${file} (line ${line})` : file;
-  return new AppErrorImpl(
-    ERROR_CODES.IO_ERROR,
-    `code-graph store is corrupt — failed to parse ${at}. Run 'shrk graph index' to rebuild it.`,
-    {
-      cause,
-      details: { kind: GRAPH_STORE_CORRUPT_KIND, file, ...(line !== undefined ? { line } : {}) },
-      suggestion: "Run 'shrk graph index' to rebuild the code-graph store.",
-    },
-  );
+  const message =
+    what !== undefined
+      ? `code-graph store could not be read — ${what} (${at}). Run 'shrk graph index' to rebuild it.`
+      : `code-graph store is corrupt — failed to parse ${at}. Run 'shrk graph index' to rebuild it.`;
+  return new AppErrorImpl(ERROR_CODES.IO_ERROR, message, {
+    cause,
+    details: { kind: GRAPH_STORE_CORRUPT_KIND, file, ...(line !== undefined ? { line } : {}) },
+    suggestion: "Run 'shrk graph index' to rebuild the code-graph store.",
+  });
 }
 
 /**
- * SHA-256 over the concatenation of all JSONL files (alphabetical) plus
- * files.json. meta.json itself is excluded — it holds the digest.
+ * SHA-256 over `files.json` and every JSONL file, in path order, each as
+ * `<relative path>\0<bytes>\0`. `meta.json` is excluded — it holds the digest.
+ * Content-only: equal content gives an equal digest; the generation id tells
+ * generations apart.
  */
-function computeStoreDigest(storeDir: string): string {
+function digestOf(files: ReadonlyArray<{ rel: string; body: string }>): string {
   const hash = createHash('sha256');
-  const targets: string[] = [];
-  const filesJson = nodePath.join(storeDir, FILES_FILE);
-  if (existsSync(filesJson)) targets.push(filesJson);
+  for (const f of [...files].sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0))) hashEntry(hash, f.rel, f.body);
+  return hash.digest('hex');
+}
+
+function hashEntry(hash: ReturnType<typeof createHash>, rel: string, body: string): void {
+  hash.update(rel);
+  hash.update('\0');
+  hash.update(body);
+  hash.update('\0');
+}
+
+function sortedRecord(r: Record<string, number>): Record<string, number> {
+  return Object.fromEntries(Object.entries(r).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)));
+}
+
+function digestOfDirectory(dir: string): string {
+  const files: Array<{ rel: string; body: string }> = [];
+  if (existsSync(nodePath.join(dir, FILES_FILE))) {
+    files.push({ rel: FILES_FILE, body: readFileSync(nodePath.join(dir, FILES_FILE), 'utf8') });
+  }
   for (const sub of [NODES_DIR, EDGES_DIR]) {
-    const dir = nodePath.join(storeDir, sub);
-    if (!existsSync(dir)) continue;
-    for (const fname of readdirSync(dir).sort()) {
-      if (!fname.endsWith('.jsonl')) continue;
-      targets.push(nodePath.join(dir, fname));
+    for (const fname of readKindFiles(nodePath.join(dir, sub))) {
+      files.push({ rel: `${sub}/${fname}`, body: readFileSync(nodePath.join(dir, sub, fname), 'utf8') });
     }
   }
-  targets.sort();
-  for (const t of targets) {
-    hash.update(nodePath.relative(storeDir, t));
-    hash.update('\0');
-    hash.update(readFileSync(t));
-    hash.update('\0');
-  }
-  return hash.digest('hex');
+  return digestOf(files);
 }

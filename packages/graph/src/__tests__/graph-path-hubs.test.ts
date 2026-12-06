@@ -26,7 +26,7 @@ function edge(from: string, to: string, kind: EdgeKind, line?: number): IEdge {
 function snapshot(nodes: INode[], edges: IEdge[]): IGraphSnapshot {
   return {
     manifest: {
-      schema: 'sharkcraft.graph/v1' as IGraphSnapshot['manifest']['schema'],
+      schema: 'sharkcraft.graph/v2' as IGraphSnapshot['manifest']['schema'],
       projectRoot: '/tmp/x',
       lastIndexedAt: '2026-06-21T00:00:00.000Z',
       lastIndexDurationMs: 1,

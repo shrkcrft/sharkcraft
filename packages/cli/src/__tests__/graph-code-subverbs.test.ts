@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { GraphStore } from '@shrkcrft/graph';
 import {
   runGraphCallers,
   runGraphContext,
@@ -109,10 +110,10 @@ describe('graph code-intelligence CLI subverbs', () => {
       const code = await runGraphIndex(args);
       const out = cap.restore();
       expect(code).toBe(0);
-      expect(existsSync(join(root, '.sharkcraft', 'graph', 'meta.json'))).toBe(true);
+      expect(new GraphStore(root).exists()).toBe(true);
       const json = JSON.parse(out);
       expect(json.ok).toBe(true);
-      expect(json.manifest.schema).toBe('sharkcraft.graph/v1');
+      expect(json.manifest.schema).toBe('sharkcraft.graph/v2');
       expect(json.manifest.filesIndexed).toBe(1);
     } finally {
       rmSync(root, { recursive: true, force: true });
@@ -145,7 +146,7 @@ describe('graph code-intelligence CLI subverbs', () => {
       expect(code2).toBe(0);
       const json2 = JSON.parse(out2);
       expect(json2.state).toBe('fresh');
-      expect(json2.schema).toBe('sharkcraft.graph/v1');
+      expect(json2.schema).toBe('sharkcraft.graph/v2');
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -191,7 +192,8 @@ describe('graph code-intelligence CLI subverbs', () => {
       expect(err).toContain('(refreshed,');
 
       // Opt out: --no-refresh leaves the index stale, so a newly-added symbol
-      // is not seen.
+      // is not seen — and the answer says so: NOT VERIFIED (exit 2), with the
+      // index state and the command that brings it current.
       writeFileSync(
         join(root, 'packages', 'p', 'src', 'extra2.ts'),
         'export function freshlyAdded2() { return 2; }\n',
@@ -199,10 +201,18 @@ describe('graph code-intelligence CLI subverbs', () => {
       const noRefreshArgs = withCwd(makeArgs(['search', 'freshlyAdded2']), root);
       noRefreshArgs.flags.set('no-refresh', true);
       const cap2 = capture();
+      const errCap2 = captureStderr();
       const code2 = await runGraphSearch(noRefreshArgs);
       const out2 = cap2.restore();
-      expect(code2).toBe(0);
-      expect(JSON.parse(out2).total).toBe(0);
+      const err2 = errCap2.restore();
+      expect(code2).toBe(2);
+      const json2 = JSON.parse(out2);
+      expect(json2.total).toBe(0);
+      expect(json2.verified).toBe(false);
+      expect(json2.index.state).toBe('unchecked-stale');
+      expect(json2.index.behind).toBe(1);
+      expect(json2.index.nextCommand).toBe('shrk graph index --changed');
+      expect(err2).toContain('NOT VERIFIED');
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

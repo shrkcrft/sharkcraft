@@ -73,6 +73,7 @@ export * from './logger/log-level.ts';
 export * from './logger/logger.ts';
 export * from './path/path-utils.ts';
 export * from './path/safe-target-path.ts';
+export * from './graph-store/current-graph-generation.ts';
 export * from './string/string-utils.ts';
 export * from './object/object-utils.ts';
 export * from './ids/id.ts';

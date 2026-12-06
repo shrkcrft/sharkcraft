@@ -1,51 +1,16 @@
-import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, statSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import type { IVerdictCoverage } from '@shrkcrft/core';
 import { runGitLines } from '@shrkcrft/shared';
-import type { IEdge } from '../schema/edge.ts';
-import { EdgeKind } from '../schema/edge-kind.ts';
-import type { IFileFingerprint } from '../schema/file-fingerprint.ts';
 import type { IGraphManifest } from '../schema/manifest.ts';
-import type { INode } from '../schema/node.ts';
-import { NodeKind } from '../schema/node-kind.ts';
-import { fingerprintFile } from '../store/file-fingerprint.ts';
+import type { IGenerationRef } from '../store/generation-store.ts';
+import { isFingerprintStatTrusted, sha1OfFile } from '../store/file-fingerprint.ts';
 import { GraphStore } from '../store/graph-store.ts';
-import { summarizeCycles } from '../query/cycle-detection.ts';
-import { summarizeUnresolvedImports } from './unresolved-imports.ts';
-import { resolveReExportedReferenceEdges } from './resolve-reexports.ts';
-import { buildPackageNode } from './package-node.ts';
+import { checkGraphDeadline, type GraphDeadline } from './graph-deadline.ts';
+import { currentTsconfigPathsDigest } from './graph-build.ts';
+import { walkGraphSources } from './graph-walk.ts';
 import { detectPackageEntryDivergenceDetail } from './package-entry-divergence.ts';
 import type { IPackageEntryDivergence } from './package-entry-divergence-record.ts';
-import {
-  detectWorkspacePackages,
-  type IWorkspacePackage,
-} from './detect-workspace.ts';
-import {
-  EXTRACT_TS_FILE_SOURCE,
-  extractTsFile,
-  stitchPerFileReferences,
-  type IExtractedFile,
-} from './extract-ts-file.ts';
-import { extractPythonFile } from './extract-python-file.ts';
-import { extractGoFile } from './extract-go-file.ts';
-import { extractJavaFile } from './extract-java-file.ts';
-import { extractRustFile } from './extract-rust-file.ts';
-import { extractKotlinFile } from './extract-kotlin-file.ts';
-import { extractRubyFile } from './extract-ruby-file.ts';
-import { extractCsharpFile } from './extract-csharp-file.ts';
-import { extractElixirFile } from './extract-elixir-file.ts';
-import { extractPhpFile } from './extract-php-file.ts';
-import { extractDartFile } from './extract-dart-file.ts';
-import { extractSwiftFile } from './extract-swift-file.ts';
-import {
-  createImportResolverContext,
-  ImportResolution,
-  resolveImport,
-} from './resolve-imports.ts';
-// The ONE list of indexed extensions AND skipped directories — shared with the
-// full index builder and the orphan check's coverage (graph-source-path.ts).
-import { isGraphIndexablePath, isGraphSourcePath, isGraphWalkSkipped } from './graph-source-path.ts';
+import { GraphIndexState, GraphRefreshMode, refreshGraphIndex } from './graph-refresh.ts';
 
 export interface IIncrementalUpdateOptions {
   projectRoot: string;
@@ -58,214 +23,37 @@ export interface IIncrementalUpdateOptions {
 export interface IIncrementalUpdateResult {
   manifest: IGraphManifest;
   durationMs: number;
-  /** Files actually re-extracted (skipped == fingerprint unchanged). */
+  /** Files actually re-extracted (skipped == content unchanged). */
   updated: readonly string[];
   /** Files removed from the index. */
   deleted: readonly string[];
-  /** Files marked as changed but whose fingerprint matched (no-op). */
+  /** Files marked as changed but whose content matched (no-op). */
   skipped: readonly string[];
 }
 
 /**
- * Apply a delta to the on-disk index.
- *
- * Strategy (MVP): load the snapshot, mutate in memory, rewrite the full
- * store. Cheap for SharkCraft-sized indexes (a few MB on disk). Per-kind
- * append/compact is the optimisation when the cold-rewrite cost is felt.
+ * Apply explicit changed / deleted paths to the index (`graph index --since`,
+ * tests): the incremental path of {@link refreshGraphIndex}, under the writer
+ * lock, published as a new generation — or nothing written when no listed
+ * file changed. Throws when there is no index or the lock cannot be taken.
  */
-export function updateChanged(
-  options: IIncrementalUpdateOptions,
-): IIncrementalUpdateResult {
-  const start = Date.now();
-  const { projectRoot } = options;
-  const store = new GraphStore(projectRoot);
+export function updateChanged(options: IIncrementalUpdateOptions): IIncrementalUpdateResult {
+  const store = new GraphStore(options.projectRoot);
   if (!store.exists()) {
-    throw new Error(
-      `code-graph store missing under ${store.storeDir}. Run 'shrk graph index' first.`,
-    );
+    throw new Error(`code-graph store missing under ${store.storeDir}. Run 'shrk graph index' first.`);
   }
-  const snap = store.loadSnapshot();
-  const nodes = new Map(snap.nodes);
-  const edges = new Map(snap.edges);
-  const files = new Map(snap.files);
-
-  const workspaces = detectWorkspacePackages(projectRoot);
-  const resolverCtx = createImportResolverContext(projectRoot, workspaces);
-  const packageDirIndex = buildPackageDirIndex(workspaces);
-
-  // Make sure the package nodes match the current workspace state. Adds new
-  // packages AND rebuilds every existing one: `entryFile` depends on which
-  // files exist on disk (a `src/index.ts` added later changes what a bare
-  // import resolves to), so a node written by an earlier run can be stale.
-  // Doesn't drop existing ones (rare to lose a package mid-session). Same
-  // builder as the full index, so the two can never write different data.
-  for (const p of workspaces) {
-    const node = buildPackageNode(p, projectRoot);
-    nodes.set(node.id, node);
+  const r = refreshGraphIndex({
+    projectRoot: options.projectRoot,
+    mode: GraphRefreshMode.Changed,
+    command: 'graph index --changed (explicit paths)',
+    explicit: { changed: options.changedFiles ?? [], deleted: options.deletedFiles ?? [] },
+  });
+  if (r.state !== GraphIndexState.Refreshed && r.state !== GraphIndexState.Current && r.state !== GraphIndexState.Rebuilt) {
+    throw new Error(`code-graph update did not complete (${r.state}${r.reason ? `: ${r.reason}` : ''}).`);
   }
-
-  const deleted: string[] = [];
-  for (const rel of options.deletedFiles ?? []) {
-    const fileId = `file:${rel}`;
-    if (!nodes.has(fileId)) continue;
-    removeFileFromGraph(rel, nodes, edges, files);
-    deleted.push(rel);
-  }
-
-  const updated: string[] = [];
-  const skipped: string[] = [];
-
-  // For each file we actually re-extract, retain extracted + resolved
-  // spec so the stitcher pass can produce reference / call edges.
-  const reExtracted = new Map<
-    string,
-    { extracted: IExtractedFile; resolvedSpec: Map<string, string | undefined> }
-  >();
-
-  for (const rel of options.changedFiles ?? []) {
-    const abs = nodePath.resolve(projectRoot, rel);
-    if (!existsSync(abs) || !isFile(abs)) {
-      // Treat as deletion if the file no longer exists.
-      if (nodes.has(`file:${rel}`)) {
-        removeFileFromGraph(rel, nodes, edges, files);
-        deleted.push(rel);
-      }
-      continue;
-    }
-    // Extension AND directory skips: a changed `dist/x.js` (e.g. from
-    // `--since <ref>`) is never indexed here when the full build would skip it.
-    if (!isGraphIndexablePath(rel)) continue;
-
-    const newFp = fingerprintFile(abs, projectRoot);
-    const oldFp = files.get(newFp.path);
-    if (oldFp && oldFp.sha1 === newFp.sha1 && oldFp.mtime === newFp.mtime) {
-      skipped.push(newFp.path);
-      continue;
-    }
-
-    reExtractFile({
-      newFp,
-      abs,
-      nodes,
-      edges,
-      files,
-      resolverCtx,
-      packageDirIndex,
-      reExtracted,
-    });
-    updated.push(newFp.path);
-  }
-
-  // Re-stitch referrer files. `removeFileFromGraph` is outbound-only, so every
-  // inbound caller/reference/heritage edge that targets a symbol in a file we
-  // just re-extracted or deleted still sits in `edges`, owned by — and pointing
-  // out of — an unchanged referrer file. Those edges now reference a symbol
-  // table that may have changed (a renamed/removed symbol). Force-re-extract
-  // each distinct referrer so its reference edges are rebuilt against the new
-  // table: the edge is recreated when the symbol still exists and dropped when
-  // it was renamed/removed (symbol ids are stable: `symbol:<path>#<name>`).
-  // Without this, `graph callers X` is silently wrong after editing X.
-  const actuallyChanged = new Set<string>([...updated, ...deleted]);
-  if (actuallyChanged.size > 0) {
-    for (const rel of collectReferrerFiles(edges, actuallyChanged)) {
-      if (actuallyChanged.has(rel) || reExtracted.has(rel)) continue;
-      const abs = nodePath.resolve(projectRoot, rel);
-      if (!existsSync(abs) || !isFile(abs)) continue;
-      if (!isGraphIndexablePath(rel)) continue;
-      const newFp = fingerprintFile(abs, projectRoot);
-      // Intentionally NOT pushed to `updated`: a referrer is an internal
-      // re-stitch, not one of the caller's reported `changedFiles`.
-      reExtractFile({
-        newFp,
-        abs,
-        nodes,
-        edges,
-        files,
-        resolverCtx,
-        packageDirIndex,
-        reExtracted,
-      });
-    }
-  }
-
-  // Stitch references / calls for re-extracted files. Build the default
-  // export name map from the current node table (covers both
-  // re-extracted and untouched files).
-  if (reExtracted.size > 0) {
-    const defaultExportNameByPath = new Map<string, string | undefined>();
-    for (const n of nodes.values()) {
-      if (n.kind !== NodeKind.File || !n.path) continue;
-      defaultExportNameByPath.set(
-        n.path,
-        (n.data?.['defaultExportName'] as string | undefined) ?? undefined,
-      );
-    }
-    for (const [path, { extracted, resolvedSpec }] of reExtracted) {
-      const localNames = new Map<string, string>();
-      for (const sym of extracted.symbolNodes) localNames.set(sym.label, sym.id);
-      const refEdges = stitchPerFileReferences({
-        fileNodeId: extracted.fileNode.id,
-        extracted,
-        resolvedSpec,
-        defaultExportNameByPath,
-        localSymbolNamesInThisFile: localNames,
-      });
-      for (const e of refEdges) edges.set(e.id, e);
-    }
-  }
-
-  // Rebuild package-depends-on aggregates from the (now-updated)
-  // imports-file edges. Drop the old ones first.
-  for (const id of [...edges.keys()]) {
-    const e = edges.get(id)!;
-    if (e.kind === EdgeKind.PackageDependsOn) edges.delete(id);
-  }
-  for (const e of collectPackageDependsOn([...edges.values()], packageDirIndex)) {
-    edges.set(e.id, e);
-  }
-
-  const nodeList = [...nodes.values()];
-  // Resolve barrel re-export chains (rewrites phantom cross-package
-  // reference/call targets to the real symbol), then de-dupe since a rewrite
-  // can collide a rewritten edge id with an existing one.
-  const seenEdge = new Set<string>();
-  const edgeList: IEdge[] = [];
-  for (const e of resolveReExportedReferenceEdges(nodeList, [...edges.values()])) {
-    if (seenEdge.has(e.id)) continue;
-    seenEdge.add(e.id);
-    edgeList.push(e);
-  }
-  const cycles = summarizeCycles(nodeList, edgeList);
-  const unresolved = summarizeUnresolvedImports(edgeList);
-  const manifest = store.writeSnapshot(
-    nodeList,
-    edgeList,
-    [...files.values()],
-    {
-      projectRoot,
-      lastIndexedAt: new Date().toISOString(),
-      lastIndexDurationMs: Date.now() - start,
-      filesIndexed: files.size,
-      workspacePackages: workspaces.map((w) => w.name),
-      nodesByKind: {},
-      edgesByKind: {},
-      cycleCount: cycles.cycleCount,
-      largestCycleSize: cycles.largestCycleSize,
-      filesInCycles: cycles.filesInCycles,
-      typeOnlyLoopCount: cycles.typeOnlyLoopCount,
-      unresolvedImportCount: unresolved.unresolvedImportCount,
-      filesWithUnresolvedImports: unresolved.filesWithUnresolvedImports,
-      unresolvedImportSamples: unresolved.unresolvedImportSamples,
-    },
-  );
-
-  return {
-    manifest,
-    durationMs: Date.now() - start,
-    updated,
-    deleted,
-    skipped,
-  };
+  const manifest = r.manifest ?? (r.generation ? store.readManifest(r.generation) : undefined);
+  if (!manifest) throw new Error('code-graph update produced no manifest.');
+  return { manifest, durationMs: r.durationMs, updated: r.updated, deleted: r.deleted, skipped: r.skipped };
 }
 
 export interface IGraphFreshness {
@@ -296,6 +84,24 @@ export interface IGraphFreshness {
   packageDivergences?: readonly IPackageEntryDivergence[];
   /** How many source files the stored index holds (set whenever `hasIndex`). */
   indexedFiles?: number;
+  /**
+   * Graph configuration the stored index was built with that changed since:
+   * today the tsconfig path aliases (`tsconfig path aliases`). Every import
+   * may resolve differently, so the remedy is a full `shrk graph index`.
+   */
+  configChanged?: readonly string[];
+  /**
+   * Files whose stat changed but whose content did not (a touch, a checkout
+   * that rewrote equal bytes). Not behind: the next published generation
+   * renews their fingerprints so they are not hashed again.
+   */
+  touched?: readonly string[];
+  /** The generation this freshness was measured against. */
+  generation?: IGenerationRef;
+  /** That generation's `meta.json` (the doctor reads the manifest through it). */
+  manifestPath?: string;
+  /** Why the stored index could not be measured (`hasIndex: false` with a store present). */
+  unreadable?: string;
 }
 
 /**
@@ -304,7 +110,9 @@ export interface IGraphFreshness {
  * surface reads this, so none can call an index fresh that another calls stale.
  */
 export function graphFreshnessBehind(f: IGraphFreshness): number {
-  return f.modified.length + f.added.length + f.deleted.length + f.packagesChanged.length;
+  return (
+    f.modified.length + f.added.length + f.deleted.length + f.packagesChanged.length + (f.configChanged?.length ?? 0)
+  );
 }
 
 /**
@@ -313,7 +121,9 @@ export function graphFreshnessBehind(f: IGraphFreshness): number {
  * re-resolve unchanged files' imports of it), else `--changed`.
  */
 export function graphFreshnessRemedy(f: IGraphFreshness): string {
-  return !f.hasIndex || f.packagesChanged.length > 0 ? 'shrk graph index' : 'shrk graph index --changed';
+  return !f.hasIndex || f.packagesChanged.length > 0 || (f.configChanged?.length ?? 0) > 0
+    ? 'shrk graph index'
+    : 'shrk graph index --changed';
 }
 
 /**
@@ -339,7 +149,13 @@ export function graphFreshnessCoverage(f: IGraphFreshness, subject?: string): IV
     };
   }
   const indexed = f.indexedFiles ?? 0;
-  const changed = [...f.modified, ...f.added, ...f.deleted, ...f.packagesChanged.map((p) => `package ${p}`)];
+  const changed = [
+    ...f.modified,
+    ...f.added,
+    ...f.deleted,
+    ...f.packagesChanged.map((p) => `package ${p}`),
+    ...(f.configChanged ?? []).map((c) => `configuration: ${c}`),
+  ];
   return {
     unit: 'files',
     expected: indexed + behind,
@@ -352,93 +168,93 @@ export function graphFreshnessCoverage(f: IGraphFreshness, subject?: string): IV
 }
 
 /**
- * Walk the project and categorise every source file against the stored
- * snapshot: `modified` (indexed but content changed), `added` (on disk, not
- * indexed), `deleted` (indexed, gone from disk). This is the per-file truth
- * behind honest `graph status` freshness and the targeted per-query staleness
- * check — so an agent never gets a silently-stale answer for a file it just
- * edited. Outputs are sorted for determinism.
+ * Walk the project and categorise every source file against one stored
+ * generation: `modified` (content changed), `added` (not indexed), `deleted`
+ * (indexed, gone). Reads only that generation's `files.json`, manifest and
+ * package nodes — never the whole graph. A file is trusted unchanged only when
+ * its modification time, change time, size and inode all match the stored
+ * fingerprint; otherwise its content hash decides (`touched` when equal).
+ *
+ * `generation` pins what is measured (default: the current one), so a caller
+ * that analyses a generation measures that same generation. The graph's
+ * configuration (tsconfig path aliases, workspace package entries) is compared
+ * by what the resolver reads, not by file bytes. Outputs are sorted.
  */
-export function detectGraphFreshness(projectRoot: string): IGraphFreshness {
+export function detectGraphFreshness(
+  projectRoot: string,
+  options: { generation?: IGenerationRef; deadline?: GraphDeadline } = {},
+): IGraphFreshness {
+  const none = (unreadable?: string): IGraphFreshness => ({
+    hasIndex: false,
+    modified: [],
+    added: [],
+    deleted: [],
+    packagesChanged: [],
+    ...(unreadable !== undefined ? { unreadable } : {}),
+  });
   const store = new GraphStore(projectRoot);
-  if (!store.exists()) {
-    return { hasIndex: false, modified: [], added: [], deleted: [], packagesChanged: [] };
+  let ref = options.generation;
+  if (ref === undefined) {
+    try {
+      ref = store.current();
+    } catch (err) {
+      return none((err as Error).message);
+    }
   }
-  // `exists()` only proves `meta.json` is there. A store whose remaining parts
-  // are missing or malformed — an interrupted index, a half-deleted directory —
-  // cannot yield a divergence measurement, and throwing would take down every
-  // read-only surface that merely wanted to know whether the index is current.
-  // "Could not measure" is `hasIndex: false`, which callers already treat as
-  // "not verified" rather than as a pass.
-  let snap: ReturnType<GraphStore['loadSnapshot']>;
+  if (ref === undefined) return none();
+  // A store whose parts are missing or malformed cannot yield a divergence
+  // measurement; "could not measure" is `hasIndex: false`, which callers
+  // already treat as not verified rather than as a pass.
+  let manifest: IGraphManifest;
+  let fingerprints: ReturnType<GraphStore['readFingerprints']>;
+  let packageNodes: ReturnType<GraphStore['readPackageNodes']>;
   try {
-    snap = store.loadSnapshot();
-  } catch {
-    return { hasIndex: false, modified: [], added: [], deleted: [], packagesChanged: [] };
+    manifest = store.readManifest(ref);
+    fingerprints = store.readFingerprints(ref);
+    packageNodes = store.readPackageNodes(ref);
+  } catch (err) {
+    return none((err as Error).message);
   }
   const seen = new Set<string>();
   const modified: string[] = [];
   const added: string[] = [];
-  const fsStack: string[] = [projectRoot];
-  while (fsStack.length > 0) {
-    const dir = fsStack.pop()!;
-    let entries: string[];
-    try {
-      entries = readdirSync(dir);
-    } catch {
-      continue;
+  const touched: string[] = [];
+  walkGraphSources(projectRoot, { deadline: options.deadline }, (abs, rel, st) => {
+    seen.add(rel);
+    const old = fingerprints.get(rel);
+    if (!old) {
+      added.push(rel);
+      return;
     }
-    for (const name of entries) {
-      // The same per-entry rule the index builder's walk applies (one list).
-      if (isGraphWalkSkipped(name)) continue;
-      const full = nodePath.join(dir, name);
-      let st;
-      try {
-        st = statSync(full);
-      } catch {
-        continue;
-      }
-      if (st.isDirectory()) {
-        fsStack.push(full);
-        continue;
-      }
-      if (!st.isFile()) continue;
-      if (!isGraphSourcePath(full)) continue;
-      const rel = nodePath
-        .relative(projectRoot, full)
-        .split(nodePath.sep)
-        .join('/');
-      seen.add(rel);
-      const oldFp = snap.files.get(rel);
-      if (!oldFp) {
-        added.push(rel);
-        continue;
-      }
-      // Cheap check: mtime first. If equal, trust it (assumes mtime
-      // bumps on writes — true on local FS, sometimes wrong inside
-      // bind mounts). Otherwise recompute the sha and compare.
-      if (Math.floor(st.mtimeMs) === oldFp.mtime && st.size === oldFp.sizeBytes) continue;
-      const newFp = fingerprintFile(full, projectRoot);
-      if (newFp.sha1 !== oldFp.sha1) modified.push(rel);
-    }
-  }
+    if (isFingerprintStatTrusted(st, old)) return;
+    const sha1 = sha1OfFile(abs);
+    if (sha1 === old.sha1) touched.push(rel);
+    else modified.push(rel);
+  });
+  checkGraphDeadline(options.deadline, 'freshness walk');
   const deleted: string[] = [];
-  for (const path of snap.files.keys()) {
-    if (!seen.has(path)) deleted.push(path);
-  }
-  modified.sort((a, b) => a.localeCompare(b));
-  added.sort((a, b) => a.localeCompare(b));
-  deleted.sort((a, b) => a.localeCompare(b));
-  const packageDivergences = detectPackageEntryDivergenceDetail(projectRoot, snap.nodes.values());
+  for (const path of fingerprints.keys()) if (!seen.has(path)) deleted.push(path);
+  const byCode = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+  modified.sort(byCode);
+  added.sort(byCode);
+  deleted.sort(byCode);
+  touched.sort(byCode);
+  const packageDivergences = detectPackageEntryDivergenceDetail(projectRoot, packageNodes);
+  const configChanged =
+    manifest.tsconfigPathsDigest === currentTsconfigPathsDigest(projectRoot) ? [] : ['tsconfig path aliases'];
   return {
     hasIndex: true,
-    lastIndexedAt: snap.manifest.lastIndexedAt,
+    lastIndexedAt: manifest.lastIndexedAt,
     modified,
     added,
     deleted,
     packagesChanged: packageDivergences.map((d) => d.name),
     packageDivergences,
-    indexedFiles: snap.files.size,
+    indexedFiles: fingerprints.size,
+    configChanged,
+    touched,
+    generation: ref,
+    manifestPath: nodePath.join(ref.dir, 'meta.json'),
   };
 }
 
@@ -452,7 +268,7 @@ export function detectChangedAndDeleted(projectRoot: string): {
 } {
   const f = detectGraphFreshness(projectRoot);
   return {
-    changed: [...f.modified, ...f.added].sort((a, b) => a.localeCompare(b)),
+    changed: [...f.modified, ...f.added].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
     deleted: f.deleted,
   };
 }
@@ -465,256 +281,4 @@ export function changedFilesSince(projectRoot: string, ref: string): readonly st
   // Shell-free + high-maxBuffer: a large changeset no longer ENOBUFS-crashes
   // the incremental graph update. Failure → [] (caller falls back to a full scan).
   return runGitLines(projectRoot, ['diff', '--name-only', ref]).lines;
-}
-
-// ── helpers ───────────────────────────────────────────────────────────
-
-function removeFileFromGraph(
-  rel: string,
-  nodes: Map<string, INode>,
-  edges: Map<string, IEdge>,
-  files: Map<string, IFileFingerprint>,
-): void {
-  const fileId = `file:${rel}`;
-  const symbolPrefix = `symbol:${rel}#`;
-  files.delete(rel);
-  // Drop the file node + all symbol nodes declared in this file.
-  for (const id of [...nodes.keys()]) {
-    if (id === fileId || id.startsWith(symbolPrefix)) {
-      nodes.delete(id);
-    }
-  }
-  // Drop only the edges this file OWNS — its OUTBOUND contribution, i.e. edges
-  // whose `from` is the file node or one of its symbols (imports-file,
-  // declares-symbol, belongs-to-package, and the file's own
-  // calls/references/extends/implements edges).
-  //
-  // INBOUND edges (`e.to` is this file or one of its symbols — another file
-  // calling/referencing/extending a symbol declared here, or importing this
-  // file) are owned by those OTHER files and must NOT be dropped here. Deleting
-  // them was the GR1 bug: re-indexing a declaring file silently removed every
-  // inbound caller/reference/heritage edge from unchanged referrer files, so
-  // `graph callers X` returned nothing right after editing X. Those inbound
-  // edges are instead refreshed by re-extracting the referrer files (see
-  // collectReferrerFiles in updateChanged), which rebuilds them against the new
-  // symbol table — recreating an edge when the symbol still exists and dropping
-  // it when the symbol was renamed/removed.
-  for (const id of [...edges.keys()]) {
-    const e = edges.get(id)!;
-    if (e.from === fileId || e.from.startsWith(symbolPrefix)) {
-      edges.delete(id);
-    }
-  }
-}
-
-/**
- * Re-extract a single file into the in-memory graph: drop its previous
- * (outbound) contribution, then re-add its file node, symbol nodes,
- * declares/re-export edges, belongs-to-package edge, and imports-file edges,
- * and record the extracted result + resolved import map so the post-pass can
- * stitch its reference / call / heritage edges. Shared by the changed-file
- * loop and the referrer re-stitch loop.
- */
-function reExtractFile(args: {
-  newFp: IFileFingerprint;
-  abs: string;
-  nodes: Map<string, INode>;
-  edges: Map<string, IEdge>;
-  files: Map<string, IFileFingerprint>;
-  resolverCtx: ReturnType<typeof createImportResolverContext>;
-  packageDirIndex: IPackageDirIndex;
-  reExtracted: Map<
-    string,
-    { extracted: IExtractedFile; resolvedSpec: Map<string, string | undefined> }
-  >;
-}): void {
-  const { newFp, abs, nodes, edges, files, resolverCtx, packageDirIndex, reExtracted } = args;
-
-  // Remove the file's previous (outbound) contribution before re-adding.
-  if (files.has(newFp.path)) removeFileFromGraph(newFp.path, nodes, edges, files);
-
-  files.set(newFp.path, newFp);
-  const extracted =
-    newFp.language === 'python' ? extractPythonFile(newFp, abs)
-    : newFp.language === 'go' ? extractGoFile(newFp, abs)
-    : newFp.language === 'java' ? extractJavaFile(newFp, abs)
-    : newFp.language === 'rust' ? extractRustFile(newFp, abs)
-    : newFp.language === 'kotlin' ? extractKotlinFile(newFp, abs)
-    : newFp.language === 'ruby' ? extractRubyFile(newFp, abs)
-    : newFp.language === 'csharp' ? extractCsharpFile(newFp, abs)
-    : newFp.language === 'elixir' ? extractElixirFile(newFp, abs)
-    : newFp.language === 'php' ? extractPhpFile(newFp, abs)
-    : newFp.language === 'dart' ? extractDartFile(newFp, abs)
-    : newFp.language === 'swift' ? extractSwiftFile(newFp, abs)
-    : extractTsFile(newFp, abs);
-  nodes.set(extracted.fileNode.id, extracted.fileNode);
-  for (const sym of extracted.symbolNodes) nodes.set(sym.id, sym);
-  for (const e of extracted.edges) edges.set(e.id, e);
-
-  const pkg = findOwningPackage(newFp.path, packageDirIndex);
-  if (pkg) {
-    const e = buildEdge(
-      newFp.nodeId,
-      `package:${pkg.name}`,
-      EdgeKind.BelongsToPackage,
-      EXTRACT_TS_FILE_SOURCE,
-    );
-    edges.set(e.id, e);
-  }
-
-  const resolvedSpec = new Map<string, string | undefined>();
-  for (const raw of extracted.rawImportSpecifiers) {
-    const r = resolveImport(raw.specifier, abs, resolverCtx);
-    resolvedSpec.set(raw.specifier, r.targetPath);
-    const data = {
-      specifier: r.specifier,
-      line: raw.line,
-      importKind: raw.kind,
-      resolutionKind: r.kind,
-      typeOnly: raw.isTypeOnly === true,
-    } as Record<string, unknown>;
-    const targetId = r.targetPath
-      ? `file:${r.targetPath}`
-      : r.kind === ImportResolution.External
-        ? `external:${r.specifier}`
-        : `unresolved:${r.specifier}`;
-    const e = buildEdge(
-      newFp.nodeId,
-      targetId,
-      EdgeKind.ImportsFile,
-      EXTRACT_TS_FILE_SOURCE,
-      data,
-    );
-    // Value import wins over type-only for the same file pair — don't overwrite
-    // an already-recorded value edge with a type-only one (it stays a real
-    // runtime dependency for cycle purposes).
-    const existing = edges.get(e.id);
-    if (!(existing && existing.data?.['typeOnly'] === false)) {
-      edges.set(e.id, e);
-    }
-  }
-  reExtracted.set(newFp.path, { extracted, resolvedSpec });
-}
-
-/**
- * The set of "referrer files": every distinct file that owns an outbound
- * calls / references / extends / implements edge whose target is a symbol
- * declared in one of `changedOrDeleted`. For caller/reference edges the owner
- * is `e.from = file:<path>`; for heritage edges it is `e.from = symbol:<path>#<sub>`.
- * Sorted for deterministic processing.
- */
-function collectReferrerFiles(
-  edges: ReadonlyMap<string, IEdge>,
-  changedOrDeleted: ReadonlySet<string>,
-): readonly string[] {
-  const referrers = new Set<string>();
-  for (const e of edges.values()) {
-    if (
-      e.kind !== EdgeKind.CallsSymbol &&
-      e.kind !== EdgeKind.ReferencesSymbol &&
-      e.kind !== EdgeKind.ExtendsSymbol &&
-      e.kind !== EdgeKind.ImplementsSymbol
-    ) {
-      continue;
-    }
-    const targetPath = symbolOwnerPath(e.to);
-    if (!targetPath || !changedOrDeleted.has(targetPath)) continue;
-    const fromPath = e.from.startsWith('file:')
-      ? e.from.slice('file:'.length)
-      : symbolOwnerPath(e.from);
-    if (fromPath) referrers.add(fromPath);
-  }
-  return [...referrers].sort((a, b) => a.localeCompare(b));
-}
-
-/** Declaring file path of a `symbol:<path>#<name>` id (undefined otherwise). */
-function symbolOwnerPath(id: string): string | undefined {
-  if (!id.startsWith('symbol:')) return undefined;
-  const rest = id.slice('symbol:'.length);
-  const hash = rest.indexOf('#');
-  return hash === -1 ? undefined : rest.slice(0, hash);
-}
-
-function isFile(p: string): boolean {
-  try {
-    return statSync(p).isFile();
-  } catch {
-    return false;
-  }
-}
-
-interface IPackageDirIndex {
-  readonly entries: ReadonlyArray<{ dir: string; name: string }>;
-}
-
-function buildPackageDirIndex(packages: readonly IWorkspacePackage[]): IPackageDirIndex {
-  const entries = [...packages]
-    .map((p) => ({ dir: p.dir.replace(/\/+$/, ''), name: p.name }))
-    .sort((a, b) => b.dir.length - a.dir.length);
-  return { entries };
-}
-
-function findOwningPackage(
-  filePath: string,
-  index: IPackageDirIndex,
-): { name: string; dir: string } | undefined {
-  for (const e of index.entries) {
-    if (filePath === e.dir || filePath.startsWith(e.dir + '/')) return e;
-  }
-  return undefined;
-}
-
-function collectPackageDependsOn(
-  allEdges: readonly IEdge[],
-  index: IPackageDirIndex,
-): readonly IEdge[] {
-  const pairs = new Map<string, { from: string; to: string; count: number }>();
-  for (const e of allEdges) {
-    if (e.kind !== EdgeKind.ImportsFile) continue;
-    const fromFile = stripPrefix(e.from, 'file:');
-    const toFile = stripPrefix(e.to, 'file:');
-    if (!fromFile || !toFile) continue;
-    const fromPkg = findOwningPackage(fromFile, index);
-    const toPkg = findOwningPackage(toFile, index);
-    if (!fromPkg || !toPkg) continue;
-    if (fromPkg.name === toPkg.name) continue;
-    const k = `${fromPkg.name}|${toPkg.name}`;
-    const cur = pairs.get(k);
-    if (cur) cur.count += 1;
-    else pairs.set(k, { from: fromPkg.name, to: toPkg.name, count: 1 });
-  }
-  const out: IEdge[] = [];
-  for (const { from, to, count } of pairs.values()) {
-    out.push(
-      buildEdge(
-        `package:${from}`,
-        `package:${to}`,
-        EdgeKind.PackageDependsOn,
-        'incremental-updater@v1',
-        { count },
-      ),
-    );
-  }
-  return out;
-}
-
-function buildEdge(
-  from: string,
-  to: string,
-  kind: EdgeKind,
-  source: string,
-  data?: Readonly<Record<string, unknown>>,
-): IEdge {
-  return {
-    id: createHash('sha1').update(`${from}|${to}|${kind}`).digest('hex'),
-    from,
-    to,
-    kind,
-    source,
-    ...(data ? { data } : {}),
-  };
-}
-
-function stripPrefix(id: string, prefix: string): string | undefined {
-  return id.startsWith(prefix) ? id.slice(prefix.length) : undefined;
 }
