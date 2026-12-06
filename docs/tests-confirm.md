@@ -1,0 +1,119 @@
+# `shrk tests confirm`
+
+`shrk tests confirm` answers one question from files: did the specs a `tests impact` selection chose actually run,
+and did they pass? It reads the selection document and the report files of one attempt. It runs no test and no
+command, and it creates nothing.
+
+```bash
+shrk tests confirm --selection tests-impact.json [--attempt <id>] [--report <file>]... [--json]
+```
+
+- `--selection` (required): the `tests impact` JSON file.
+- `--attempt <id>`: asserts which attempt is being confirmed; it must be the attempt the selection document carries,
+  otherwise the selection result is NOT VERIFIED (`attempt-mismatch`).
+- `--report <file>` (repeatable): the report files to read. Each must be one of the attempt's assigned report paths
+  (relative and absolute spellings are compared as real paths). Without `--report`, every assigned report path is read.
+  When `--report` is given, a command whose assigned report is not named has no evidence (`report-missing`).
+
+Exit codes follow the gate convention: `0` pass, `1` fail, `2` NOT VERIFIED, `3` a malformed invocation.
+
+## The process exit status is not observed
+
+`tests confirm` reports `observesProcessExit: false`. **A non-zero exit of a test command is a failure whatever
+`tests confirm` says.** The residual case is a rerun of an attempt's command that fails or is interrupted without
+writing a report: the earlier report stays at the assigned path and `tests confirm` alone passes. A rerun is a new
+attempt, and a workflow that runs the printed commands must check each command's exit status itself.
+
+## What the contract contains
+
+`tests impact` produces, and `tests confirm` reads (types exported from `@shrkcrft/inspector`, schema
+`docs/schemas/test-selection.schema.json`):
+
+| Part | Fields |
+|---|---|
+| `verdict` | the analysis verdict; anything but `pass` makes the selection result NOT VERIFIED |
+| `selection` | `id`, `createdAt`, `workspaceRoot` (real path), `generation`, `specs[]` (`path`, `sha1`), `dependencyDigest.files[]` (`path`, `sha1`) |
+| `attempt` | `id`, `createdAt`, `dir` = `<workspaceRoot>/.sharkcraft/reports/tests/<selectionId>/<attemptId>/` |
+| `commands[]` | `index`, `project`, `cwd`, `argv`, `expectedSpecs[]`, `template`, `report`, `confirmable`, `unconfirmableReason?` |
+
+- **Selection id.** `selection.id` is the SHA-256 of the canonical JSON (keys sorted) of: the workspace root, the
+  generation id, the specs sorted by path with their SHA-1, the dependency digest sorted by path, and each command's
+  `template` argv in index order with `{report}` left unexpanded. Report paths, timestamps and every other derived
+  field are outside it, so the identity is not circular. `computeSelectionId` and `selectionIdPayload` are the one
+  implementation; `tests confirm` recomputes the id and refuses a document that does not match it.
+- **Attempt.** Each `tests impact` call creates an attempt with a random id (distinct from the selection id).
+  `attemptDirectory` and `attemptReportPath` compute paths and create nothing: the CLI creates the directory, the
+  MCP server never does. Each command writes its own report path; concurrent attempts never share a path. An
+  attempt's commands are run once.
+- **Dependency digest.** The stored SHA-1 of every file in the forward import closure of the selected specs.
+
+## Four results, settled in this order
+
+The verdict is `pass` only when all four pass; otherwise the first result that is not `pass` decides. Execution
+and outcome are `not-verified` when the evidence is not valid. All four are computed whenever the selection
+document parses, so a partial selection that was fully executed shows `execution: pass`, `outcome: pass` and
+the verdict `not-verified` through its selection result.
+
+| # | Result | NOT VERIFIED when | FAIL when |
+|---|---|---|---|
+| 1 | selection | the document does not parse (`selection-unparseable`, `selection-unreadable`); its own verdict is not `pass` (`selection-verdict-not-pass`); no spec (`empty-selection`); specs but no command (`no-commands`); a command is `confirmable: false` (`command-unconfirmable`, with its reason); `--attempt` is not the document's attempt (`attempt-mismatch`); the id does not match the content (`selection-id-mismatch`); the attempt paths are not the computed ones (`attempt-paths-inconsistent`); a command expects a spec the selection does not list (`expected-spec-not-selected`) | never |
+| 2 | evidence | a report is not an assigned path (`report-not-assigned`); an assigned report does not exist (`report-missing`); it does not parse (`report-unparseable`); its format is not Vitest or Jest JSON (`report-format-unsupported`); its counters disagree with its listed tests (`report-counters-inconsistent`); its `startTime` is before the attempt's `createdAt` (`report-before-attempt`); a file it names is outside the workspace root (`report-file-outside-workspace`); an expected spec's SHA-1 differs from the selection's, or the spec was modified after the report started (`spec-changed`); a dependency-digest file differs from its SHA-1 or was modified after the earliest report started (`sources-changed`) | never |
+| 3 | execution | evidence not valid | an expected spec is absent from its own command's report (`missing`), or has no `passed` or `failed` test there (`not-executed`) |
+| 4 | outcome | evidence not valid | an executed test failed, an extra spec included (`test-failed`); a file's status is `failed` with no failing test (`suite-error`); two reports, or two entries, disagree about one spec: one saw a failure, one a pass (`conflicting-results`) |
+
+- **Per command.** Completeness is judged per command: each command's expected specs must appear in that command's
+  own report. A spec of command 2 that only command 1's report contains is `missing` for command 2.
+- **Extra specs.** A spec in a report beyond its command's expected ones is listed in `extraSpecs[]` with its status.
+  Its absence is not judged; its failure counts in the outcome.
+- **Duplicates.** Identical duplicate entries for one spec count once.
+- **Project-wide commands** are judged by their expected specs, so a suite whose discovery missed one fails on `missing`.
+- **File checks.** A report file name is resolved against the workspace root and compared as a real path. Content is
+  compared by SHA-1 (`sha1OfFile` of `@shrkcrft/graph`, the one content-hash function the graph store uses); in
+  addition a spec or dependency file whose modification or change time is later than the report's `startTime` is
+  refused even when its bytes are equal, because it cannot be shown that it was unchanged during the run.
+
+## Output: `sharkcraft.tests-confirm/v1`
+
+```text
+{ schema, selectionId, attemptId, verdict,
+  selection:  { result, analysisVerdict, specs, commands },
+  evidence:   { result, reports[] },
+  execution:  { result, missing[], notExecuted[] },
+  outcome:    { result, failed[], conflicting[] },
+  extraSpecs[], observesProcessExit: false, processExitRule, trustBoundary, reasons[] }
+```
+
+`reasons[]` is sorted by stage, code, command, path, detail. Every array is sorted, so equal inputs give
+byte-identical output.
+
+**Volatile fields** (removed when comparing two runs): `attemptId`, the report `path`s (they contain the selection
+and attempt ids), each report's `startTime`, and, in the selection document, `selection.id` (it changes with the
+generation id), `selection.createdAt` and `attempt.createdAt`.
+
+## Report formats
+
+- **Vitest JSON** (`vitest run --reporter=json --outputFile=<report>`, Vitest 4.x) and **Jest JSON**
+  (`jest --json --outputFile=<report>`): the Jest result outline (`numTotalTests`, `numPassedTests`,
+  `numFailedTests`, `numPendingTests`, `numTodoTests`, `startTime`, `testResults[]` with `name`, `status`,
+  `assertionResults[].status`). One parser per format; the detector tells them apart by markers (`wasInterrupted` /
+  `numRuntimeErrorTestSuites` for Jest, a `snapshot` object for Vitest) and refuses anything else.
+- A test status is `passed`, `failed`, `skipped`, `pending` or `todo`. Counters are checked: the total against the
+  listed tests, passed, failed, skipped plus pending (plus todo when the report has no `numTodoTests`), and todo.
+
+## Trust boundary
+
+The checks show that a report is consistent with its attempt: the right checkout, generation and time, and
+unchanged sources. They protect against accidental reuse and wrong attribution, not against a deliberately
+fabricated report. No cryptographic attestation is made.
+
+## Limits
+
+- Vitest and Jest JSON only; any other format is NOT VERIFIED.
+- The process exit status is not observed (see above).
+- Coupling that static imports cannot see (registration, injection, event names, manifests, templates, styles) is
+  not covered by the dependency digest; the selection states that in its own `analysis.blindTo`.
+- A selection's consistency holds for the source state observed when it was made; the checks here compare the
+  working tree with the selection's stored hashes and with the report's start time.
+- The engine accepts an optional expected workspace root (`ITestsConfirmInput.workspaceRoot`); the CLI verb does
+  not pass one, so a selection from another checkout is caught through its reports' file paths and the SHA-1 checks.
+- POSIX filesystems; modification and change times are read from `stat`.

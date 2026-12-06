@@ -576,6 +576,8 @@ const MATRIX: Readonly<Record<string, 'envelope' | 'exit-contract'>> = {
   recommend: 'exit-contract',
   drift: 'exit-contract',
   'architecture violations': 'exit-contract',
+  // alpha.33: 0 pass · 1 fail · 2 NOT VERIFIED, read off report files; never a process exit.
+  'tests confirm': 'exit-contract',
 };
 
 function cliSources(): { rel: string; text: string }[] {
@@ -797,6 +799,7 @@ describe('the verdict-verb registry and the contract cannot drift apart', () => 
       'recommend',
       'drift',
       'architecture violations',
+      'tests confirm',
     ]) {
       let written = '';
       emitPipeExitSignal(path, 2, { piped: false, trailer: true, write: (s) => void (written += s) });

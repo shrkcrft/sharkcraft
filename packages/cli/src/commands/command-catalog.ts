@@ -2251,6 +2251,12 @@ export const COMMAND_CATALOG: readonly ICommandCatalogEntry[] = Object.freeze([
     safetyLevel: SafetyLevel.ReadOnly,
   }),
   entry({
+    command: 'tests confirm',
+    description: 'Confirm from an attempt\'s report files that the selected specs ran and passed (reads files, runs nothing).',
+    category: 'analysis',
+    safetyLevel: SafetyLevel.ReadOnly,
+  }),
+  entry({
     command: 'repo areas',
     description: 'Repository area map.',
     category: 'analysis',
