@@ -1,10 +1,5 @@
-import { shellCommentLines } from '@shrkcrft/core';
+import { quotePosixArg, shellCommentLines } from '@shrkcrft/shared';
 import type { IInterpolatedPipeline } from './interpolate.ts';
-
-/** One single-quoted shell word (nothing inside is expanded; a newline stays literal). */
-function singleQuoted(text: string): string {
-  return `'${text.replaceAll("'", "'\\''")}'`;
-}
 
 const WRITE_STEP_TYPES = new Set(['apply-plan']);
 
@@ -54,7 +49,7 @@ export function renderPipelineScript(pipeline: IInterpolatedPipeline, nothingToR
     }
     if (step.cliCommands.length === 0 && step.type !== 'command' && step.type !== 'apply-plan') {
       // Agent-only step: emit an echo so the script remains valid but no-op.
-      lines.push(`echo ${singleQuoted(`→ ${step.id}: agent/mcp action — no shell command`)}`);
+      lines.push(`echo ${quotePosixArg(`→ ${step.id}: agent/mcp action — no shell command`)}`);
     }
     for (const cmd of step.cliCommands) {
       lines.push(cmd);

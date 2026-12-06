@@ -468,6 +468,7 @@
       "version": "0.1.0-alpha.32",
       "dependencies": {
         "@shrkcrft/core": "workspace:*",
+        "@shrkcrft/shared": "workspace:*",
       },
     },
     "packages/plugin-api": {

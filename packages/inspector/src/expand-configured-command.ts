@@ -1,5 +1,4 @@
-import { quoteIfUnprintable } from '@shrkcrft/core';
-import { renderPosixCommand } from '@shrkcrft/shared';
+import { quoteIfUnprintable, renderPosixCommand } from '@shrkcrft/shared';
 import { ambiguousPackageManagerReason } from './ambiguous-package-manager-reason.ts';
 import { buildWorkspaceCommand } from './build-workspace-command.ts';
 import { expandGatePlaceholders } from './expand-gate-placeholders.ts';
@@ -13,8 +12,11 @@ import { WorkspaceCommandKind } from './workspace-command-kind.ts';
 // No `~`: a shell expands a leading one (and one after `=` or `:`).
 const PLAIN_WORD = /^(?:<pm-run>|<pm>|[A-Za-z0-9_@%+=:,./-]+)$/;
 
-/** The script a text starts with: `<pm-run> S` or `<pm> run S`, followed by a space, a line break or the end. */
-const LEADING_SCRIPT = /^(?:<pm-run>|<pm> run) ([A-Za-z0-9_@%+=:,./-]+)(?=\s|$)/;
+/** Any line break a shell or an editor reads as one. */
+const LINE_BREAK = /[\n\r\u2028\u2029\v\f]/;
+
+/** The script a text starts with: `<pm-run> S` or `<pm> run S`, followed by any character that cannot be part of a script name, or the end. */
+const LEADING_SCRIPT = /^(?:<pm-run>|<pm> run) ([A-Za-z0-9_@%+=:,./-]+)(?![A-Za-z0-9_@%+=:,./-])/;
 
 /**
  * The words of a command text when it is plain: words separated by single
@@ -67,6 +69,11 @@ export function expandConfiguredCommand(
   const wsContext = ws;
   const done = (entry?: IVerificationCommandEntry): IExpandedConfiguredCommand => ({ ...(entry ? { entry } : {}), nothingToRun });
   const inner = (): IVerificationCommandEntry | undefined => {
+    // One command text is one line: a mark after the last line would leave the earlier ones live and unmarked.
+    if (LINE_BREAK.test(raw)) {
+      nothingToRun.push(`${quoteIfUnprintable(raw)}: nothing to run — a command text with a line break is not one command`);
+      return undefined;
+    }
     // A placeholder cannot be expanded without a workspace, and is never printed raw.
     if (!ws?.projectRoot && /<gate:[a-z-]+>|<pm-run>|<pm>/.test(raw)) {
       nothingToRun.push(`${quoteIfUnprintable(raw)}: nothing to run — no workspace was inspected`);

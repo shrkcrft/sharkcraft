@@ -1,5 +1,4 @@
-import { shellCommentLines } from '@shrkcrft/core';
-import { quotePosixArg } from '@shrkcrft/shared';
+import { quotePosixArg, shellCommentLines } from '@shrkcrft/shared';
 import type { IPlaybook } from './playbook-registry.ts';
 import type { ISharkcraftInspection } from './sharkcraft-inspector.ts';
 

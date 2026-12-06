@@ -99,12 +99,18 @@ than pass for it.
   configured text and is marked as below. One exception: when that text starts
   with `<pm-run> <script>` / `<pm> run <script>` and the repository has no such
   script, it is dropped with the same `nothing to run` line, tail or not.
-- **Pack text in a generated script:** a `nothing to run` line names the raw
-  text it could not build; a text with a control character or line break is
-  shown JSON-quoted, and every script printer (`playbooks script`,
-  `pipelines script`) writes each line of a comment with its own `# `, so pack
-  text can never start a live script line. A playbook's title and description
-  are printed as single-quoted `echo` words, never expanded by the shell.
+- **Pack text in a generated script:** a command text with a line break
+  (`\n`, `\r`, U+2028, U+2029, `\v`, `\f`) is never printed as a command: it
+  is dropped with a `nothing to run` line, because a not-checked mark after its
+  last line would leave the earlier lines live and unmarked. That line names
+  the raw text; a text with a control character or line break is shown
+  JSON-quoted. Every script printer (`playbooks script`, `pipelines script`)
+  writes each line of a comment with its own `# `, so text a pack supplies for
+  a comment (reasons, titles, descriptions, notes) cannot start a live script
+  line. A playbook's title and description, and a pipeline's agent-step echo,
+  are printed as quoted `echo` words, never expanded by the shell. A command
+  that a pack does supply and that the repository can run is, of course, a
+  live line of the script: that is what the script is for.
 - **Configured text, passed through and marked:** any other command from
   `sharkcraft.config.ts` `verificationCommands[]`, a pack's pipeline steps or a
   knowledge entry's action hints (`make verify`, `nx build app`, `<pm> test`) is

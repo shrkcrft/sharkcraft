@@ -145,5 +145,3 @@ export * from './liveness/i-unit-state-lists.ts';
 export * from './liveness/unit-state-lists.ts';
 export * from './liveness/rule-verdict-records.ts';
 export * from './liveness/rule-accepted-as-intended-empty.ts';
-export * from './shell-comment-lines.ts';
-export * from './quote-if-unprintable.ts';
