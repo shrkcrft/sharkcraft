@@ -37,10 +37,12 @@ attempt, and a workflow that runs the printed commands must check each command's
 | `commands[]` | `index`, `project`, `cwd`, `argv`, `expectedSpecs[]`, `template`, `report`, `confirmable`, `unconfirmableReason?` |
 
 - **Selection id.** `selection.id` is the SHA-256 of the canonical JSON (keys sorted) of: the workspace root, the
-  generation id, the specs sorted by path with their SHA-1, the dependency digest sorted by path, and each command's
-  `template` argv in index order with `{report}` left unexpanded. Report paths, timestamps and every other derived
-  field are outside it, so the identity is not circular. `computeSelectionId` and `selectionIdPayload` are the one
-  implementation; `tests confirm` recomputes the id and refuses a document that does not match it.
+  generation id, the analysis `verdict` and `completeness.status`, the specs sorted by path with their SHA-1, the
+  dependency digest sorted by path, and, per command in index order, its `project`, `cwd`, `argv` with the report
+  path written back as `{report}`, sorted `expectedSpecs`, `template` and `confirmable`. Excluded: the report paths,
+  the attempt and the timestamps (they derive from the id or vary per call), so the identity is not circular.
+  `computeSelectionId` and `selectionIdPayload` are the one implementation; `tests confirm` recomputes the id and
+  refuses a document that does not match it (`selection-id-mismatch`).
 - **Attempt.** Each `tests impact` call creates an attempt with a random id (distinct from the selection id).
   `attemptDirectory` and `attemptReportPath` compute paths and create nothing: the CLI creates the directory, the
   MCP server never does. Each command writes its own report path; concurrent attempts never share a path. An
@@ -56,8 +58,8 @@ the verdict `not-verified` through its selection result.
 
 | # | Result | NOT VERIFIED when | FAIL when |
 |---|---|---|---|
-| 1 | selection | the document does not parse (`selection-unparseable`, `selection-unreadable`); its own verdict is not `pass` (`selection-verdict-not-pass`); no spec (`empty-selection`); specs but no command (`no-commands`); a command is `confirmable: false` (`command-unconfirmable`, with its reason); `--attempt` is not the document's attempt (`attempt-mismatch`); the id does not match the content (`selection-id-mismatch`); the attempt paths are not the computed ones (`attempt-paths-inconsistent`); a command expects a spec the selection does not list (`expected-spec-not-selected`) | never |
-| 2 | evidence | a report is not an assigned path (`report-not-assigned`); an assigned report does not exist (`report-missing`); it does not parse (`report-unparseable`); its format is not Vitest or Jest JSON (`report-format-unsupported`); its counters disagree with its listed tests (`report-counters-inconsistent`); its `startTime` is before the attempt's `createdAt` (`report-before-attempt`); a file it names is outside the workspace root (`report-file-outside-workspace`); an expected spec's SHA-1 differs from the selection's, or the spec was modified after the report started (`spec-changed`); a dependency-digest file differs from its SHA-1 or was modified after the earliest report started (`sources-changed`) | never |
+| 1 | selection | the document does not parse (`selection-unparseable`, `selection-unreadable`); its own verdict is not `pass` (`selection-verdict-not-pass`); no spec (`empty-selection`); specs but no command (`no-commands`); a command is `confirmable: false` (`command-unconfirmable`, with its reason); `--attempt` is not the document's attempt (`attempt-mismatch`); the id does not match the content (`selection-id-mismatch`); the attempt paths are not the computed ones (`attempt-paths-inconsistent`); a selected spec that no command expects (`spec-not-assigned`); the checkout this command runs in is not the selection's workspace root (`workspace-mismatch`); a command expects a spec the selection does not list (`expected-spec-not-selected`) | never |
+| 2 | evidence | a report is not an assigned path (`report-not-assigned`); an assigned report does not exist (`report-missing`); it does not parse (`report-unparseable`); its format is not Vitest or Jest JSON (`report-format-unsupported`); its counters disagree with its listed tests (`report-counters-inconsistent`); its `startTime` is not a finite number, is later than the clock, or is later than the report file's own modification time, each by more than 2 minutes (`report-start-invalid`); its `startTime` is before the attempt's `createdAt` (`report-before-attempt`); the assigned report is a symbolic link or not a regular file (`report-not-regular-file`), resolves outside the attempt directory (`report-outside-attempt`) or is unreadable or over 128 MiB (`report-unreadable`); a file it names is outside the workspace root (`report-file-outside-workspace`); an expected spec's SHA-1 differs from the selection's, or the spec was modified after the report started (`spec-changed`); a dependency-digest file differs from its SHA-1 or was modified after the earliest report started (`sources-changed`) | never |
 | 3 | execution | evidence not valid | an expected spec is absent from its own command's report (`missing`), or has no `passed` or `failed` test there (`not-executed`) |
 | 4 | outcome | evidence not valid | an executed test failed, an extra spec included (`test-failed`); a file's status is `failed` with no failing test (`suite-error`); two reports, or two entries, disagree about one spec: one saw a failure, one a pass (`conflicting-results`) |
 
@@ -67,10 +69,22 @@ the verdict `not-verified` through its selection result.
   Its absence is not judged; its failure counts in the outcome.
 - **Duplicates.** Identical duplicate entries for one spec count once.
 - **Project-wide commands** are judged by their expected specs, so a suite whose discovery missed one fails on `missing`.
-- **File checks.** A report file name is resolved against the workspace root and compared as a real path. Content is
-  compared by SHA-1 (`sha1OfFile` of `@shrkcrft/graph`, the one content-hash function the graph store uses); in
-  addition a spec or dependency file whose modification or change time is later than the report's `startTime` is
-  refused even when its bytes are equal, because it cannot be shown that it was unchanged during the run.
+- **File checks.** A report file name is resolved against the workspace root and compared as a real path.
+  Content is compared by SHA-1 (`sha1OfFile` of `@shrkcrft/graph`). This is the hash branch of the fingerprint rule of
+  plan 21.2 applied always: the stat-trust shortcut is never taken, because the selection stores no stat data. In
+  addition, a spec or dependency file whose modification or change time is later than the report's `startTime` is
+  refused even when its bytes are equal, because it cannot be shown that it was unchanged during the run. A
+  file written and rewritten within the filesystem's timestamp resolution of the run's start is judged only by its
+  content hash; the touch rule cannot see inside that window.
+- **The report's `startTime` is data from the report.** It must be finite, not later than the clock plus 2 minutes
+  and not later than the report file's modification time plus 2 minutes; otherwise the post-run checks above could
+  be disabled by a report that claims a start in the far future.
+- **Identifiers and paths.** `attempt.id` is letters, digits, `_` and `-`; `selection.id` is 64 hex digits;
+  `workspaceRoot` is absolute. An assigned report must be a regular file (not a symbolic link) whose real path is
+  inside the attempt directory's real path.
+- **Reading.** `--selection` (at most 16 MiB) and the reports (at most 128 MiB) are read only when they are regular
+  files; a FIFO, device, directory or oversized file is unreadable, never read.
+- **Text output** replaces control characters in report-derived text with `?`; `--json` is raw.
 
 ## Output: `sharkcraft.tests-confirm/v1`
 
@@ -114,6 +128,6 @@ fabricated report. No cryptographic attestation is made.
   not covered by the dependency digest; the selection states that in its own `analysis.blindTo`.
 - A selection's consistency holds for the source state observed when it was made; the checks here compare the
   working tree with the selection's stored hashes and with the report's start time.
-- The engine accepts an optional expected workspace root (`ITestsConfirmInput.workspaceRoot`); the CLI verb does
-  not pass one, so a selection from another checkout is caught through its reports' file paths and the SHA-1 checks.
+- The verb passes the root `tests impact` reads (the inspection's `projectRoot`), so a selection made in another
+  checkout is refused (`workspace-mismatch`) and nested package directories agree with `tests impact`.
 - POSIX filesystems; modification and change times are read from `stat`.

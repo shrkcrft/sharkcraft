@@ -950,6 +950,7 @@ export const TestSelectionSchema = {
   required: ['verdict', 'selection', 'attempt', 'commands'],
   properties: {
     verdict: { type: 'string', description: 'The analysis verdict; anything but `pass` makes the selection NOT VERIFIED.' },
+    completeness: { type: 'object', properties: { status: { type: 'string' } }, description: 'Part of the selection id.' },
     selection: {
       type: 'object',
       required: ['id', 'createdAt', 'workspaceRoot', 'generation', 'specs', 'dependencyDigest'],
