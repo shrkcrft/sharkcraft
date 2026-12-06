@@ -7,8 +7,9 @@ import type { IGraphSnapshot } from '../schema/graph-snapshot.ts';
 import type { INode } from '../schema/node.ts';
 import { NodeKind } from '../schema/node-kind.ts';
 import { type IReadSourceFile, readSourceFile } from '../store/file-fingerprint.ts';
-import { canonicalEdges } from './edge-merge.ts';
+import { canonicalEdges, mergeEdgeOccurrences } from './edge-merge.ts';
 import {
+  buildGraphEdge,
   completeContribution,
   extractContribution,
   type IFileContribution,
@@ -25,7 +26,7 @@ import { isGraphIndexablePath } from './graph-source-path.ts';
 import { buildPackageNode } from './package-node.ts';
 import { createReExportIndex, reExportFactsOfFile } from './re-export-index.ts';
 import { probeBasesOf, requestedBases, resolveImport } from './resolve-imports.ts';
-import { rewriteReExportedEdges } from './resolve-reexports.ts';
+import { resolveStitchedTarget, rewriteReExportedEdges, stitchedTargetsOf } from './resolve-reexports.ts';
 
 export interface IIncrementalDelta {
   /** Paths to re-check (modified or added); unchanged content is skipped. */
@@ -60,10 +61,12 @@ export interface IIncrementalOutcome {
  *    probes for the import is that file: a new `foo.ts` shadowing
  *    `foo/index.ts`, a deletion handing an import back), and every import
  *    recorded unresolved or as an asset (re-checked each time);
- *  - importers of a file whose export surface changed (its symbols, its
- *    default-export name, its re-exports or their targets), and transitively
- *    of the barrels that re-export from it — their reference edges were
- *    stitched and rewritten through it.
+ *  - importers of a file whose default-export name changed (their default
+ *    imports were stitched to it).
+ * Reference edges of other files whose barrel chain changed (a file whose
+ * symbols, default name or re-exports changed, and every barrel re-exporting
+ * it) are re-targeted in place from the targets they were stitched to
+ * (`via`), through the same rewrite rule — without re-reading those files.
  *
  * Mutates `base` (it is not needed afterwards; the previous generation stays
  * on disk).
@@ -196,60 +199,65 @@ export function applyIncrementalUpdate(
     }
   }
 
-  // ── barrel closure: files whose export surface changed, and the files that
-  // re-export from them (old or new); their importers are re-stitched.
-  const barrels = new Set<string>();
-  const queue: string[] = [];
-  const seed = (rel: string): void => {
-    if (barrels.has(rel)) return;
-    barrels.add(rel);
-    queue.push(rel);
-  };
+  // ── files whose export surface changed (seeds). A changed default-export
+  // name changes what its importers' default imports were stitched to, so its
+  // direct importers are re-stitched; every other dependent edge is
+  // re-targeted below without re-reading its file.
   const restitched: string[] = [];
+  const seeds = new Set<string>();
   const compared = new Set<string>();
   for (;;) {
+    const more = new Set<string>();
     for (const rel of [...contributions.keys(), ...deletedSet]) {
       if (compared.has(rel)) continue;
       compared.add(rel);
-      if (oldSignature.get(rel) !== (newSignature.get(rel) ?? '')) seed(rel);
-    }
-    while (queue.length > 0) {
-      const x = queue.pop()!;
-      for (const g of oldReExporters.get(x) ?? []) if (!deletedSet.has(g)) seed(g);
-      for (const g of newReExporters.get(x) ?? []) seed(g);
-    }
-    const more = new Set<string>();
-    for (const b of barrels) {
-      for (const g of importers.get(b) ?? []) {
-        if (!contributions.has(g) && !deletedSet.has(g)) more.add(g);
+      if (oldSignature.get(rel) === (newSignature.get(rel) ?? '')) continue;
+      seeds.add(rel);
+      if (defaultNameOf(owned.nodesOf(rel, nodes)) !== defaultNameOf(contributions.get(rel)?.nodes ?? [])) {
+        for (const g of importers.get(rel) ?? []) if (!contributions.has(g) && !deletedSet.has(g)) more.add(g);
       }
     }
     if (more.size === 0) break;
-    // An unchanged importer re-stitched against the new surface. If its own
-    // content moved meanwhile, its surface is compared on the next pass.
     for (const g of [...more].sort()) {
       extract(g);
       if (contributions.has(g)) restitched.push(g);
     }
   }
+  // The seeds and every file that re-exports from them, transitively (old or
+  // new re-export edges): a chain resolution that visits one of these can now
+  // end elsewhere.
+  const chainAffected = new Set<string>();
+  const queue = [...seeds];
+  for (const x of queue) chainAffected.add(x);
+  while (queue.length > 0) {
+    const x = queue.pop()!;
+    for (const g of [...(oldReExporters.get(x) ?? []), ...(newReExporters.get(x) ?? [])]) {
+      if (deletedSet.has(g) || chainAffected.has(g)) continue;
+      chainAffected.add(g);
+      queue.push(g);
+    }
+  }
 
   // ── apply: drop old contributions, add the new ones ────────────────────
   checkGraphDeadline(deadline, 'apply');
-  for (const rel of [...deletedSet, ...contributions.keys()]) {
-    for (const id of owned.edgesIdsOf(rel)) edges.delete(id);
-    for (const id of owned.nodeIdsOf(rel)) nodes.delete(id);
-    files.delete(rel);
-    owned.forget(rel);
-  }
-  for (const [rel, c] of contributions) {
-    files.set(rel, c.fingerprint);
-    for (const n of c.nodes) nodes.set(n.id, n);
-    owned.setNodes(rel, c.nodes.map((n) => n.id));
-    // Merged now, so the barrel index below sees every specifier of an import.
-    const own = canonicalEdges(c.edges);
-    for (const e of own) edges.set(e.id, e);
-    owned.setEdges(rel, own.map((e) => e.id));
-  }
+  const applyContributions = (rels: Iterable<string>): void => {
+    for (const rel of rels) {
+      for (const id of owned.edgesIdsOf(rel)) edges.delete(id);
+      for (const id of owned.nodeIdsOf(rel)) nodes.delete(id);
+      files.delete(rel);
+      owned.forget(rel);
+      const c = contributions.get(rel);
+      if (!c) continue;
+      files.set(rel, c.fingerprint);
+      for (const n of c.nodes) nodes.set(n.id, n);
+      owned.setNodes(rel, c.nodes.map((n) => n.id));
+      // Merged now, so the barrel index below sees every specifier of an import.
+      const own = canonicalEdges(c.edges);
+      for (const e of own) edges.set(e.id, e);
+      owned.setEdges(rel, own.map((e) => e.id));
+    }
+  };
+  applyContributions([...deletedSet, ...contributions.keys()]);
 
   // ── stitch + rewrite the re-processed files against the new graph ──────
   const defaultExportNameByPath = new Map<string, string | undefined>();
@@ -267,12 +275,66 @@ export function applyIncrementalUpdate(
       return factsCache.get(file);
     },
   });
-  for (const [rel, c] of contributions) {
-    checkGraphDeadline(deadline, 'stitching');
-    const complete = completeContribution(c, defaultExportNameByPath, (es) => rewriteReExportedEdges(es, index));
-    for (const id of owned.edgesIdsOf(rel)) edges.delete(id);
-    for (const e of complete) edges.set(e.id, e);
-    owned.setEdges(rel, complete.map((e) => e.id));
+  const stitch = (rels: Iterable<string>): void => {
+    for (const rel of rels) {
+      const c = contributions.get(rel);
+      if (!c) continue;
+      checkGraphDeadline(deadline, 'stitching');
+      const complete = completeContribution(c, defaultExportNameByPath, (es) => rewriteReExportedEdges(es, index));
+      for (const id of owned.edgesIdsOf(rel)) edges.delete(id);
+      for (const e of complete) edges.set(e.id, e);
+      owned.setEdges(rel, complete.map((e) => e.id));
+    }
+  };
+  stitch(contributions.keys());
+
+  // ── re-target the edges of unchanged files whose barrel chain changed ───
+  // Each reference edge keeps the targets it was stitched to (`via`); one whose
+  // stitched target lies in a changed chain is resolved again through the same
+  // rewrite rule. An edge whose stitched targets now resolve to different
+  // symbols cannot be split without its file, so that file is re-stitched.
+  if (chainAffected.size > 0) {
+    checkGraphDeadline(deadline, 'retarget');
+    const changes: Array<{ old: IEdge; next: IEdge }> = [];
+    const splitOwners = new Set<string>();
+    for (const e of edges.values()) {
+      if (!SYMBOL_TARGET_KINDS.has(e.kind)) continue;
+      const owner = ownerPathOf(e.from);
+      if (owner === undefined || contributions.has(owner)) continue;
+      const stitched = stitchedTargetsOf(e);
+      if (!stitched.some((t) => chainAffected.has(ownerPathOf(t) ?? ''))) continue;
+      const finals = new Set(stitched.map((t) => resolveStitchedTarget(t, index)));
+      if (finals.size === 1 && finals.has(e.to)) continue;
+      if (finals.size > 1) {
+        splitOwners.add(owner);
+        continue;
+      }
+      const to = [...finals][0]!;
+      const { via: _drop, ...data } = (e.data ?? {}) as Record<string, unknown>;
+      const onlySelf = stitched.length === 1 && stitched[0] === to;
+      changes.push({
+        old: e,
+        next: { ...e, id: buildGraphEdge(e.from, to, e.kind, e.source).id, to, data: { ...data, ...(onlySelf ? {} : { via: stitched }) } },
+      });
+    }
+    for (const { old, next } of changes) {
+      const owner = ownerPathOf(old.from)!;
+      if (splitOwners.has(owner)) continue;
+      edges.delete(old.id);
+      const existing = edges.get(next.id);
+      edges.set(next.id, existing ? mergeEdgeOccurrences([existing, next]) : next);
+      owned.setEdges(owner, [...new Set(owned.edgesIdsOf(owner).map((id) => (id === old.id ? next.id : id)))]);
+    }
+    if (splitOwners.size > 0) {
+      const rels = [...splitOwners].sort();
+      for (const rel of rels) {
+        extract(rel);
+        if (contributions.has(rel)) restitched.push(rel);
+      }
+      applyContributions(rels);
+      factsCache.clear();
+      stitch(rels);
+    }
   }
 
   // ── global, derived: package nodes and package dependencies ────────────
@@ -299,6 +361,18 @@ export function applyIncrementalUpdate(
  * resolve to. Equal signatures mean no importer's stitched or rewritten edge
  * can differ.
  */
+function defaultNameOf(nodes: Iterable<INode>): string {
+  for (const n of nodes) if (n.kind === NodeKind.File) return String(n.data?.['defaultExportName'] ?? '');
+  return '';
+}
+
+const SYMBOL_TARGET_KINDS: ReadonlySet<string> = new Set([
+  EdgeKind.CallsSymbol,
+  EdgeKind.ReferencesSymbol,
+  EdgeKind.ExtendsSymbol,
+  EdgeKind.ImplementsSymbol,
+]);
+
 function surfaceSignature(edges: Iterable<IEdge>, nodes: Iterable<INode>): string {
   const symbols: string[] = [];
   let defaultName = '';

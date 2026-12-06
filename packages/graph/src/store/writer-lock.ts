@@ -6,6 +6,7 @@ import {
   readdirSync,
   renameSync,
   rmSync,
+  statSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -19,6 +20,15 @@ import {
 
 const LOCK_FILE = 'writer.lock';
 const POLL_MS = 100;
+const UNREADABLE_LOCK_GRACE_MS = 60_000;
+
+function lockAgeMs(path: string): number {
+  try {
+    return Date.now() - statSync(path).mtimeMs;
+  } catch {
+    return 0;
+  }
+}
 
 interface ILockRecord extends IProcessIdentity {
   nonce: string;
@@ -86,6 +96,12 @@ export function acquireWriterLock(
         moveDeadLockAside(storeDir, lockPath, holder);
         continue;
       }
+      // A lock is linked from a complete record, so an unreadable one is damage,
+      // not a writer: past a grace period it is moved aside like a dead one.
+      if (holder === undefined && lockAgeMs(lockPath) > UNREADABLE_LOCK_GRACE_MS) {
+        moveDeadLockAside(storeDir, lockPath, undefined);
+        continue;
+      }
       if (Date.now() >= deadlineMs) {
         return { outcome: LockAcquireOutcome.TimedOut, ...(holder ? { heldBy: holder } : {}) };
       }
@@ -110,15 +126,16 @@ function heldLock(lockPath: string, nonce: string): IWriterLock {
   };
 }
 
-function moveDeadLockAside(storeDir: string, lockPath: string, dead: ILockRecord): void {
-  const aside = nodePath.join(storeDir, `${LOCK_FILE}.dead-${randomBytes(8).toString('hex')}`);
+function moveDeadLockAside(storeDir: string, lockPath: string, dead: ILockRecord | undefined): void {
+  // The mover's pid is in the name: a leftover is removed only once it exited.
+  const aside = nodePath.join(storeDir, `${LOCK_FILE}.dead-${process.pid}-${randomBytes(8).toString('hex')}`);
   try {
     renameSync(lockPath, aside);
   } catch {
     return; // Someone else moved it already.
   }
   const moved = readRecord(aside);
-  if (moved !== undefined && moved.nonce !== dead.nonce) {
+  if (moved !== undefined && moved.nonce !== dead?.nonce) {
     // We moved a live lock taken after our check: put it back if the name is free.
     try {
       linkSync(aside, lockPath);
@@ -160,7 +177,8 @@ export function removeLockLeftovers(storeDir: string): void {
       if (!pidRunning(Number(tmp[1]))) rmSync(nodePath.join(storeDir, name), { force: true });
       continue;
     }
-    if (/^writer\.lock\.dead-[0-9a-f]+$/.test(name)) rmSync(nodePath.join(storeDir, name), { force: true });
+    const dead = /^writer\.lock\.dead-(\d+)-[0-9a-f]+$/.exec(name);
+    if (dead && !pidRunning(Number(dead[1]))) rmSync(nodePath.join(storeDir, name), { force: true });
   }
 }
 

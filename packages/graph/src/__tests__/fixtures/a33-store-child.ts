@@ -42,7 +42,7 @@ if (mode === 'publish') {
     const n = Number(sizeBase) + (i % 5);
     const s = snapshotOf(n);
     store.writeGeneration(writer, s.nodes, [], s.files, partial(n));
-    const pub = store.generations.publish(writer, base);
+    const pub = store.generations.publish(writer, base?.seq ?? 0);
     if (pub.outcome === PublishOutcome.Published) {
       appendFileSync(out!, JSON.stringify({ pid: process.pid, outcome: 'published', seq: pub.ref!.seq, id: pub.ref!.id }) + '\n');
       store.generations.prune();
@@ -112,7 +112,7 @@ if (mode === 'publish') {
   sleepSync(Number(wait));
   const s = snapshotOf(3);
   store.writeGeneration(writer, s.nodes, [], s.files, partial(3));
-  const pub = store.generations.publish(writer, base);
+  const pub = store.generations.publish(writer, base?.seq ?? 0);
   if (pub.outcome !== PublishOutcome.Published) store.generations.abandon(writer);
   writeFileSync(out!, JSON.stringify({ outcome: pub.outcome, base: base?.seq ?? 0, seq: pub.ref?.seq ?? null }));
 }

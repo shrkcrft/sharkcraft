@@ -102,12 +102,12 @@ export function openGraphForRead(
 }
 
 function fromRefresh(r: IGraphRefreshResult, cwd: string, wantJson: boolean): IGraphReadContext | undefined {
-  if (r.state === GraphIndexState.Missing || r.generation === undefined) {
-    emitUnusable(wantJson, 'missing', MISSING_HINT);
+  if (r.state === GraphIndexState.Corrupt) {
+    emitUnusable(wantJson, 'corrupt', r.reason ? `${CORRUPT_HINT} (${r.reason})` : CORRUPT_HINT);
     return undefined;
   }
-  if (r.state === GraphIndexState.Corrupt) {
-    emitUnusable(wantJson, 'corrupt', CORRUPT_HINT);
+  if (r.state === GraphIndexState.Missing || r.generation === undefined) {
+    emitUnusable(wantJson, 'missing', MISSING_HINT);
     return undefined;
   }
   const store = new GraphStore(cwd);

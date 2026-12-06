@@ -334,7 +334,10 @@ describe('updateChanged inbound edges (GR1)', () => {
       expect(q0.callersOf(oldFooId).map((n) => n.path)).toEqual([APP]);
 
       // Rename foo -> bar in BOTH files, but report ONLY lib as changed. The
-      // referrer (app) must still be re-stitched against the new symbol table.
+      // store reflects every file as it last read it (alpha.33: an unreported
+      // edit is not read behind the caller's back): app keeps its edge to the
+      // now-missing foo, exactly what a full build of that content records,
+      // and freshness reports app as behind — never a silent pass.
       writeFileSync(
         join(root, 'packages', 'lib', 'src', 'index.ts'),
         'export function bar() { return 1; }\n',
@@ -344,6 +347,8 @@ describe('updateChanged inbound edges (GR1)', () => {
         "import { bar } from '@demo/lib';\nexport function run() { return bar(); }\n",
       );
       updateChanged({ projectRoot: root, changedFiles: [LIB] });
+      expect(detectGraphFreshness(root).modified).toEqual([APP]);
+      updateChanged({ projectRoot: root, changedFiles: [APP] });
 
       const q1 = GraphQueryApi.fromStore(root);
       // foo no longer exists — no node and no phantom inbound caller edge.

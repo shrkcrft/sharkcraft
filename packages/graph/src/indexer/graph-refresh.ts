@@ -1,7 +1,7 @@
 import type { IGraphManifest } from '../schema/manifest.ts';
 import type { IGraphSnapshot } from '../schema/graph-snapshot.ts';
 import type { IGenerationRef, IGenerationWriter } from '../store/generation-store.ts';
-import { PublishOutcome } from '../store/generation-store.ts';
+import { GraphStoreUnsafeLayout, PublishOutcome } from '../store/generation-store.ts';
 import { GraphStore } from '../store/graph-store.ts';
 import { acquireWriterLock, LockAcquireOutcome, removeLockLeftovers } from '../store/writer-lock.ts';
 import { checkGraphDeadline, type GraphDeadline, isGraphDeadlineExceeded } from './graph-deadline.ts';
@@ -186,10 +186,19 @@ export function refreshGraphIndex(req: IGraphRefreshRequest): IGraphRefreshResul
   }
 
   const lockDeadline = deadline ?? t0 + (req.lockWaitMs ?? DEFAULT_LOCK_WAIT_MS);
-  const acq = acquireWriterLock(store.storeDir, req.command, lockDeadline);
+  let acq: ReturnType<typeof acquireWriterLock>;
+  try {
+    store.generations.assertSafeLayout();
+    acq = acquireWriterLock(store.storeDir, req.command, lockDeadline);
+  } catch (err) {
+    if (req.mode === GraphRefreshMode.Read && isWriteFailure(err)) {
+      return result(GraphIndexState.Stale, { generation: ref, freshness, reason: writeFailureReason(err) });
+    }
+    throw err;
+  }
   mark('lock');
   if (acq.outcome !== LockAcquireOutcome.Acquired) {
-    return result(GraphIndexState.LockTimeout, { generation: ref, freshness, reason: `writer lock held by pid ${acq.heldBy?.pid ?? '?'} (${acq.heldBy?.command ?? 'unknown'})` });
+    return result(GraphIndexState.LockTimeout, { generation: ref, freshness, reason: lockHeldReason(store, acq) });
   }
   let writer: IGenerationWriter | undefined;
   try {
@@ -218,7 +227,7 @@ export function refreshGraphIndex(req: IGraphRefreshRequest): IGraphRefreshResul
     if (!store.generations.confirmBase(ref)) {
       store.generations.abandon(writer);
       writer = undefined;
-      return result(GraphIndexState.Stale, { generation: store.current(), freshness, reason: 'superseded by another writer' });
+      return result(GraphIndexState.Stale, { generation: ref, freshness, reason: 'superseded by another writer' });
     }
     const base = store.loadGeneration(ref, () => checkGraphDeadline(deadline, 'load'));
     mark('load');
@@ -255,12 +264,12 @@ export function refreshGraphIndex(req: IGraphRefreshRequest): IGraphRefreshResul
     );
     mark('write');
     checkGraphDeadline(deadline, 'publish');
-    const pub = store.generations.publish(writer, ref);
+    const pub = store.generations.publish(writer, ref.seq);
     mark('publish');
     if (pub.outcome !== PublishOutcome.Published) {
       store.generations.abandon(writer);
       writer = undefined;
-      return result(GraphIndexState.Stale, { generation: store.current(), freshness, reason: 'superseded by another writer' });
+      return result(GraphIndexState.Stale, { generation: ref, freshness, reason: 'superseded by another writer' });
     }
     writer = undefined;
     if (deadline === undefined || deadline - Date.now() > PRUNE_MARGIN_MS) {
@@ -282,11 +291,39 @@ export function refreshGraphIndex(req: IGraphRefreshRequest): IGraphRefreshResul
     if (isGraphDeadlineExceeded(err)) {
       return result(GraphIndexState.RefreshTimedOut, { generation: ref, freshness, reason: err.phase });
     }
+    if (req.mode === GraphRefreshMode.Read && isWriteFailure(err)) {
+      return result(GraphIndexState.Stale, { generation: ref, freshness, reason: writeFailureReason(err) });
+    }
     throw err;
   } finally {
     acq.lock!.release();
     removeLockLeftovers(store.storeDir);
   }
+}
+
+/**
+ * The store could not be written (permissions, a read-only mount, a
+ * filesystem without hard links, a symbolic link in the store's path). A read
+ * then answers NOT VERIFIED with the reason instead of failing.
+ */
+function isWriteFailure(err: unknown): boolean {
+  if (err instanceof GraphStoreUnsafeLayout || (err as { name?: unknown } | null)?.name === 'GraphStoreUnsafeLayout') {
+    return true;
+  }
+  const code = (err as NodeJS.ErrnoException | null)?.code;
+  return typeof code === 'string' && /^E[A-Z]+$/.test(code);
+}
+
+function writeFailureReason(err: unknown): string {
+  const code = (err as NodeJS.ErrnoException | null)?.code;
+  return `the index could not be written (${code ?? (err as Error).message}); answers stay NOT VERIFIED until \`shrk graph index\` can write it`;
+}
+
+function lockHeldReason(store: GraphStore, acq: ReturnType<typeof acquireWriterLock>): string {
+  return (
+    `the writer lock ${store.storeDir}/writer.lock is held by pid ${acq.heldBy?.pid ?? '?'} ` +
+    `(${acq.heldBy?.command ?? 'unreadable record'}); if no such writer runs, delete .sharkcraft/graph and run \`shrk graph index\``
+  );
 }
 
 function snapshotOf(graph: IInMemoryGraph, manifest: IGraphManifest, ref: IGenerationRef): IGraphSnapshot {
@@ -308,9 +345,7 @@ function locked(
 ): IGraphRefreshResult {
   const acq = acquireWriterLock(store.storeDir, req.command, req.deadline ?? t0 + (req.lockWaitMs ?? DEFAULT_LOCK_WAIT_MS));
   if (acq.outcome !== LockAcquireOutcome.Acquired) {
-    return result(GraphIndexState.LockTimeout, {
-      reason: `writer lock held by pid ${acq.heldBy?.pid ?? '?'} (${acq.heldBy?.command ?? 'unknown'})`,
-    });
+    return result(GraphIndexState.LockTimeout, { reason: lockHeldReason(store, acq) });
   }
   try {
     const built = body(undefined);
@@ -345,6 +380,7 @@ function fullBuildUnderLock(
 ): IBuiltOutcome {
   const t0 = Date.now();
   const writer = store.generations.beginGeneration(req.command);
+  let published = false;
   try {
     const graph = buildGraphInMemory(req.projectRoot, { ...(req.full ?? {}), deadline: req.deadline });
     mark('build');
@@ -359,8 +395,11 @@ function fullBuildUnderLock(
     mark('write');
     for (let attempt = 0; attempt < 5; attempt += 1) {
       checkGraphDeadline(req.deadline, 'publish');
-      const pub = store.generations.publish(writer, store.current());
+      // The highest pointer by name: a malformed pointer never blocks the build
+      // that replaces it.
+      const pub = store.generations.publish(writer, store.generations.highestSeq());
       if (pub.outcome === PublishOutcome.Published) {
+        published = true;
         mark('publish');
         if (req.deadline === undefined || req.deadline - Date.now() > PRUNE_MARGIN_MS) {
           store.generations.prune();
@@ -377,9 +416,10 @@ function fullBuildUnderLock(
       }
     }
     store.generations.abandon(writer);
-    return { state: GraphIndexState.Stale, extra: { generation: store.current(), reason: 'superseded by other writers' } };
+    return { state: GraphIndexState.Stale, extra: { reason: 'superseded by other writers' } };
   } catch (err) {
-    store.generations.abandon(writer);
+    // Never undo a publication: only an unpublished build is removed.
+    if (!published) store.generations.abandon(writer);
     throw err;
   }
 }

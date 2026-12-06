@@ -108,9 +108,9 @@ describe('alpha.33 publication protocol', () => {
       const s = snapshot(3);
       store.writeGeneration(w1, s.nodes, [], s.files, { projectRoot: 'x', lastIndexedAt: 'x', lastIndexDurationMs: 0, filesIndexed: 3, nodesByKind: {}, edgesByKind: {}, workspacePackages: [] });
       store.writeGeneration(w2, s.nodes, [], s.files, { projectRoot: 'x', lastIndexedAt: 'x', lastIndexDurationMs: 0, filesIndexed: 3, nodesByKind: {}, edgesByKind: {}, workspacePackages: [] });
-      expect(store.generations.publish(w1, base).outcome).toBe(PublishOutcome.Published);
+      expect(store.generations.publish(w1, base.seq).outcome).toBe(PublishOutcome.Published);
       const winner = store.current()!;
-      expect(store.generations.publish(w2, base).outcome).toBe(PublishOutcome.Superseded);
+      expect(store.generations.publish(w2, base.seq).outcome).toBe(PublishOutcome.Superseded);
       store.generations.abandon(w2);
       expect(store.current()).toEqual(winner);
       expect(readFileSync(join(store.generations.pointersDir, String(winner.seq).padStart(12, '0')), 'utf8')).toContain(w1.id);

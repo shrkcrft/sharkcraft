@@ -18,6 +18,8 @@ import type { INode } from '../schema/node.ts';
  *    barrel re-export index looks targets up by specifier;
  *  - declarations: a name declared locally and exported (`const x …;
  *    export { x }`) is exported, with the declaration's kind and line;
+ *  - references, calls and heritage: the earliest line, and every target the
+ *    edge was stitched to before the barrel rewrite (`via`, when one differs);
  *  - everything else: the earliest line.
  */
 export function mergeEdgeOccurrences(occurrences: readonly IEdge[]): IEdge {
@@ -25,8 +27,28 @@ export function mergeEdgeOccurrences(occurrences: readonly IEdge[]): IEdge {
   const kind = occurrences[0]!.kind;
   if (kind === EdgeKind.ImportsFile) return mergeImports(occurrences);
   if (kind === EdgeKind.DeclaresSymbol) return mergeDeclarations(occurrences);
-  return minBy(occurrences, (e) => [num(e.data?.['line']), stableData(e)]);
+  const rep = minBy(occurrences, (e) => [num(e.data?.['line']), stableData(e)]);
+  if (!SYMBOL_TARGET_KINDS.has(kind)) return rep;
+  // A reference edge keeps every target it was stitched to (`via`), so the
+  // refresh can re-target it when a barrel chain changes.
+  const stitched = new Set<string>();
+  for (const e of occurrences) {
+    const via = e.data?.['via'];
+    if (Array.isArray(via)) for (const v of via) stitched.add(String(v));
+    else stitched.add(e.to);
+  }
+  const { via: _drop, ...repData } = (rep.data ?? {}) as Record<string, unknown>;
+  const list = [...stitched].sort(codeUnitCompare);
+  const onlySelf = list.length === 1 && list[0] === rep.to;
+  return { ...rep, data: { ...repData, ...(onlySelf ? {} : { via: list }) } };
 }
+
+const SYMBOL_TARGET_KINDS: ReadonlySet<string> = new Set([
+  EdgeKind.CallsSymbol,
+  EdgeKind.ReferencesSymbol,
+  EdgeKind.ExtendsSymbol,
+  EdgeKind.ImplementsSymbol,
+]);
 
 /** Merge occurrences of one symbol node by the declaration rule of {@link mergeEdgeOccurrences}. */
 export function mergeSymbolNodeOccurrences(occurrences: readonly INode[]): INode {

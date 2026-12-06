@@ -14,7 +14,8 @@ export function graphStoreDir(projectRoot: string): string {
 }
 
 const POINTER_NAME = /^\d{12}$/;
-const GENERATION_ID = /^[\w.-]+$/;
+/** A generation id: letters, digits, `_`, `-`, `.`, never starting with a dot (no `.` / `..`). */
+export const GRAPH_GENERATION_ID = /^[A-Za-z0-9_][\w.-]*$/;
 
 /** A pointer's file name: the sequence, zero-padded to 12 digits. */
 export function graphPointerName(seq: number): string {
@@ -49,8 +50,10 @@ export function readGraphPointer(storeDir: string, seq: number): IGraphGeneratio
     throw err;
   }
   const parsed = JSON.parse(raw) as { seq?: unknown; generation?: unknown };
-  if (parsed.seq !== seq || typeof parsed.generation !== 'string' || !GENERATION_ID.test(parsed.generation)) {
-    throw new Error(`graph store pointer ${graphPointerName(seq)} is malformed`);
+  if (parsed.seq !== seq || typeof parsed.generation !== 'string' || !GRAPH_GENERATION_ID.test(parsed.generation)) {
+    throw new Error(
+      `graph store pointer ${graphPointerName(seq)} is malformed — \`shrk graph index\` publishes a new generation above it`,
+    );
   }
   return { seq, id: parsed.generation, dir: nodePath.join(storeDir, 'generations', parsed.generation) };
 }

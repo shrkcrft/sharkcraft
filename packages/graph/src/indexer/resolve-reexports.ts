@@ -51,6 +51,7 @@ export function resolveReExportedReferenceEdges(
  * the same way.
  */
 export function rewriteReExportedEdges(edges: readonly IEdge[], index: IReExportIndex): IEdge[] {
+  // NOTE: the one rewrite rule; resolveStitchedTarget below is its per-target form.
   return edges.map((e) => {
     // Re-target the same symbol-pointing edges that cross a package barrel:
     // references/calls AND the typed heritage edges. Without heritage here, a
@@ -71,8 +72,33 @@ export function rewriteReExportedEdges(edges: readonly IEdge[], index: IReExport
     if (hash <= 0) return e;
     const resolved = index.resolveName(body.slice(0, hash), body.slice(hash + 1));
     if (!resolved || resolved === e.to) return e;
-    return { ...e, to: resolved, id: edgeId(e.from, resolved, e.kind) };
+    // `via` keeps the target the reference was stitched to (the barrel's
+    // name), so a later change along the chain can re-target this edge
+    // without re-reading the referring file.
+    return { ...e, to: resolved, id: edgeId(e.from, resolved, e.kind), data: { ...(e.data ?? {}), via: [e.to] } };
   });
+}
+
+/**
+ * The targets an edge was stitched to before the barrel rewrite: `data.via`
+ * when it was rewritten, else its own target.
+ */
+export function stitchedTargetsOf(e: IEdge): string[] {
+  const via = e.data?.['via'];
+  return Array.isArray(via) ? via.filter((v): v is string => typeof v === 'string') : [e.to];
+}
+
+/**
+ * Where a stitched target resolves now: itself when the symbol exists, else
+ * through the barrel chain, else itself (a dangling reference) — exactly the
+ * rewrite above, for one target.
+ */
+export function resolveStitchedTarget(target: string, index: IReExportIndex): string {
+  if (!target.startsWith('symbol:') || index.hasSymbol(target)) return target;
+  const body = target.slice('symbol:'.length);
+  const hash = body.lastIndexOf('#');
+  if (hash <= 0) return target;
+  return index.resolveName(body.slice(0, hash), body.slice(hash + 1)) ?? target;
 }
 
 function edgeId(from: string, to: string, kind: EdgeKind): string {

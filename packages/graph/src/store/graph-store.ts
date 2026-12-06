@@ -178,18 +178,21 @@ export class GraphStore {
     partial: Omit<IGraphManifest, 'schema' | 'digest' | 'generation'>,
   ): IGraphManifest {
     const writer = this.generations.beginGeneration('writeSnapshot');
+    let published = false;
     try {
       const manifest = this.writeGeneration(writer, nodes, edges, files, partial);
       for (let attempt = 0; attempt < 5; attempt += 1) {
-        const pub = this.generations.publish(writer, this.generations.current());
+        const pub = this.generations.publish(writer, this.generations.highestSeq());
         if (pub.outcome === PublishOutcome.Published) {
+          published = true;
           this.generations.prune();
           return manifest;
         }
       }
       throw new Error('code-graph snapshot was superseded by other writers five times; nothing was published.');
     } catch (err) {
-      this.generations.abandon(writer);
+      // Never undo a publication: only an unpublished build is removed.
+      if (!published) this.generations.abandon(writer);
       throw err;
     }
   }

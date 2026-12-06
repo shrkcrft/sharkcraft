@@ -378,4 +378,93 @@ describe('alpha.33 incremental ≡ full build', () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+  test('re-target: a file deleted behind a barrel with many consumers re-reads no consumer and equals a full build', () => {
+    const consumers: Record<string, string> = {};
+    for (let i = 0; i < 30; i += 1) {
+      consumers[`src/app/c${i}.ts`] = `import { gone, kept } from '../lib';\nexport const v${i} = () => gone() + kept();\n`;
+    }
+    const root = project({
+      'src/lib/gone.ts': 'export function gone() { return 1; }\n',
+      'src/lib/kept.ts': 'export function kept() { return 2; }\n',
+      'src/lib/index.ts': "export * from './gone';\nexport * from './kept';\n",
+      ...consumers,
+    });
+    try {
+      buildFullIndex({ projectRoot: root });
+      unlinkSync(join(root, 'src/lib/gone.ts'));
+      const r = refresh(root);
+      expect(r.state).toBe(GraphIndexState.Refreshed);
+      // The barrel re-resolves its import of './gone'; no consumer is re-read.
+      expect(r.restitched).toEqual([]);
+      expect(diffAgainstFull(root)).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('re-target: star re-export precedence by specifier, and a named re-export over a star one', () => {
+    const root = project({
+      'src/lib/a.ts': 'export function other() { return 0; }\n',
+      'src/lib/b.ts': 'export function x() { return 1; }\n',
+      'src/lib/c.ts': 'export function y() { return 3; }\n',
+      'src/lib/index.ts': "export * from './a';\nexport * from './b';\nexport { y } from './c';\n",
+      'src/app/use.ts': "import { x, y } from '../lib';\nexport const u = x() + y();\n",
+    });
+    try {
+      buildFullIndex({ projectRoot: root });
+      // './a' sorts before './b': once a declares x, the chain ends there.
+      write(root, { 'src/lib/a.ts': 'export function other() { return 0; }\nexport function x() { return 2; }\nexport function y() { return 9; }\n' });
+      expect(refresh(root).state).toBe(GraphIndexState.Refreshed);
+      const snap = new GraphStore(root).loadSnapshot();
+      const targets = [...snap.edges.values()]
+        .filter((e) => e.kind === EdgeKind.CallsSymbol && e.from === 'file:src/app/use.ts')
+        .map((e) => e.to)
+        .sort();
+      // x now resolves to a (star precedence); y stays on c (a named re-export wins over a star one).
+      expect(targets).toEqual(['symbol:src/lib/a.ts#x', 'symbol:src/lib/c.ts#y']);
+      expect(diffAgainstFull(root)).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('re-target: a renamed re-export chain whose target gains the original name', () => {
+    const root = project({
+      'src/lib/z.ts': 'export function other() { return 0; }\n',
+      'src/lib/index.ts': "export { zz as n } from './z';\n",
+      'src/app/use.ts': "import { n } from '../lib';\nexport const u = n();\n",
+    });
+    try {
+      buildFullIndex({ projectRoot: root });
+      write(root, { 'src/lib/z.ts': 'export function other() { return 0; }\nexport function zz() { return 1; }\n' });
+      expect(refresh(root).state).toBe(GraphIndexState.Refreshed);
+      const snap = new GraphStore(root).loadSnapshot();
+      expect([...snap.edges.values()].some((e) => e.from === 'file:src/app/use.ts' && e.to === 'symbol:src/lib/z.ts#zz')).toBe(true);
+      expect(diffAgainstFull(root)).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('re-target: one edge stitched from two names that now resolve apart is re-read, and equals a full build', () => {
+    const root = project({
+      'src/lib/r.ts': 'export function real() { return 1; }\nexport function other() { return 2; }\n',
+      'src/lib/index.ts': "export { real as a, real as b } from './r';\n",
+      'src/app/use.ts': "import { a, b } from '../lib';\nexport const u = a() + b();\n",
+    });
+    try {
+      buildFullIndex({ projectRoot: root });
+      const before = [...new GraphStore(root).loadSnapshot().edges.values()].find(
+        (e) => e.kind === EdgeKind.CallsSymbol && e.from === 'file:src/app/use.ts',
+      )!;
+      expect(before.data?.['via']).toEqual(['symbol:src/lib/index.ts#a', 'symbol:src/lib/index.ts#b']);
+      write(root, { 'src/lib/index.ts': "export { real as a, other as b } from './r';\n" });
+      const r = refresh(root);
+      expect(r.state).toBe(GraphIndexState.Refreshed);
+      expect(r.restitched).toEqual(['src/app/use.ts']);
+      expect(diffAgainstFull(root)).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });

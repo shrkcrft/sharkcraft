@@ -45,8 +45,9 @@ export function processLiveness(id: IProcessIdentity): ProcessLiveness {
   if (!Number.isInteger(id.pid) || id.pid <= 0) return ProcessLiveness.Unknown;
   if (!pidExists(id.pid)) return ProcessLiveness.Dead;
   const now = startTimeReader(id.pid);
-  if (now === 'absent') return ProcessLiveness.Dead;
-  if (now === null || id.startTime === null) return ProcessLiveness.Unknown;
+  // The pid exists (signal 0 reached it) but `ps` could not show it (another
+  // pid namespace, a hidden /proc, a `ps` without `lstart`): nothing is proven.
+  if (now === 'absent' || now === null || id.startTime === null) return ProcessLiveness.Unknown;
   return now === id.startTime ? ProcessLiveness.Alive : ProcessLiveness.Dead;
 }
 
@@ -69,7 +70,13 @@ function pidExists(pid: number): boolean {
 function readStartTimeWithPs(pid: number): string | null | 'absent' {
   let res;
   try {
-    res = spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8', timeout: 5000 });
+    // Fixed locale and time zone: the start time must read the same in every
+    // process that compares it (a CLI, an MCP server, CI), whatever its env.
+    res = spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], {
+      encoding: 'utf8',
+      timeout: 5000,
+      env: { PATH: process.env['PATH'] ?? '/usr/bin:/bin', LC_ALL: 'C', LANG: 'C', TZ: 'UTC' },
+    });
   } catch {
     return null;
   }
