@@ -254,6 +254,8 @@ export function detectGraphFreshness(
   }
   const assetsChanged: string[] = [];
   for (const [path, existed] of Object.entries(manifest.assetProbes ?? {})) {
+    // Only project-relative paths inside the project are probed.
+    if (nodePath.isAbsolute(path) || path.split('/').includes('..')) continue;
     if (isRegularFileAt(nodePath.join(projectRoot, path)) !== existed) assetsChanged.push(path);
   }
   const byCode = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
