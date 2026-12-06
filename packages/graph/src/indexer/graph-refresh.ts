@@ -53,7 +53,7 @@ export interface IGraphRefreshRequest {
   lockWaitMs?: number;
   /** Read mode: a drift larger than this is not attempted (answer NOT VERIFIED at once). */
   readDriftLimit?: number;
-  /** Changed mode: a drift larger than this takes the full build. */
+  /** Changed mode: a drift larger than this takes the full build (default: 60 % of the indexed files). */
   crossoverFiles?: number;
   /** Explicit paths instead of a freshness walk (`--since`, `updateChanged`). */
   explicit?: { changed: readonly string[]; deleted: readonly string[] };
@@ -87,7 +87,12 @@ export interface IGraphRefreshResult {
  * (used to measure both paths at every drift size).
  */
 export const GRAPH_READ_DRIFT_LIMIT = 2000;
-export const GRAPH_CROSSOVER_FILES = 12000;
+/**
+ * The full build replaces the incremental refresh when the drift exceeds this
+ * share of the indexed files. Measured on 50,570 files (M-d): the incremental
+ * refresh of a 23,675-file drift (47 %) took 27 s, a full build 38–42 s.
+ */
+export const GRAPH_CROSSOVER_SHARE = 0.6;
 
 function envNumber(name: string): number | undefined {
   const v = Number(process.env[name] ?? '');
@@ -222,7 +227,10 @@ export function refreshGraphIndex(req: IGraphRefreshRequest): IGraphRefreshResul
     if (
       req.mode === GraphRefreshMode.Changed &&
       (needsFull(freshness) ||
-        driftOf(freshness) > (req.crossoverFiles ?? envNumber('SHRK_GRAPH_CROSSOVER_FILES') ?? GRAPH_CROSSOVER_FILES))
+        driftOf(freshness) >
+          (req.crossoverFiles ??
+            envNumber('SHRK_GRAPH_CROSSOVER_FILES') ??
+            Math.max(1000, Math.floor((freshness?.indexedFiles ?? 0) * GRAPH_CROSSOVER_SHARE))))
     ) {
       const built = fullBuildUnderLock(store, req, mark);
       return result(built.state, { ...built.extra, freshness });
