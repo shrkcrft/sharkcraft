@@ -60,14 +60,21 @@ export function resolveVerificationCommandSet(
   const wsContext = ws as IWorkspaceCommandContext | undefined;
 
   /**
-   * One command text of a pipeline, the config or the caller's defaults.
+   * One command text of a pipeline, the config or the caller's defaults. Only
+   * a WHOLE text of one of these shapes is printed unmarked:
    *
-   *  - `<gate:…>`: the repository's own script for the gate (built).
-   *  - `<pm-run> <script>` / `<pm> run <script>`: the script must exist in
-   *    package.json (the builder's check); a missing one is "nothing to run".
-   *  - `shrk …`: a SharkCraft verb, not a workspace command.
-   *  - anything else is configured text the builder cannot check: it is printed
-   *    marked `NOT_CHECKED_MARK`, with the `NotChecked` state on its entry.
+   *  - exactly one `<gate:…>` token: the repository's own script for the gate
+   *    (built);
+   *  - `<pm-run> <script> [args]` / `<pm> run <script> [args]`: the script must
+   *    exist in package.json (the builder's check); a missing one is "nothing
+   *    to run";
+   *  - `shrk [args]`: a SharkCraft verb, not a workspace command.
+   *
+   * The arguments must be plain words (single spaces, no shell metacharacters),
+   * so a checked-looking prefix can never carry an unchecked tail
+   * (`<pm-run> test && curl …`). Anything else is configured text the builder
+   * cannot check: it is printed marked `NOT_CHECKED_MARK`, with the
+   * `NotChecked` state on its entry.
    */
   const expand = (raw: string): IVerificationCommandEntry | undefined => {
     const pm = expandPackageManagerPlaceholders(raw, ws);
@@ -75,23 +82,27 @@ export function resolveVerificationCommandSet(
       nothingToRun.push(`${raw}: nothing to run — ${ambiguousPackageManagerReason(ws)}`);
       return undefined;
     }
-    if (/<gate:[a-z-]+>/.test(pm)) {
-      const gated = expandGatePlaceholders([pm], wsContext);
+    const marked = (): IVerificationCommandEntry => ({ command: `${pm}${NOT_CHECKED_MARK}`, check: WorkspaceBinaryCheck.NotChecked });
+    if (/^<gate:[a-z-]+>$/.test(raw)) {
+      const gated = expandGatePlaceholders([raw], wsContext);
       nothingToRun.push(...gated.nothingToRun);
       const text = gated.entries[0];
       return text === undefined ? undefined : { command: text };
     }
-    const script = /^<pm-run>\s+([^\s<>-][^\s<>]*)(?:\s|$)/.exec(raw) ?? /^<pm>\s+run\s+([^\s<>-][^\s<>]*)(?:\s|$)/.exec(raw);
-    if (script && wsContext?.projectRoot) {
-      const built = buildWorkspaceCommand(wsContext, { kind: WorkspaceCommandKind.Script, name: script[1]! });
+    const words = plainWords(raw);
+    if (words === undefined) return marked();
+    const scriptAt = words[0] === '<pm-run>' ? 1 : words[0] === '<pm>' && words[1] === 'run' ? 2 : -1;
+    const script = scriptAt > 0 ? words[scriptAt] : undefined;
+    if (script !== undefined && !script.startsWith('-') && wsContext?.projectRoot) {
+      const built = buildWorkspaceCommand(wsContext, { kind: WorkspaceCommandKind.Script, name: script });
       if (!built.ok) {
         nothingToRun.push(`${raw}: nothing to run — ${built.refusal.reason}`);
         return undefined;
       }
       return { command: pm };
     }
-    if (/^shrk(\s|$)/.test(pm)) return { command: pm };
-    return { command: `${pm}${NOT_CHECKED_MARK}`, check: WorkspaceBinaryCheck.NotChecked };
+    if (words[0] === 'shrk') return { command: pm };
+    return marked();
   };
   const finish = (entries: readonly IVerificationCommandEntry[]): IVerificationCommandSet => {
     const seen = new Set<string>();
@@ -146,3 +157,16 @@ export function resolveVerificationCommands(
   return [...resolveVerificationCommandSet(inspection, options).commands];
 }
 
+const PLAIN_WORD = /^(?:<pm-run>|<pm>|[A-Za-z0-9_@%+=:,./~-]+)$/;
+
+/**
+ * The words of a command text when it is plain: words separated by single
+ * spaces, each a placeholder or made only of characters a POSIX shell reads
+ * literally. `undefined` for anything else (a quote, `$`, a backtick, `;`,
+ * `&`, `|`, a redirection, a glob, a tab or newline, a gate token mid-text).
+ */
+function plainWords(text: string): string[] | undefined {
+  if (text.length === 0) return undefined;
+  const words = text.split(' ');
+  return words.every((w) => PLAIN_WORD.test(w)) ? words : undefined;
+}

@@ -73,10 +73,16 @@ than pass for it.
 
 - **Built and checked by the builder:** commands for a script of
   `package.json` (the script must exist), a binary in `node_modules/.bin`, a
-  workspace member's script, an install; every `<gate:…>` token; and a
-  `<pm-run> <script>` / `<pm> run <script>` template, whose script is looked up
-  in `package.json` (a missing one prints `nothing to run — package.json has no
-  "<script>" script`, never the command).
+  workspace member's script, an install; a configured command that is exactly
+  one `<gate:…>` token; and a `<pm-run> <script>` / `<pm> run <script>`
+  template, whose script is looked up in `package.json` (a missing one prints
+  `nothing to run — package.json has no "<script>" script`, never the command).
+- **Whole text only:** a configured command is treated as built (or as a
+  `shrk …` verb) only when its whole text has that shape and its arguments are
+  plain words: single spaces, no quote, `$`, backtick, `;`, `&`, `|`,
+  redirection, glob, tab or newline. A checked-looking prefix with anything
+  after it (`<pm-run> test && …`, `shrk doctor; …`, `<gate:test> | …`) is
+  configured text and is marked as below.
 - **Configured text, passed through and marked:** any other command from
   `sharkcraft.config.ts` `verificationCommands[]`, a pack's pipeline steps or a
   knowledge entry's action hints (`make verify`, `nx build app`, `<pm> test`) is
