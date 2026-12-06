@@ -159,7 +159,8 @@
                   "unclassified-test-candidates",
                   "no-inputs",
                   "input-outside-workspace",
-                  "analysis-timed-out"
+                  "analysis-timed-out",
+                  "spec-outside-workspace"
                 ]
               },
               "detail": {

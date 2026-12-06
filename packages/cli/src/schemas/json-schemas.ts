@@ -994,6 +994,7 @@ export const TestImpactSchema = {
                   'no-inputs',
                   'input-outside-workspace',
                   'analysis-timed-out',
+                  'spec-outside-workspace',
                 ],
               },
               detail: { type: 'string' },

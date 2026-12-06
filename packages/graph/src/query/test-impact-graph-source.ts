@@ -155,7 +155,7 @@ export function createTestImpactGraphSource(options: ICreateTestImpactGraphSourc
       return out.sort((a, b) => (a.importer < b.importer ? -1 : a.importer > b.importer ? 1 : a.specifier < b.specifier ? -1 : 1));
     },
     observe(inputs) {
-      return observation(projectRoot, options.baseline, api.snapshot().files, inputs, importsOf, rootConfig, options.deadline, (p) => api.importersOf(FILE_PREFIX + p).length);
+      return observation(projectRoot, options.baseline, api.snapshot().files, inputs, importsOf, rootConfig, options.deadline, (p) => api.importersOf(FILE_PREFIX + p).length, indexedAtOf(api.snapshot().manifest.lastIndexedAt));
     },
   };
 }
@@ -246,6 +246,7 @@ function observation(
   rootConfig: { at: number; first: ConfigFirst },
   deadline: number | undefined,
   importerCount: (rel: string) => number,
+  indexedAtMs: number | undefined,
 ): ITestImpactObservation {
   const startMs = Date.now();
   // The configuration known before the walk: the root files (observed when the
@@ -286,7 +287,11 @@ function observation(
           const known = firstSource.get(rel);
           const fp = fingerprints.get(rel);
           const was = known ?? sigOfFingerprint(fp);
-          if (was === undefined) changes.push({ path: rel, state: 'added' });
+          // WP1's trust rule, racy window included: a file written within the clock tick of the index
+          // is hashed even when its stat matches.
+          if (known === undefined && fp !== undefined && !isFingerprintStatTrusted(st, fp, indexedAtMs)) {
+            if (sha1OfFile(_abs) !== fp.sha1) changes.push({ path: rel, state: 'modified' });
+          } else if (was === undefined) changes.push({ path: rel, state: 'added' });
           else if (was !== sig) {
             // A file whose stat differs from the generation's fingerprint but not from what the read saw
             // (a touch, a checkout that rewrote equal bytes) is the freshness walk's `touched`: the
@@ -326,6 +331,11 @@ function configFilesAbove(dir: string): string[] {
     d = nodePath.posix.dirname(d);
   }
   return out;
+}
+
+function indexedAtOf(iso: string | undefined): number | undefined {
+  const ms = iso === undefined ? NaN : Date.parse(iso);
+  return Number.isFinite(ms) ? ms : undefined;
 }
 
 function statSignature(st: BigIntStats): string {

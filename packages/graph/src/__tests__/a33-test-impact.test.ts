@@ -520,9 +520,31 @@ describe('alpha.33 test impact: the analysis context (AD-3′, V12.12, V12.13)',
 });
 
 describe('alpha.33 test impact: the second observation is stat-only', () => {
-  test('with nothing changed it reads and hashes no source file', () => {
+  const ageSources = (root: string): void => {
+    const old = new Date(Date.now() - 3_600_000);
+    for (const f of ['src/a.ts', 'src/b.ts', 'src/c.ts', 'src/b.spec.ts', 'src/c.spec.ts']) utimesSync(join(root, f), old, old);
+  };
+
+  test('a file inside the index clock tick is hashed even when its stat matches (the racy window), and is no change', () => {
     const root = project(chain());
     try {
+      buildFullIndex({ projectRoot: root });
+      const obs = sourceOf(root).observe(['src/a.ts']);
+      const hash = spyOn(nodeCrypto, 'createHash');
+      const out = obs.finish({ projectDirs: ['src'] });
+      const hashes = hash.mock.calls.length;
+      hash.mockRestore();
+      expect(out).toEqual({ configuration: [], changes: [] });
+      expect(hashes).toBeGreaterThanOrEqual(5);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('with nothing changed and the files older than the index it reads and hashes no source file', () => {
+    const root = project(chain());
+    try {
+      ageSources(root);
       buildFullIndex({ projectRoot: root });
       const source = sourceOf(root);
       const obs = source.observe(['src/a.ts']);
@@ -907,6 +929,44 @@ describe('alpha.33 WP4 correctness-review fixes', () => {
       expect(r.inputs).toEqual([{ path: 'src/planned.ts', state: 'added', inGraph: false }]);
     } finally {
       rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('alpha.33 WP4 symlinks', () => {
+  test('mutual sibling links do not multiply into phantom files', () => {
+    const root = project({ 'a/x.ts': 'export const x = 1;\n', 'b/y.ts': 'export const y = 1;\n' });
+    try {
+      symlinkSync('../b', join(root, 'a/l1'));
+      symlinkSync('../b', join(root, 'a/l2'));
+      symlinkSync('../a', join(root, 'b/l1'));
+      symlinkSync('../a', join(root, 'b/l2'));
+      const seen: string[] = [];
+      const t0 = Date.now();
+      walkGraphSources(root, {}, (_a, rel) => seen.push(rel));
+      expect(Date.now() - t0).toBeLessThan(3000);
+      expect(seen.length).toBeLessThan(20);
+      expect(seen).toContain('a/x.ts');
+      expect(seen).toContain('b/y.ts');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('a spec reached through a symlinked directory that leaves the root is not selected, by a named reason', async () => {
+    const outside = mkdtempSync(join(tmpdir(), 'shrk-a33-ext-'));
+    const root = project({ 'src/a.ts': 'export const a = 1;\n', 'src/in.spec.ts': "import { a } from './a';\nvoid a;\n" });
+    try {
+      writeFileSync(join(outside, 'ext.spec.ts'), "import { a } from '../src/a';\nvoid a;\n");
+      symlinkSync(outside, join(root, 'linkdir'));
+      buildFullIndex({ projectRoot: root });
+      const r = await analyze(root, ['src/a.ts'], sourceOf(root));
+      expect(r.specs.map((x) => x.path)).toEqual(['src/in.spec.ts']);
+      expect(codes(r)).toEqual(['spec-outside-workspace']);
+      expect(r.verdict).toBe('not-verified');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+      rmSync(outside, { recursive: true, force: true });
     }
   });
 });

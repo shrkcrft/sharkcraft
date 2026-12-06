@@ -37,7 +37,7 @@ The answer is `sharkcraft.test-impact/v2`. It replaces v1 (file-name guesses wit
 |---|---|
 | `verdict` | `pass` only with `index.state` `current` or `refreshed` **and** completeness `complete`. Otherwise `not-verified` (exit 2). |
 | `completeness.status` | `complete`, `partial` (something was not walked or could not be trusted) or `none` (nothing could be analyzed: no inputs, every input outside the graph, or a configuration input changed). |
-| `completeness.reasons[].code` | `depth-limit`, `unresolved-input`, `input-not-in-graph`, `deleted-file-history-unavailable`, `changed-during-analysis`, `method-file-name`, `index-not-current`, `graph-inputs-changed`, `unclassified-test-candidates`, `no-inputs` (no input files were given: a contract addition to the plan's list), `input-outside-workspace` (an input resolves outside the root, by path or symlink; refused), `analysis-timed-out` (the second observation passed the read's deadline). |
+| `completeness.reasons[].code` | `depth-limit`, `unresolved-input`, `input-not-in-graph`, `deleted-file-history-unavailable`, `changed-during-analysis`, `method-file-name`, `index-not-current`, `graph-inputs-changed`, `unclassified-test-candidates`, `no-inputs` (no input files were given: a contract addition to the plan's list), `input-outside-workspace` (an input resolves outside the root, by path or symlink; refused), `analysis-timed-out` (the second observation passed the read's deadline), `spec-outside-workspace` (a spec reached through a symlink whose real path is outside the root is not selected). |
 | `coverage` | The `IVerdictCoverage` behind a not-verified verdict: input files expected, examined, and which were not. |
 
 An empty selection with `complete` states an observation about static imports in the indexed generation. It never
@@ -95,3 +95,9 @@ index behind the tree is `stale` and NOT VERIFIED.
 `get_test_impact` returns the same v2 document with `verdict` and `coverage`. It answers from the cached generation,
 measures it against the working tree, and never refreshes or writes (no file, no directory, no spawn). A tree behind
 the index is NOT VERIFIED, with `nextCommand`.
+
+## Limits
+
+The number of input files is **not capped**. Measured on the NGE worktree: 20,000 inputs take 1.6 s; 100,000 nonexistent inputs take 5.1 s and a response of about 24 MB. Unresolved-import lookups are by specifier stem, so the cost is linear in the inputs. A caller that wants a bound passes fewer files; the read's deadline still ends the second observation (`analysis-timed-out`).
+
+A symbolic link to a directory already walked (by real path) is not followed, so a file reachable only through such a link is listed once, under its real path.

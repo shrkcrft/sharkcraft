@@ -30,7 +30,8 @@ export type TestImpactCompletenessCode =
   | 'unclassified-test-candidates'
   | 'no-inputs'
   | 'input-outside-workspace'
-  | 'analysis-timed-out';
+  | 'analysis-timed-out'
+  | 'spec-outside-workspace';
 
 export interface ITestImpactInput {
   /** Files that changed (project-relative, or absolute under the project root). */
@@ -364,6 +365,11 @@ export function analyzeTestImpact(inspection: ISharkcraftInspection, input: ITes
   }
   for (const [p, e] of reached) {
     if (!isTest(p)) continue;
+    // A spec that reaches the graph through a symlink out of the root is never selected (a runner would execute it).
+    if (!isSpecFileInside(root, p, graph)) {
+      add('spec-outside-workspace', `${p} is reached through the graph but its real path is outside the workspace root; it is not selected`);
+      continue;
+    }
     addReason(p, {
       kind: 'imports-changed',
       via: e.via,
