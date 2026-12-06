@@ -321,7 +321,7 @@ function isWriteFailure(err: unknown): boolean {
 
 function writeFailureReason(err: unknown): string {
   const code = (err as NodeJS.ErrnoException | null)?.code;
-  return `the index could not be written (${code ?? (err as Error).message}); answers stay NOT VERIFIED until \`shrk graph index\` can write it`;
+  return `the index could not be refreshed (${code ?? (err as Error).message}); answers stay NOT VERIFIED until \`shrk graph index\` succeeds`;
 }
 
 function lockHeldReason(store: GraphStore, acq: ReturnType<typeof acquireWriterLock>): string {
@@ -348,6 +348,8 @@ function locked(
   body: (base: IGenerationRef | undefined) => IBuiltOutcome,
   result: (state: GraphIndexState, extra?: Partial<IGraphRefreshResult>) => IGraphRefreshResult,
 ): IGraphRefreshResult {
+  // No lock file is created through a symbolic link either.
+  store.generations.assertSafeLayout();
   const acq = acquireWriterLock(store.storeDir, req.command, req.deadline ?? t0 + (req.lockWaitMs ?? DEFAULT_LOCK_WAIT_MS));
   if (acq.outcome !== LockAcquireOutcome.Acquired) {
     return result(GraphIndexState.LockTimeout, { reason: lockHeldReason(store, acq) });

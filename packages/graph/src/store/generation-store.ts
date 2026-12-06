@@ -359,6 +359,9 @@ export class GenerationStore {
         return;
       }
       if (nodePath.dirname(realpathSync(p)) !== realpathSync(parent)) return;
+      // The parent is checked again right before the removal.
+      const parentSt = lstatSync(parent);
+      if (parentSt.isSymbolicLink() || !parentSt.isDirectory()) return;
       rmSync(p, { recursive: true, force: true });
     } catch {
       // Gone already, or not removable now: the next writer retries.

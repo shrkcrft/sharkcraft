@@ -144,6 +144,7 @@ export function buildReExportIndex(nodes: readonly INode[], edges: readonly IEdg
 
 /** The chain follower over any {@link IReExportSource}. */
 export function createReExportIndex(source: IReExportSource): IReExportIndex {
+  const memo = new Map<string, string | undefined>();
   const resolve = (
     file: string,
     name: string,
@@ -192,7 +193,15 @@ export function createReExportIndex(source: IReExportSource): IReExportIndex {
     targetOf: (file, specifier) => source.factsOf(file)?.importTargets.get(specifier),
     isExternalTarget: (file, specifier) => source.factsOf(file)?.externalSpecs.has(specifier) === true,
     defaultExportNameOf: (file) => source.defaultExportNameOf(file),
-    resolveName: (file, name) => resolve(file, name, new Set(), undefined),
+    // The index is immutable once built: a (file, name) resolution is memoized
+    // (thousands of consumers resolve the same barrel names).
+    resolveName: (file, name) => {
+      const key = `${file}#${name}`;
+      if (memo.has(key)) return memo.get(key);
+      const r = resolve(file, name, new Set(), undefined);
+      memo.set(key, r);
+      return r;
+    },
     resolveTrace: (file, name) => {
       const trail: string[] = [];
       const symbolId = resolve(file, name, new Set(), trail);

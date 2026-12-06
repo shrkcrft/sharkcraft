@@ -9,6 +9,7 @@ import { NodeKind } from '../schema/node-kind.ts';
 import { GraphStore } from '../store/graph-store.ts';
 import type { IGenerationRef } from '../store/generation-store.ts';
 import { isFingerprintStatTrusted, sha1OfFile } from '../store/file-fingerprint.ts';
+import { isContainedRelPath } from '../indexer/graph-source-path.ts';
 import { findFileCycles, type IFileCycle, type IFindFileCyclesOptions } from './cycle-detection.ts';
 import { buildReExportIndex } from '../indexer/re-export-index.ts';
 import type { IReExportIndex } from '../indexer/re-export-index-model.ts';
@@ -567,6 +568,7 @@ export class GraphQueryApi {
       seen.add(rel);
       const fp = this.snap.files.get(rel);
       if (!fp) continue; // not an indexed file — nothing to compare against
+      if (!isContainedRelPath(rel)) continue; // a store-supplied path outside the project is never read
       const abs = nodePath.isAbsolute(rel) ? rel : nodePath.join(cwd, rel);
       let st;
       try {

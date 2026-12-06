@@ -78,3 +78,14 @@ export function isGraphIndexablePath(relPath: string, extraIgnore?: readonly str
   if (segments.some((s) => isGraphWalkSkipped(s, extra))) return false;
   return isGraphSourcePath(relPath);
 }
+
+/**
+ * True when a project-relative path from the store (a `files.json` key, a
+ * `file:<path>` id) stays inside the project: not absolute, no `..` segment.
+ * A store is a cache anyone can write; nothing it names outside the project is
+ * read.
+ */
+export function isContainedRelPath(relPath: string): boolean {
+  if (relPath.length === 0 || relPath.startsWith('/') || /^[A-Za-z]:/.test(relPath)) return false;
+  return !relPath.split(/[\\/]+/).includes('..');
+}

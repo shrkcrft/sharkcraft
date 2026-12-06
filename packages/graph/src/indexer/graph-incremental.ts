@@ -22,7 +22,7 @@ import {
   type IInMemoryGraph,
   packageDependsOnEdges,
 } from './graph-build.ts';
-import { isGraphIndexablePath } from './graph-source-path.ts';
+import { isContainedRelPath, isGraphIndexablePath } from './graph-source-path.ts';
 import { buildPackageNode } from './package-node.ts';
 import { createReExportIndex, reExportFactsOfFile } from './re-export-index.ts';
 import { probeBasesOf, requestedBases, resolveImport } from './resolve-imports.ts';
@@ -97,6 +97,7 @@ export function applyIncrementalUpdate(
   }
   for (const rel of delta.changed) {
     checkGraphDeadline(deadline, 'extraction');
+    if (!isContainedRelPath(rel)) continue;
     const abs = nodePath.resolve(projectRoot, rel);
     if (!isRegularFile(abs)) {
       if (files.has(rel) || owned.has(rel)) deleted.push(rel);
@@ -120,7 +121,7 @@ export function applyIncrementalUpdate(
     updated.push(rel);
   }
   for (const rel of delta.touched ?? []) {
-    if (reads.has(rel) || !files.has(rel)) continue;
+    if (reads.has(rel) || !files.has(rel) || !isContainedRelPath(rel)) continue;
     const abs = nodePath.resolve(projectRoot, rel);
     try {
       const read = readSourceFile(abs, projectRoot);
@@ -155,7 +156,7 @@ export function applyIncrementalUpdate(
   for (const e of edges.values()) {
     if (e.kind !== EdgeKind.ImportsFile || !e.from.startsWith('file:')) continue;
     const owner = e.from.slice(5);
-    if (reprocess.has(owner) || deletedSet.has(owner)) continue;
+    if (reprocess.has(owner) || deletedSet.has(owner) || !isContainedRelPath(owner)) continue;
     const recheck = e.to.startsWith('unresolved:') || e.to.startsWith('asset:');
     if (!recheck && probeBases.size === 0) continue;
     const ownerAbs = nodePath.resolve(projectRoot, owner);
@@ -178,6 +179,7 @@ export function applyIncrementalUpdate(
   const oldReExporters = reExportersIndex(edges, owned);
   const newReExporters = new Map<string, Set<string>>();
   const extract = (rel: string): void => {
+    if (!isContainedRelPath(rel)) return; // a store-supplied path outside the project is never read
     oldSignature.set(rel, owned.has(rel) ? surfaceSignature(owned.edgesOf(rel, edges), owned.nodesOf(rel, nodes)) : '');
     let read = reads.get(rel);
     reads.delete(rel); // the text is not needed after extraction
@@ -302,13 +304,23 @@ export function applyIncrementalUpdate(
     checkGraphDeadline(deadline, 'retarget');
     const changes: Array<{ old: IEdge; next: IEdge }> = [];
     const splitOwners = new Set<string>();
+    // Many consumers share one stitched target (a barrel's name): resolve each once.
+    const resolved = new Map<string, string>();
+    const resolveOnce = (t: string): string => {
+      let f = resolved.get(t);
+      if (f === undefined) {
+        f = resolveStitchedTarget(t, index);
+        resolved.set(t, f);
+      }
+      return f;
+    };
     for (const e of edges.values()) {
       if (!SYMBOL_TARGET_KINDS.has(e.kind)) continue;
       const owner = ownerPathOf(e.from);
       if (owner === undefined || contributions.has(owner)) continue;
       const stitched = stitchedTargetsOf(e);
       if (!stitched.some((t) => chainAffected.has(ownerPathOf(t) ?? ''))) continue;
-      const finals = new Set(stitched.map((t) => resolveStitchedTarget(t, index)));
+      const finals = new Set(stitched.map(resolveOnce));
       if (finals.size === 1 && finals.has(e.to)) continue;
       if (finals.size > 1) {
         splitOwners.add(owner);

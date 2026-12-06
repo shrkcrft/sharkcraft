@@ -67,7 +67,7 @@ describe('alpha.33 store safety', () => {
       writeFileSync(join(root, 'src', 'a.ts'), 'export const a = 2;\n');
       const r = refreshGraphIndex({ projectRoot: root, mode: GraphRefreshMode.Read, command: 'test' });
       expect(r.state).toBe(GraphIndexState.Stale);
-      expect(r.reason).toContain('could not be written');
+      expect(r.reason).toContain('could not be refreshed');
       expect(readdirSync(elsewhere)).toEqual([]);
     } finally {
       rmSync(root, { recursive: true, force: true });
@@ -159,7 +159,7 @@ describe('alpha.33 store safety', () => {
       try {
         const r = refreshGraphIndex({ projectRoot: root, mode: GraphRefreshMode.Read, command: 'test' });
         expect(r.state).toBe(GraphIndexState.Stale);
-        expect(r.reason).toContain('could not be written');
+        expect(r.reason).toContain('could not be refreshed');
       } finally {
         chmodSync(dir, 0o755);
       }
