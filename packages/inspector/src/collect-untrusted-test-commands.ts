@@ -5,7 +5,7 @@ import type { IUntrustedTestCommandsRejection } from './i-untrusted-test-command
 export const TEST_COMMANDS_LOCAL_ONLY_REASON =
   'testCommands is local configuration only: a pack cannot contribute test commands (it would choose what the repository runs)';
 
-const TEST_COMMANDS_KEY = /^testCommands?(Files)?$/i;
+const TEST_COMMANDS_KEY = /^test[-_]?commands?(-?files?)?$/i;
 
 /**
  * Every `testCommands` a pack manifest offers: a manifest key or a

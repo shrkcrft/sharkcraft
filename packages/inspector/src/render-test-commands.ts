@@ -16,8 +16,26 @@ import type { TestCommandRenderResult } from './test-command-render-result.ts';
 import { WorkspaceBinaryCheck } from './workspace-binary-check.ts';
 import { WorkspaceDisplayShell } from './workspace-display-shell.ts';
 
+// C0, DEL, C1, the line/paragraph separators and the bidi controls: none can be part of a path or name a person can read as printed.
 // eslint-disable-next-line no-control-regex
-const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/;
+
+/** Text from the repository, safe to put in a reason: every control character is written as `\uXXXX`. */
+function safeText(text: string): string {
+  return text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, (c) =>
+    `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`,
+  );
+}
+
+function isUnsafeSpecPath(spec: string): boolean {
+  return (
+    nodePath.posix.isAbsolute(spec) ||
+    nodePath.win32.isAbsolute(spec) ||
+    /^[A-Za-z]:/.test(spec) ||
+    spec.includes('\\') ||
+    spec.split('/').includes('..')
+  );
+}
 
 class Refusal {
   constructor(
@@ -53,12 +71,38 @@ export function renderTestCommands(input: IRenderTestCommandsInput): TestCommand
   const { project } = input;
   const uncommanded = (r: Refusal): TestCommandRenderResult => ({
     ok: false,
-    uncommanded: { project: project.name, code: r.code, reason: r.reason },
+    uncommanded: { project: safeText(project.name), code: r.code, reason: r.reason },
   });
+
+  if (CONTROL_CHARS.test(project.name) || (project.executor !== undefined && CONTROL_CHARS.test(project.executor))) {
+    return uncommanded(
+      new Refusal(
+        TestCommandRefusalCode.UnsafeValue,
+        `the project name or executor holds a control character (${safeText(JSON.stringify([project.name, project.executor ?? null]))})`,
+      ),
+    );
+  }
+  const workspace = nodePath.resolve(input.workspaceRoot);
+  const projectRel = nodePath.relative(workspace, nodePath.resolve(project.absoluteRoot));
+  if (projectRel === '..' || projectRel.startsWith(`..${nodePath.sep}`) || nodePath.isAbsolute(projectRel)) {
+    return uncommanded(
+      new Refusal(TestCommandRefusalCode.UnsafePath, `the root of ${safeText(project.name)} is not inside the workspace root`),
+    );
+  }
 
   const specs = [...new Set(input.specs)];
   if (specs.length === 0) {
-    return uncommanded(new Refusal(TestCommandRefusalCode.NoSpecs, `no spec of ${project.name} was selected`));
+    return uncommanded(new Refusal(TestCommandRefusalCode.NoSpecs, `no spec of ${safeText(project.name)} was selected`));
+  }
+
+  const badSpec = specs.find(isUnsafeSpecPath);
+  if (badSpec !== undefined) {
+    return uncommanded(
+      new Refusal(
+        TestCommandRefusalCode.UnsafePath,
+        `a spec path is absolute, has a ".." segment or a backslash (${safeText(JSON.stringify(badSpec))}): a spec must be a workspace-relative path`,
+      ),
+    );
   }
 
   const specsTemplate = pickTemplate(input.templates, project.executor, TestCommandScope.Specs);
@@ -66,7 +110,7 @@ export function renderTestCommands(input: IRenderTestCommandsInput): TestCommand
     return uncommanded(
       new Refusal(
         TestCommandRefusalCode.NoTemplate,
-        `no testCommands template for ${project.executor !== undefined ? `executor "${project.executor}" nor ` : ''}the default, scope "specs"${
+        `no testCommands template for ${project.executor !== undefined ? `executor "${safeText(project.executor)}" nor ` : ''}the default, scope "specs"${
           project.executor === undefined ? ' (the project names no test executor)' : ''
         }`,
       ),
@@ -176,14 +220,14 @@ function build(
       if (CONTROL_CHARS.test(value)) {
         throw new Refusal(
           TestCommandRefusalCode.UnsafeValue,
-          `a value for {${p.placeholder}} contains a newline or control character (${JSON.stringify(value)}): it cannot be put on a command line safely`,
+          `a value for {${p.placeholder}} contains a newline or control character (${safeText(JSON.stringify(value))}): it cannot be put on a command line safely`,
         );
       }
       if (at === 0 && value.startsWith('-')) {
         if (!isPath) {
           throw new Refusal(
             TestCommandRefusalCode.UnsafeProjectName,
-            `the project name ${JSON.stringify(value)} starts with "-" and would read as an option`,
+            `the project name ${safeText(JSON.stringify(value))} starts with "-" and would read as an option`,
           );
         }
         value = `./${value}`;
@@ -197,7 +241,7 @@ function build(
   if (bad !== undefined) {
     throw new Refusal(
       TestCommandRefusalCode.UnsafeValue,
-      `an element of the command contains a newline or control character (${JSON.stringify(bad)})`,
+      `an element of the command contains a newline or control character (${safeText(JSON.stringify(bad))})`,
     );
   }
   return {

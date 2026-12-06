@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import * as nodePath from 'node:path';
-import type { ITestCommandTemplate } from '@shrkcrft/config';
+import { TestCommandScope, type ITestCommandTemplate } from '@shrkcrft/config';
 import { resolveOwningProject } from '@shrkcrft/workspace';
 import type { ITestCommand } from '../i-test-command.ts';
 import type { ITestCommandProject } from '../i-test-command-project.ts';
@@ -67,7 +67,7 @@ describe('V3.8 precedence: executor template, default, none', () => {
   test('the executor template wins over the default', () => {
     const [c] = commandsOf(render());
     expect(c!.template).toBe('vitest-specs');
-    expect(c!.scope).toBe('specs');
+    expect(c!.scope).toBe(TestCommandScope.Specs);
     expect(c!.cwd).toBe(`${WS}/libs/a`);
     expect(c!.argv).toEqual(['npx', 'vitest', 'run', '--outputFile=/reports/attempt-1/0.json', 'src/x.spec.ts']);
   });
@@ -123,7 +123,7 @@ describe('command fields', () => {
   });
 
   test('the cwd is the workspace for a workspace template; display quotes it', () => {
-    const [c] = commandsOf(render({ workspaceRoot: '/work/my repo', project: { ...project, executor: undefined } }));
+    const [c] = commandsOf(render({ workspaceRoot: '/work/my repo', project: { ...project, absoluteRoot: '/work/my repo/libs/a', executor: undefined } }));
     expect(c!.display.startsWith("cd '/work/my repo' && ")).toBe(true);
   });
 });
@@ -196,7 +196,7 @@ describe('V18.2 placeholders and paths', () => {
   });
 
   test('display cd part round trips for a cwd with a space', () => {
-    const [c] = commandsOf(render({ workspaceRoot: "/w/a b's", project: { ...project, executor: undefined } }));
+    const [c] = commandsOf(render({ workspaceRoot: "/w/a b's", project: { ...project, absoluteRoot: "/w/a b's/libs/a", executor: undefined } }));
     const res = spawnSync('/bin/sh', ['-c', `printf '%s\\0' ${c!.display.slice(3, c!.display.indexOf(' && '))}`], { encoding: 'utf8' });
     expect(res.stdout.split('\0')[0]).toBe("/w/a b's");
   });
@@ -208,7 +208,7 @@ describe('V5.8 a selection too long for one command line', () => {
   test('uses the project-scope template with every spec listed, never shortened', () => {
     const r = render({ specs: many });
     const [c] = commandsOf(r);
-    expect(c!.scope).toBe('project');
+    expect(c!.scope).toBe(TestCommandScope.Project);
     expect(c!.template).toBe('vitest-project');
     expect(c!.expectedSpecs).toEqual(many);
     expect(c!.argv.join(' ')).not.toContain('spec-1.spec.ts');
@@ -223,7 +223,7 @@ describe('V5.8 a selection too long for one command line', () => {
     const t: ITestCommandTemplate = { id: 's', default: true, scope: 'specs', cwd: 'workspace', argv: ['t', '{spec}'] };
     const fits = 'x'.repeat(MAX_TEST_COMMAND_ARGV_BYTES - 'tt'.length - 3);
     const [ok] = commandsOf(render({ templates: [t], project: { ...project, executor: undefined }, specs: [fits] }));
-    expect(ok!.scope).toBe('specs');
+    expect(ok!.scope).toBe(TestCommandScope.Specs);
     expect(
       render({ templates: [t], project: { ...project, executor: undefined }, specs: [`${fits}yyyy`] }),
     ).toMatchObject({ ok: false, uncommanded: { code: 'no-project-template' } });
@@ -273,5 +273,57 @@ describe('the executor of a project (targets.test.executor of project.json)', ()
       'libs/a/inner/package.json': { name: 'inner' },
     });
     expect(executorOf(ws, 'libs/a/inner/x.spec.ts')).toBe('@nx/jest:jest');
+  });
+});
+
+describe('containment and untrusted text (security review)', () => {
+  const tpl = (cwd: 'workspace' | 'project'): ITestCommandTemplate => ({
+    id: 'p', default: true, scope: TestCommandScope.Specs, cwd, argv: ['t', '{spec}'],
+  });
+
+  test('an absolute spec, a ".." segment, a backslash and a drive path are refused (unsafe-path), for either cwd', () => {
+    for (const spec of ['/etc/passwd', '../../outside.spec.ts', 'libs/a/../../x.spec.ts', 'libs\\a\\x.spec.ts', 'C:/x.spec.ts']) {
+      for (const cwd of ['workspace', 'project'] as const) {
+        expect(render({ templates: [tpl(cwd)], specs: [spec] })).toMatchObject({
+          ok: false,
+          uncommanded: { code: TestCommandRefusalCode.UnsafePath },
+        });
+      }
+    }
+  });
+
+  test('a project root outside the workspace root is refused', () => {
+    expect(render({ project: { ...project, absoluteRoot: '/elsewhere/a', root: 'libs/a' } })).toMatchObject({
+      ok: false,
+      uncommanded: { code: 'unsafe-path' },
+    });
+  });
+
+  test('a project name or executor with a newline / ESC never reaches a reason raw', () => {
+    const evil = 'x\n$ rm -rf ~ \u001b[31m\u0085\u2028';
+    for (const over of [
+      { project: { ...project, name: evil }, specs: [] as string[] },
+      { project: { ...project, name: evil } },
+      { project: { ...project, executor: evil }, templates: [] },
+    ]) {
+      const r = render(over);
+      expect(r.ok).toBe(false);
+      if (r.ok) continue;
+      const text = `${r.uncommanded.project}${r.uncommanded.reason}`;
+      expect(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(text)).toBe(false);
+    }
+  });
+
+  test('C1, U+2028/2029 and bidi controls in a spec are refused like a newline', () => {
+    for (const ch of ['\u0085', '\u009b', '\u2028', '\u2029', '\u202e', '\u2066', '\u2069']) {
+      const r = render({ templates: [tpl('workspace')], specs: [`libs/a/x${ch}.spec.ts`] });
+      expect(r).toMatchObject({ ok: false, uncommanded: { code: 'unsafe-value' } });
+      if (!r.ok) expect(/[\u0080-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/.test(r.uncommanded.reason)).toBe(false);
+    }
+  });
+
+  test('a spec starting with = is quoted in display (zsh)', () => {
+    const [c] = commandsOf(render({ templates: [tpl('workspace')], specs: ['=ls'] }));
+    expect(c!.display.endsWith(" t '=ls'")).toBe(true);
   });
 });

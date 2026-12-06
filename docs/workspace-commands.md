@@ -229,3 +229,19 @@ registry, …) that carries the key, and a preset that carries it are refused, n
 merged: `resolveProjectConfig` reports each in `untrustedTestCommands` and in
 `planeDiagnostics`, and a refused plane element or preset also appears in the
 rejection channel (`packs contributions`).
+
+### Containment, text and shells (test commands)
+
+- A spec that is absolute, has a `..` segment or a backslash, or a project whose
+  root is not inside the workspace root, gets no command (`unsafe-path`).
+  Control characters include C0, DEL, C1, U+2028/2029 and the bidi controls
+  (`unsafe-value`); the project name and executor are printed in reasons with
+  those written as `\uXXXX`.
+- `display` is for POSIX `sh`. An argument that starts with `=` is quoted (zsh
+  expands `=cmd`). For any other shell, use `argv` and `cwd`.
+- A preset cannot write the configuration: a `sharkcraft.config.*` name is
+  reserved for the one generated config; preset files (`filesToCreate`, `docs`,
+  `tasks`) must stay inside the sharkcraft directory (also by real path), two
+  files with one target are refused (the later one), and no `sharkcraft.config.ts`
+  is generated beside an existing `.js` / `.mjs` config. A refused file is in
+  `plan.refused` and in the plan's warnings; it is never written.

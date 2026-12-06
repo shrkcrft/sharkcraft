@@ -8,6 +8,8 @@ export enum TestCommandRefusalCode {
   NoSpecs = 'no-specs',
   /** A spec path or another value holds a newline or control character. */
   UnsafeValue = 'unsafe-value',
+  /** A spec path is absolute, has a `..` segment or a backslash, or the project root is not inside the workspace root. */
+  UnsafePath = 'unsafe-path',
   /** The project's name would stand alone as an option (`-x`). */
   UnsafeProjectName = 'unsafe-project-name',
   /** The template writes `{report}` and the caller supplied no report path. */

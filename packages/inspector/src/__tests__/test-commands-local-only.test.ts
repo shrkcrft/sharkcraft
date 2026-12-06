@@ -115,3 +115,11 @@ describe('V3.9 testCommands from an untrusted plane', () => {
     expect(loaded.warnings.join(' ')).toContain('testCommands');
   });
 });
+
+describe('variant spellings are collected too', () => {
+  test('testCommandFile, test-commands and test_command_files', async () => {
+    workspace(`export default {};`, `contributions: { testCommandFile: ['./a'], 'test-commands': ['./b'], test_commandfiles: ['./c'] }`);
+    const r = await resolveProjectConfig(root);
+    expect(r.ok && r.value.untrustedTestCommands?.length).toBe(3);
+  });
+});
