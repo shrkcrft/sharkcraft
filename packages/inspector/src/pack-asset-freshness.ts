@@ -29,6 +29,9 @@
  * by the lockfile and would itself go stale).
  */
 import { createHash } from 'node:crypto';
+import { buildWorkspaceCommand } from './build-workspace-command.ts';
+import { packWorkspaceContext } from './pack-workspace-context.ts';
+import { WorkspaceCommandKind } from './workspace-command-kind.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import {
@@ -71,7 +74,8 @@ export interface IPackAssetFreshness {
       readonly state: 'fresh' | 'stale' | 'unrecorded' | 'no-source';
       readonly recordedBy?: 'source-map' | 'signature';
     }[];
-    /** `npm run build` when the pack declares a build script, else null. */
+    /** The `cd <pack> && …` line for the pack's own build script (built for its manager), else null. */
+    /** A complete `cd <pack> && …` line, built for the pack's own package manager. */
     readonly rebuildCommand: string | null;
   };
 }
@@ -248,10 +252,14 @@ export function packHasCompiledContributions(manifest: ISharkCraftPackManifest |
   return false;
 }
 
+/**
+ * The pack's own `build` script, built for the pack's own manager by
+ * `buildWorkspaceCommand` (a `cd <pack> && …` line, quoted); null when the pack
+ * has no `build` script or its manager is ambiguous.
+ */
 function rebuildCommandFor(packageRoot: string): string | null {
-  const pkg = readJsonTolerant(nodePath.join(packageRoot, 'package.json'));
-  const scripts = (pkg?.['scripts'] ?? {}) as Record<string, unknown>;
-  return typeof scripts['build'] === 'string' ? 'npm run build' : null;
+  const built = buildWorkspaceCommand(packWorkspaceContext(packageRoot), { kind: WorkspaceCommandKind.Script, name: 'build' });
+  return built.ok ? built.command.display : null;
 }
 
 /** Detect one pack's signature + build freshness from recorded content. */
@@ -361,7 +369,7 @@ export function describePackAssetFreshness(f: IPackAssetFreshness): {
   readonly signature?: string;
 } {
   const out: { build?: string; signature?: string } = {};
-  const where = f.build.rebuildCommand ? ` — run \`${f.build.rebuildCommand}\` in ${f.packageRoot}` : '';
+  const where = f.build.rebuildCommand ? ` — run \`${f.build.rebuildCommand}\`` : '';
   if (f.build.state === 'stale') {
     const n = f.build.artifacts.filter((a) => a.state === 'stale').length;
     const eg = firstWith(f, 'stale');

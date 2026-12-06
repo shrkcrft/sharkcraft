@@ -13,6 +13,8 @@ import {
 } from './contract-file-rule.ts';
 import { RoleId } from './role-views.ts';
 import { AgentContractMode } from './agent-contract.ts';
+import { expandGatePlaceholders } from './expand-gate-placeholders.ts';
+import type { IWorkspaceCommandContext } from './i-workspace-command-context.ts';
 
 export const AGENT_CONTRACT_TEMPLATE_SCHEMA = 'sharkcraft.agent-contract-template/v1';
 
@@ -40,6 +42,8 @@ export interface IAgentContractTemplate {
   mode: AgentContractMode;
   defaultForbiddenFilesDetailed: readonly IContractFileRule[];
   defaultRequiredValidations: readonly string[];
+  /** Set by `resolveContractTemplate`: the gates this repository has no command for, and why. */
+  requiredValidationsNothingToRun?: readonly string[];
   defaultHumanApprovalGates: readonly string[];
   defaultDefinitionOfDone: readonly string[];
   defaultRollbackPlan: readonly string[];
@@ -70,16 +74,16 @@ export const AI_AGENT_SAFE_CHANGE_TEMPLATE: IAgentContractTemplate = t({
     RULE_ERR('package.json', ContractFileRuleKind.Exact, 'Do not bump version or change deps without approval.'),
     RULE_ERR('CHANGELOG.md', ContractFileRuleKind.Exact, 'Release manager approval required.'),
   ],
-  defaultRequiredValidations: ['bun test', 'shrk doctor'],
+  defaultRequiredValidations: ['<gate:test>', 'shrk doctor'],
   defaultHumanApprovalGates: ['Human approves before `shrk apply`.'],
   defaultDefinitionOfDone: [
-    'Tests pass (`bun test`).',
+    'Tests pass (`<gate:test>`).',
     '`shrk doctor` is clean.',
     'No source-write happened from MCP.',
   ],
   defaultRollbackPlan: [
     'Revert the most recent `shrk apply` via `git revert <sha>`.',
-    'Re-run `bun test` and `shrk doctor`.',
+    'Re-run `<gate:test>` and `shrk doctor`.',
   ],
   appliesWhen: {
     roles: [RoleId.AiAgent],
@@ -96,7 +100,7 @@ export const PUBLIC_API_CHANGE_TEMPLATE: IAgentContractTemplate = t({
     RULE_ERR('packages/plugin-api/**/internal/**', ContractFileRuleKind.Glob, 'Never touch internal/* from a public-API change.'),
     RULE_ERR('.git/**', ContractFileRuleKind.Glob, 'Never write to git internals.'),
   ],
-  defaultRequiredValidations: ['bun test', 'shrk doctor', 'shrk check boundaries', 'shrk api-diff .sharkcraft/api-baseline.json --fail-on-breaking'],
+  defaultRequiredValidations: ['<gate:test>', 'shrk doctor', 'shrk check boundaries', 'shrk api-diff .sharkcraft/api-baseline.json --fail-on-breaking'],
   defaultHumanApprovalGates: [
     'API reviewer approves the surface diff before `shrk apply`.',
     'Update CHANGELOG.md with public-API change notes.',
@@ -122,18 +126,18 @@ export const RELEASE_TASK_TEMPLATE: IAgentContractTemplate = t({
   role: RoleId.ReleaseManager,
   mode: AgentContractMode.Conservative,
   defaultForbiddenFilesDetailed: [
-    RULE_ERR('package.json', ContractFileRuleKind.Exact, 'Bump version only inside `bun run release:bump-versions`.'),
+    RULE_ERR('package.json', ContractFileRuleKind.Exact, 'Bump the version only through the repository\'s release tooling.'),
     RULE_ERR('CHANGELOG.md', ContractFileRuleKind.Exact, 'Manual edits only after preflight passes.'),
     RULE_ERR('.npmrc', ContractFileRuleKind.Exact, 'Never commit registry credentials.'),
   ],
   defaultRequiredValidations: [
-    'bun run release:preflight',
+    '<gate:release-preflight>',
     'shrk release readiness --strict',
     'shrk safety audit --deep',
   ],
   defaultHumanApprovalGates: [
-    'Release manager runs `bun run release:preflight` locally before tagging.',
-    'Publish step is human-only (`bun run publish:packages`).',
+    'Release manager runs the release preflight (`<gate:release-preflight>`) locally before tagging.',
+    'Publish step is human-only.',
   ],
   defaultDefinitionOfDone: [
     'Preflight is green.',
@@ -161,7 +165,7 @@ export const MIGRATION_TASK_TEMPLATE: IAgentContractTemplate = t({
     RULE_ERR('package.json', ContractFileRuleKind.Exact, 'Do not bump dep versions mid-migration.'),
     RULE_ERR('.git/**', ContractFileRuleKind.Glob, 'Never write to git internals.'),
   ],
-  defaultRequiredValidations: ['bun test', 'shrk doctor', 'shrk migrate plan <id>'],
+  defaultRequiredValidations: ['<gate:test>', 'shrk doctor', 'shrk migrate plan <id>'],
   defaultHumanApprovalGates: [
     'The migration plan (`shrk migrate plan <id>`) must be reviewed before applying it.',
   ],
@@ -195,7 +199,7 @@ export const SECURITY_SENSITIVE_CHANGE_TEMPLATE: IAgentContractTemplate = t({
   defaultRequiredValidations: [
     'shrk safety audit --deep',
     'shrk packs doctor --require-signatures',
-    'bun test',
+    '<gate:test>',
   ],
   defaultHumanApprovalGates: [
     'Security reviewer approves changes to auth / signing / secrets / packs.',
@@ -267,6 +271,32 @@ export const ALL_CONTRACT_TEMPLATES: readonly IAgentContractTemplate[] = [
   POLYGLOT_SERVICE_CHANGE_TEMPLATE,
 ];
 
+/**
+ * The template as it reads in THIS repository: every `<gate:…>` placeholder
+ * (see `expandGatePlaceholders`) is replaced by the repository's command for
+ * that gate, or its entry is left out and `requiredValidationsNothingToRun`
+ * says why. Without a workspace the template is returned as it is.
+ */
+export function resolveContractTemplate(
+  t: IAgentContractTemplate,
+  ws: IWorkspaceCommandContext | undefined,
+): IAgentContractTemplate {
+  if (!ws?.projectRoot) return t;
+  const validations = expandGatePlaceholders(t.defaultRequiredValidations, ws);
+  return {
+    ...t,
+    defaultForbiddenFilesDetailed: t.defaultForbiddenFilesDetailed.map((r) => ({
+      ...r,
+      ...(r.reason ? { reason: expandGatePlaceholders([r.reason], ws).entries[0]! } : {}),
+    })),
+    defaultRequiredValidations: validations.entries,
+    defaultHumanApprovalGates: expandGatePlaceholders(t.defaultHumanApprovalGates, ws).entries,
+    defaultDefinitionOfDone: expandGatePlaceholders(t.defaultDefinitionOfDone, ws).entries,
+    defaultRollbackPlan: expandGatePlaceholders(t.defaultRollbackPlan, ws).entries,
+    ...(validations.nothingToRun.length > 0 ? { requiredValidationsNothingToRun: validations.nothingToRun } : {}),
+  };
+}
+
 export function listContractTemplates(): readonly IAgentContractTemplate[] {
   return ALL_CONTRACT_TEMPLATES;
 }
@@ -328,9 +358,10 @@ export function renderContractTemplateMarkdown(t: IAgentContractTemplate, task?:
     for (const r of t.defaultForbiddenFilesDetailed) out += `| \`${r.pattern}\` | ${r.kind} | ${r.reason ?? ''} |\n`;
     out += `\n`;
   }
-  if (t.defaultRequiredValidations.length > 0) {
+  if (t.defaultRequiredValidations.length > 0 || (t.requiredValidationsNothingToRun ?? []).length > 0) {
     out += `## Required validations\n`;
     for (const v of t.defaultRequiredValidations) out += `- \`${v}\`\n`;
+    for (const n of t.requiredValidationsNothingToRun ?? []) out += `- ${n}\n`;
     out += `\n`;
   }
   if (t.defaultHumanApprovalGates.length > 0) {
@@ -363,9 +394,10 @@ export function renderContractTemplateText(t: IAgentContractTemplate, task?: str
     for (const r of t.defaultForbiddenFilesDetailed) out += `  • [${r.kind}] ${r.pattern} — ${r.reason ?? ''}\n`;
     out += `\n`;
   }
-  if (t.defaultRequiredValidations.length > 0) {
+  if (t.defaultRequiredValidations.length > 0 || (t.requiredValidationsNothingToRun ?? []).length > 0) {
     out += `Required validations:\n`;
     for (const v of t.defaultRequiredValidations) out += `  • ${v}\n`;
+    for (const n of t.requiredValidationsNothingToRun ?? []) out += `  • ${n}\n`;
     out += `\n`;
   }
   if (t.defaultHumanApprovalGates.length > 0) {

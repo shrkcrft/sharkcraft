@@ -19,9 +19,9 @@ export const getStartHereTool: IToolDefinition = {
     },
     additionalProperties: false,
   },
-  handler(input) {
+  handler(input, ctx) {
     const flow = typeof input['flow'] === 'string' ? (input['flow'] as StartHereFlow) : null;
-    return { data: buildStartHereReport(flow) };
+    return { data: buildStartHereReport(flow, ctx.inspection.workspace) };
   },
 };
 

@@ -3,7 +3,6 @@ import type { IVerdictCoverage } from '@shrkcrft/core';
 import { hasActionHints, type IActionHints, type IKnowledgeEntry } from '@shrkcrft/knowledge';
 import {
   PackageManager,
-  WorkspaceProfile,
   type IWorkspaceSummary,
 } from '@shrkcrft/workspace';
 import { PipelineStepType } from '@shrkcrft/pipelines';
@@ -223,10 +222,10 @@ function literalPackageManager(command: string): PackageManager | null {
  *  no lockfile / packageManager field / bun profile signal is present — in that
  *  case we cannot claim a mismatch, so the lint stays silent. */
 function detectedProjectManager(ws: IWorkspaceSummary | undefined): PackageManager {
+  // THE detector's answer only: a `has-bun` profile (a dependency) is not evidence of the manager.
+  if (ws?.packageManager?.ambiguous) return PackageManager.Unknown;
   const m = ws?.packageManager?.manager;
-  if (m && m !== PackageManager.Unknown) return m;
-  if (ws?.profiles?.includes(WorkspaceProfile.HasBun)) return PackageManager.Bun;
-  return PackageManager.Unknown;
+  return m && m !== PackageManager.Unknown ? m : PackageManager.Unknown;
 }
 
 /** Push a warning when `command` bakes in a runner that disagrees with the
@@ -431,7 +430,7 @@ export function buildPackDoctorReport(
         code: 'compiled-artifacts-stale',
         message: saidBuild,
         ...(freshness.build.rebuildCommand
-          ? { suggestedCommand: `(cd ${pack.packageRoot} && ${freshness.build.rebuildCommand})` }
+          ? { suggestedCommand: freshness.build.rebuildCommand }
           : {}),
       });
     } else if (freshness.build.state === 'unrecorded' && saidBuild) {

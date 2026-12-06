@@ -14,14 +14,25 @@ export interface IPackageManagerInfo {
   manager: PackageManager;
   version?: string;
   evidence: string[];
+  /**
+   * Set only when several managers' lockfiles are present and the
+   * `packageManager` field names none: the managers those lockfiles belong
+   * to. `manager` is then `unknown`.
+   */
+  ambiguous?: readonly PackageManager[];
 }
 
 export function detectPackageManager(projectRoot: string, pkg: IPackageJson | null): IPackageManagerInfo {
   const evidence: string[] = [];
 
-  if (pkg?.packageManager) {
-    const [name, version] = pkg.packageManager.split('@');
-    evidence.push(`packageManager field: ${pkg.packageManager}`);
+  // The field is repository content: only a string is read, and its version
+  // only when it is a plain semantic version (corepack's `+sha…` integrity
+  // suffix stripped) — consumers interpolate it into CI files.
+  const field: unknown = pkg?.packageManager;
+  if (typeof field === 'string' && field.length > 0) {
+    const [name, rawVersion] = field.split('@');
+    const version = plainVersion(rawVersion);
+    evidence.push(`packageManager field: ${/^[A-Za-z0-9@.+-]+$/.test(field) ? field : JSON.stringify(field)}`);
     const manager = (name ?? '').toLowerCase();
     if (manager === 'bun') return { manager: PackageManager.Bun, version, evidence };
     if (manager === 'pnpm') return { manager: PackageManager.Pnpm, version, evidence };
@@ -29,26 +40,31 @@ export function detectPackageManager(projectRoot: string, pkg: IPackageJson | nu
     if (manager === 'npm') return { manager: PackageManager.Npm, version, evidence };
   }
 
-  if (existsSync(nodePath.join(projectRoot, 'bun.lockb'))) {
-    evidence.push('bun.lockb present');
-    return { manager: PackageManager.Bun, evidence };
+  const byLockfile: ReadonlyArray<readonly [string, PackageManager]> = [
+    ['bun.lockb', PackageManager.Bun],
+    ['bun.lock', PackageManager.Bun],
+    ['pnpm-lock.yaml', PackageManager.Pnpm],
+    ['yarn.lock', PackageManager.Yarn],
+    ['package-lock.json', PackageManager.Npm],
+  ];
+  const present = byLockfile.filter(([file]) => existsSync(nodePath.join(projectRoot, file)));
+  const managers = [...new Set(present.map(([, manager]) => manager))];
+  for (const [file] of present) evidence.push(`${file} present`);
+
+  // Two managers' lockfiles and no `packageManager` field: the repository does
+  // not say which one it uses. Naming one would invent a command, so the result
+  // is `unknown` and carries the candidates.
+  if (managers.length > 1) {
+    return { manager: PackageManager.Unknown, evidence, ambiguous: managers };
   }
-  if (existsSync(nodePath.join(projectRoot, 'bun.lock'))) {
-    evidence.push('bun.lock present');
-    return { manager: PackageManager.Bun, evidence };
-  }
-  if (existsSync(nodePath.join(projectRoot, 'pnpm-lock.yaml'))) {
-    evidence.push('pnpm-lock.yaml present');
-    return { manager: PackageManager.Pnpm, evidence };
-  }
-  if (existsSync(nodePath.join(projectRoot, 'yarn.lock'))) {
-    evidence.push('yarn.lock present');
-    return { manager: PackageManager.Yarn, evidence };
-  }
-  if (existsSync(nodePath.join(projectRoot, 'package-lock.json'))) {
-    evidence.push('package-lock.json present');
-    return { manager: PackageManager.Npm, evidence };
-  }
+  if (managers.length === 1) return { manager: managers[0]!, evidence };
 
   return { manager: PackageManager.Unknown, evidence };
+}
+
+/** `1.2.3` or `1.2.3-pre.1` (a `+build` suffix dropped); anything else is no version. */
+function plainVersion(raw: string | undefined): string | undefined {
+  if (raw === undefined) return undefined;
+  const v = raw.split('+')[0]!;
+  return /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(v) ? v : undefined;
 }

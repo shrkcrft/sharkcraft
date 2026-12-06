@@ -94,4 +94,20 @@ describe('monorepo onboarding', () => {
       m.perPackageVerificationHints.every((h) => h.command.includes('test')),
     ).toBe(true);
   });
+
+  test('the committable report holds exact commands and no absolute path (N9)', async () => {
+    const root = makeMonorepoFixture();
+    const inspection = await inspectSharkcraft({ cwd: root });
+    const plan = buildOnboardingPlan(inspection);
+    const m = plan.monorepoSummary!;
+    // No lockfile and no packageManager field: scripts run through npm.
+    expect(m.rootVerificationCommands).toEqual(['npm run test', 'npm run build']);
+    const core = m.perPackageVerificationHints.find((h) => h.packagePath === 'packages/core');
+    expect(core?.command).toBe('npm run test --workspace=@example/core');
+    const md = renderOnboardingReport(plan);
+    expect(md).toContain('`npm run test`');
+    expect(md).not.toContain(root);
+    expect(md).not.toContain('cd /');
+    expect(JSON.stringify([m.rootVerificationCommands, m.perPackageVerificationHints])).not.toContain(root);
+  });
 });

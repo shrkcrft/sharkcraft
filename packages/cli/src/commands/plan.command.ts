@@ -123,9 +123,10 @@ export const planReviewCommand: ICommandHandler = {
         if (c.suggestedFix) process.stdout.write(`           ↳ ${c.suggestedFix}\n`);
       }
     }
-    if (report.verificationCommands.length) {
+    if (report.verificationCommands.length || report.verificationNothingToRun?.length) {
       process.stdout.write('\nVerification commands:\n');
       for (const c of report.verificationCommands) process.stdout.write(`  $ ${c}\n`);
+      for (const n of report.verificationNothingToRun ?? []) process.stdout.write(`  nothing to run — ${n}\n`);
     }
     process.stdout.write('\n' + report.humanApprovalReminder + '\n');
     return 0;

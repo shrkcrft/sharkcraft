@@ -13,8 +13,11 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import * as nodePath from 'node:path';
+import type { IWorkspaceCommandContext } from './i-workspace-command-context.ts';
+import { resolveWorkspaceGates } from './resolve-workspace-gates.ts';
+import { WorkspaceGate } from './workspace-gate.ts';
 
-export const CHANGED_PREFLIGHT_SCHEMA = 'sharkcraft.changed-preflight/v1';
+export const CHANGED_PREFLIGHT_SCHEMA = 'sharkcraft.changed-preflight/v2';
 
 /**
  * Cheap, best-effort probe: does this look like a generic JS/TS monorepo
@@ -53,6 +56,8 @@ export enum PreflightAction {
   Run = 'run',
   Skip = 'skip',
   Recommend = 'recommend',
+  /** The profile wants this gate but the repository has no command for it: never a pass. */
+  NotRunnable = 'not-runnable',
 }
 
 export interface IPreflightGate {
@@ -66,7 +71,8 @@ export interface IPreflightGate {
 }
 
 export interface IPreflightVerdict {
-  readonly action: 'ok' | 'attention';
+  /** `not-verified`: a gate the profile wants could not run (no command), so the result proves less than it says. */
+  readonly action: 'ok' | 'attention' | 'not-verified';
   readonly summary: string;
 }
 
@@ -165,11 +171,15 @@ export function planChangedPreflight(options: {
   readonly projectRoot: string;
   readonly changedFiles: ReadonlyArray<string>;
   readonly profile?: PreflightProfile;
-  /** Override the test gate command (defaults to `bun test`). Grounded in the
-   *  project's declared verification commands by the CLI caller. */
+  /** Override the test gate command. Grounded in the project's declared
+   *  verification commands by the CLI caller. Without it the gate is the
+   *  workspace's own `test` script. */
   readonly testCommand?: string;
-  /** Override the typecheck gate command (defaults to the base-tsconfig run). */
+  /** Override the typecheck gate command. Without it the gate is the
+   *  workspace's own `typecheck` script. */
   readonly typecheckCommand?: string;
+  /** The workspace the default test / typecheck gates are built for. */
+  readonly workspace?: IWorkspaceCommandContext;
   /** Extra path prefixes that count as engine source (e.g. config-declared). */
   readonly sourceGlobs?: readonly string[];
 }): IChangedPreflightPlan {
@@ -178,8 +188,22 @@ export function planChangedPreflight(options: {
     projectRoot: options.projectRoot,
     ...(options.sourceGlobs ? { sourceGlobs: options.sourceGlobs } : {}),
   });
-  const testCmd = options.testCommand ?? 'bun test';
-  const typecheckCmd = options.typecheckCommand ?? 'bun x tsc -p tsconfig.base.json --noEmit';
+  // A gate with neither an override nor a script of the workspace's own has no
+  // command: it is a Skip whose reason says "nothing to run", never an invented one.
+  const noCommand = new Map<string, string>();
+  const gateCommand = (gate: WorkspaceGate, override: string | undefined): string => {
+    if (override !== undefined) return override;
+    if (!options.workspace?.projectRoot) {
+      noCommand.set(gate, `${gate}: nothing to run — no workspace was inspected`);
+      return '';
+    }
+    const r = resolveWorkspaceGates(options.workspace, [gate]);
+    if (r.displays[0] !== undefined) return r.displays[0];
+    noCommand.set(gate, r.nothingToRun[0] ?? `${gate}: nothing to run`);
+    return '';
+  };
+  const testCmd = gateCommand(WorkspaceGate.Test, options.testCommand);
+  const typecheckCmd = gateCommand(WorkspaceGate.Typecheck, options.typecheckCommand);
   const explanations: string[] = [];
 
   const gates: IPreflightGate[] = [];
@@ -359,7 +383,7 @@ export function planChangedPreflight(options: {
   if (profile === PreflightProfile.Strict && cls.anyEngineSource) {
     gates.push({
       id: 'tests',
-      title: 'Bun test suite (focused subset where possible)',
+      title: 'Test suite (focused subset where possible)',
       command: testCmd,
       action: PreflightAction.Run,
       reason: 'strict profile + engine src changed',
@@ -368,7 +392,7 @@ export function planChangedPreflight(options: {
   } else if (cls.anyEngineSource || cls.anyTests) {
     gates.push({
       id: 'tests',
-      title: 'Bun test suite',
+      title: 'Test suite',
       command: testCmd,
       action: PreflightAction.Recommend,
       reason: 'engine src or tests changed; full suite not auto-run',
@@ -377,7 +401,7 @@ export function planChangedPreflight(options: {
   } else {
     gates.push({
       id: 'tests',
-      title: 'Bun test suite',
+      title: 'Test suite',
       command: testCmd,
       action: PreflightAction.Skip,
       reason: 'no engine src or test changes',
@@ -429,12 +453,31 @@ export function planChangedPreflight(options: {
     explanations.push('standard profile: type / boundary / hygiene / self-config gates run; tests recommended.');
   }
 
+  for (let i = 0; i < gates.length; i += 1) {
+    const g = gates[i]!;
+    const why = g.id === 'tests' ? noCommand.get(WorkspaceGate.Test) : g.id === 'typecheck' ? noCommand.get(WorkspaceGate.Typecheck) : undefined;
+    // A gate that was already a Skip for a reason of its own (no engine change)
+    // stays one. A gate the profile wants (Run / Recommend) with no command is
+    // NotRunnable: it is reported with its reason and settles the verdict as
+    // NOT VERIFIED, never as a pass.
+    if (why !== undefined && g.action !== PreflightAction.Skip) {
+      gates[i] = { ...g, action: PreflightAction.NotRunnable, reason: why, canFail: true };
+    } else if (why !== undefined) {
+      gates[i] = { ...g, reason: `${g.reason}; ${why}` };
+    }
+  }
+
   const wouldRun = gates.filter((g) => g.action === PreflightAction.Run);
   const wouldSkip = gates.filter((g) => g.action === PreflightAction.Skip);
   const recommended = gates.filter((g) => g.action === PreflightAction.Recommend);
+  const notRunnable = gates.filter((g) => g.action === PreflightAction.NotRunnable);
   const verdict: IPreflightVerdict = {
-    action: wouldRun.length > 0 ? 'attention' : 'ok',
-    summary: `would run ${wouldRun.length}, skip ${wouldSkip.length}, recommend ${recommended.length}`,
+    action: notRunnable.length > 0 ? 'not-verified' : wouldRun.length > 0 ? 'attention' : 'ok',
+    summary:
+      `would run ${wouldRun.length}, skip ${wouldSkip.length}, recommend ${recommended.length}` +
+      (notRunnable.length > 0
+        ? `, NOT RUNNABLE ${notRunnable.length} (${notRunnable.map((g) => g.reason).join('; ')}) — NOT VERIFIED`
+        : ''),
   };
 
   void nodePath;

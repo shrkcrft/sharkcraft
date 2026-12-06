@@ -2,6 +2,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import {
   buildBundleDiffFromIds,
+  buildCiToolchain,
+  expandGatePlaceholders,
   buildPlanDependencyGraph,
   buildTaskPacket,
   createFeatureBundleState,
@@ -34,6 +36,7 @@ import {
   type IFeatureBundle,
   type IFeatureBundlePlan,
 } from '@shrkcrft/inspector';
+import { inspectWorkspace } from '@shrkcrft/workspace';
 import {
   buildSavedPlan,
   generate,
@@ -637,7 +640,11 @@ async function bundleApplyAssist(args: ParsedArgs): Promise<number> {
   if (commands.length === 0 && resume) {
     process.stdout.write('All plans already applied — nothing to resume.\n');
   }
-  process.stdout.write(`After each plan, run:\n\`\`\`\nshrk check boundaries\nbun test\n\`\`\`\n`);
+  // The after-each-plan checks: the boundary verb, and THIS repository's own test script
+  // (or the reason there is none — never a guessed command).
+  const after = expandGatePlaceholders(['shrk check boundaries', '<gate:test>'], inspection.workspace);
+  process.stdout.write(`After each plan, run:\n\`\`\`\n${after.entries.join('\n')}\n\`\`\`\n`);
+  for (const n of after.nothingToRun) process.stdout.write(`Nothing to run — ${n}\n`);
   return 0;
 }
 
@@ -1247,7 +1254,13 @@ async function bundleReplayScaffold(args: ParsedArgs): Promise<number> {
     return 2;
   }
   const schedule = scheduleRaw as BundleReplaySchedule;
+  const toolchain = buildCiToolchain(await inspectWorkspace({ startDir: cwd }));
+  if (!toolchain.ok) {
+    process.stderr.write(`Nothing to scaffold: ${toolchain.reason}.\n`);
+    return 1;
+  }
   const body = renderBundleReplayWorkflow({
+    toolchain: toolchain.toolchain,
     schedule,
     ...(flagBool(args, 'with-report-site') ? { withReportSite: true } : {}),
   });

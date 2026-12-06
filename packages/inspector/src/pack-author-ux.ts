@@ -195,7 +195,7 @@ export async function buildPackDevStatus(input: {
   const nextCommandHint =
     freshness?.build.state === 'stale'
       ? freshness.build.rebuildCommand
-        ? `(cd ${packPath} && ${freshness.build.rebuildCommand})`
+        ? freshness.build.rebuildCommand
         : `rebuild ${packPath}`
       : signatureStaleness === 'stale' || signatureStaleness === 'unknown'
         ? `shrk packs sign ${packPath}`

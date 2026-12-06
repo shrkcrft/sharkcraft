@@ -1,3 +1,4 @@
+import { expandKnowledgeEntriesCommands } from '@shrkcrft/inspector';
 import type { IToolDefinition } from '../server/tool-definition.ts';
 import {
   aggregateActionHints,
@@ -41,7 +42,7 @@ export const getActionHintsTool: IToolDefinition = {
       entries = ctx.inspection.knowledgeEntries.slice();
     }
 
-    const hints = aggregateActionHints(entries);
+    const hints = aggregateActionHints(expandKnowledgeEntriesCommands(entries, ctx.inspection.workspace, { all: true }));
     return {
       data: hints,
       text: aggregatedHintsToText(hints),

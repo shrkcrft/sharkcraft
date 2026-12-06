@@ -7,6 +7,7 @@ import {
   listContractTemplates,
   recommendContractTemplate,
   renderContractTemplateMarkdown,
+  resolveContractTemplate,
   renderContractTemplateText,
 } from '@shrkcrft/inspector';
 import {
@@ -24,11 +25,11 @@ export const contractTemplateListCommand: ICommandHandler = {
   description: 'List built-in contract templates. Read-only.',
   usage: 'shrk contract template list [--json]',
   async run(args: ParsedArgs): Promise<number> {
-    const list = listContractTemplates();
     // A contributed contract template its loader refused is named (round 12,
     // 12.1) — it used to read `Invalid contract template at <file>; skipped.`
     // on no surface at all.
     const inspection = await inspectSharkcraft({ cwd: resolveCwd(args) });
+    const list = listContractTemplates().map((t) => resolveContractTemplate(t, inspection.workspace));
     const note = { next: 'shrk packs contributions' };
     if (flagBool(args, 'json')) {
       process.stdout.write(asJson(list) + '\n');
@@ -55,11 +56,12 @@ export const contractTemplateGetCommand: ICommandHandler = {
       process.stderr.write('Usage: shrk contract template get <id>\n');
       return 2;
     }
-    const tpl = getContractTemplate(id);
-    if (!tpl) {
+    const found = getContractTemplate(id);
+    if (!found) {
       process.stderr.write(`Unknown template id: ${id}\n`);
       return 1;
     }
+    const tpl = resolveContractTemplate(found, (await inspectSharkcraft({ cwd: resolveCwd(args) })).workspace);
     const format = (flagString(args, 'format') ?? 'text').toLowerCase();
     let body: string;
     if (format === 'json' || flagBool(args, 'json')) body = asJson(tpl) + '\n';
@@ -96,11 +98,12 @@ export const contractTemplateRenderCommand: ICommandHandler = {
       process.stderr.write('--task "<task>" is required.\n');
       return 2;
     }
-    const tpl = getContractTemplate(id);
-    if (!tpl) {
+    const found = getContractTemplate(id);
+    if (!found) {
       process.stderr.write(`Unknown template id: ${id}\n`);
       return 1;
     }
+    const tpl = resolveContractTemplate(found, (await inspectSharkcraft({ cwd: resolveCwd(args) })).workspace);
     const format = (flagString(args, 'format') ?? 'markdown').toLowerCase();
     let body: string;
     if (format === 'json' || flagBool(args, 'json')) body = asJson({ template: tpl, task }) + '\n';
@@ -132,7 +135,11 @@ export const contractTemplateRecommendCommand: ICommandHandler = {
     }
     const role = flagString(args, 'role');
     const intent = flagString(args, 'intent');
-    const matches = recommendContractTemplate(task, role as never, intent);
+    const workspace = (await inspectSharkcraft({ cwd: resolveCwd(args) })).workspace;
+    const matches = recommendContractTemplate(task, role as never, intent).map((m) => ({
+      ...m,
+      template: resolveContractTemplate(m.template, workspace),
+    }));
     if (flagBool(args, 'json')) {
       process.stdout.write(asJson(matches) + '\n');
       return 0;

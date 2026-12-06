@@ -1,6 +1,8 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import { GraphQueryApi, GraphStore } from '@shrkcrft/graph';
+import { expandGatePlaceholders } from '@shrkcrft/inspector';
+import { inspectWorkspace } from '@shrkcrft/workspace';
 import { flagBool, type ICommandHandler, type ParsedArgs, resolveCwd } from '../command-registry.ts';
 import { asJson, header } from '../output/format-output.ts';
 
@@ -35,6 +37,8 @@ interface IMoveReport {
   risks: string[];
   rollbackPlan: IStep[];
   validationCommands: string[];
+  /** Why a validation gate has no command here (reasons, never commands). */
+  validationNothingToRun?: string[];
   handoffForClaude: string;
 }
 
@@ -219,12 +223,10 @@ export const movePlanCommand: ICommandHandler = {
       },
     ];
 
-    const validationCommands = [
-      'bun x tsc -p tsconfig.base.json --noEmit',
-      'shrk check boundaries',
-      'shrk check imports',
-      'bun test',
-    ];
+    const validation = expandGatePlaceholders(
+      ['<gate:typecheck>', 'shrk check boundaries', 'shrk check imports', '<gate:test>'],
+      await inspectWorkspace({ startDir: cwd }),
+    );
 
     const status =
       importsToRewrite.length === 0 && exportsToUpdate.length === 0
@@ -251,7 +253,8 @@ export const movePlanCommand: ICommandHandler = {
       affectedPackages,
       risks,
       rollbackPlan,
-      validationCommands,
+      validationCommands: validation.entries,
+      ...(validation.nothingToRun.length > 0 ? { validationNothingToRun: validation.nothingToRun } : {}),
       handoffForClaude: handoff,
     };
 
@@ -435,5 +438,6 @@ function renderText(r: IMoveReport): void {
   }
   process.stdout.write('\nvalidation commands:\n');
   for (const c of r.validationCommands) process.stdout.write(`  $ ${c}\n`);
+  for (const n of r.validationNothingToRun ?? []) process.stdout.write(`  nothing to run — ${n}\n`);
   process.stdout.write(`\nhandoff: ${r.handoffForClaude}\n`);
 }

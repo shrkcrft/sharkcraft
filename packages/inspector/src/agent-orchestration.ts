@@ -12,6 +12,8 @@
  * - balanced: dev session + plan review + apply hint
  * - aggressive: still no auto-apply, but suggests bundle/dev flow faster
  */
+import { expandGatePlaceholders } from './expand-gate-placeholders.ts';
+import type { IWorkspaceCommandContext } from './i-workspace-command-context.ts';
 import { classifyChangeIntent, ChangeIntentKind, type IChangeIntent } from './change-intent.ts';
 import { computeRiskSignals, RiskLevel, type IRiskSignals } from './risk-signals.ts';
 import { buildTaskRiskReport, TaskRiskLevel, type ITaskRiskReport } from './task-risk.ts';
@@ -30,6 +32,8 @@ export interface IOrchestrationPhase {
   title: string;
   purpose: string;
   recommendedCommands: readonly string[];
+  /** Gates this repository has no command for, and why: reasons, never commands. */
+  nothingToRun?: readonly string[];
   mcpTools: readonly string[];
   expectedArtifacts: readonly string[];
   humanApprovalRequired: boolean;
@@ -47,6 +51,8 @@ export interface IAgentOrchestrationPlan {
   firstCommand: string;
   forbiddenActions: readonly string[];
   validationCommands: readonly string[];
+  /** Why a validation gate has no command here. */
+  validationNothingToRun?: readonly string[];
   reviewCheckpoints: readonly string[];
   risk?: IRiskSignals;
   taskRisk?: ITaskRiskReport;
@@ -161,17 +167,17 @@ function applyPhase(intent: IChangeIntent, mode: OrchestrationMode): IOrchestrat
   };
 }
 
-function validationPhase(intent: IChangeIntent): IOrchestrationPhase {
+function validationPhase(intent: IChangeIntent, ws: IWorkspaceCommandContext): IOrchestrationPhase {
+  const gates = expandGatePlaceholders(
+    ['<gate:typecheck>', '<gate:test>', 'shrk release readiness', `shrk impact --since main`],
+    ws,
+  );
   return {
     id: 'validate',
     title: 'Validate',
     purpose: 'Run typecheck + tests + readiness sweep.',
-    recommendedCommands: [
-      'bun x tsc -p tsconfig.base.json --noEmit',
-      'bun test',
-      'shrk release readiness',
-      `shrk impact --since main`,
-    ],
+    recommendedCommands: gates.entries,
+    ...(gates.nothingToRun.length > 0 ? { nothingToRun: gates.nothingToRun } : {}),
     mcpTools: ['get_release_readiness', 'get_quality_report'],
     expectedArtifacts: ['test output', 'readiness report'],
     humanApprovalRequired: false,
@@ -240,7 +246,7 @@ export async function buildAgentOrchestrationPlan(
     planPhase(intent, mode),
     reviewPhase(intent, mode),
     applyPhase(intent, mode),
-    validationPhase(intent),
+    validationPhase(intent, inspection.workspace),
   ];
 
   // Inject a risk-review phase between discovery and plan when either
@@ -266,6 +272,10 @@ export async function buildAgentOrchestrationPlan(
       ? ['Risk review → human approves before plan.', ...baseCheckpoints]
       : baseCheckpoints;
 
+  const validation = expandGatePlaceholders(
+    ['<gate:typecheck>', '<gate:test>', 'shrk release readiness'],
+    inspection.workspace,
+  );
   return {
     schema: AGENT_ORCHESTRATION_SCHEMA,
     generatedAt: new Date().toISOString(),
@@ -275,11 +285,8 @@ export async function buildAgentOrchestrationPlan(
     phases,
     firstCommand: phases[0]?.recommendedCommands[0] ?? 'shrk start-here',
     forbiddenActions: FORBIDDEN_ACTIONS,
-    validationCommands: [
-      'bun x tsc -p tsconfig.base.json --noEmit',
-      'bun test',
-      'shrk release readiness',
-    ],
+    validationCommands: validation.entries,
+    ...(validation.nothingToRun.length > 0 ? { validationNothingToRun: validation.nothingToRun } : {}),
     reviewCheckpoints,
     ...(risk ? { risk } : {}),
     ...(taskRisk ? { taskRisk } : {}),
@@ -297,6 +304,7 @@ export function renderOrchestrationText(plan: IAgentOrchestrationPlan): string {
   for (const p of plan.phases) {
     lines.push(`  ${p.id} — ${p.title}${p.humanApprovalRequired ? ' [HUMAN APPROVAL]' : ''}`);
     for (const c of p.recommendedCommands) lines.push(`    $ ${c}`);
+    for (const n of p.nothingToRun ?? []) lines.push(`    nothing to run — ${n}`);
   }
   lines.push('First command:');
   lines.push(`  $ ${plan.firstCommand}`);
@@ -323,6 +331,7 @@ export function renderOrchestrationMarkdown(plan: IAgentOrchestrationPlan): stri
       for (const c of p.recommendedCommands) lines.push(c);
       lines.push('```');
     }
+    for (const n of p.nothingToRun ?? []) lines.push(`Nothing to run — ${n}`);
     if (p.mcpTools.length > 0) lines.push(`MCP tools: ${p.mcpTools.map((t) => `\`${t}\``).join(', ')}`);
     if (p.expectedArtifacts.length > 0) lines.push(`Artifacts: ${p.expectedArtifacts.join(', ')}`);
     if (p.stopConditions.length > 0) {

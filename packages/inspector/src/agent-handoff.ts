@@ -16,6 +16,7 @@
  * Never writes (the CLI write step is the caller's responsibility).
  */
 
+import { expandGatePlaceholders } from './expand-gate-placeholders.ts';
 import * as nodePath from 'node:path';
 import { readFeatureBundle, type IFeatureBundle } from './feature-bundle.ts';
 import { scanDevSession, DevSessionPlanStatus, type IDevSessionLoad, type IDevSessionState } from './dev-session.ts';
@@ -79,6 +80,8 @@ export interface IAgentHandoffReport {
   currentStatus: string;
   nextSafeCommand: string;
   validationExpectations: readonly string[];
+  /** Why a validation gate has no command here (reasons, never commands). */
+  validationNothingToRun?: readonly string[];
   humanApprovalPoints: readonly string[];
   availableArtifacts: readonly { kind: string; path: string }[];
   safetyNote: string;
@@ -282,12 +285,12 @@ export async function buildAgentHandoff(
       chunked: true,
     });
   }
-  const validationExpectations: string[] = [
-    'bun x tsc -p tsconfig.base.json --noEmit',
-    'bun test',
-    'shrk doctor',
-    'shrk check boundaries',
-  ];
+  const validation = expandGatePlaceholders(
+    ['<gate:typecheck>', '<gate:test>', 'shrk doctor', 'shrk check boundaries'],
+    inspection.workspace,
+  );
+  const validationExpectations: string[] = validation.entries;
+  const validationNothingToRun: string[] = validation.nothingToRun;
   const humanApprovalPoints: string[] = approvals.length > 0 ? approvals : [
     'After plan generation, a human must run `shrk plan review` and `shrk apply --verify-signature`.',
   ];
@@ -323,6 +326,7 @@ export async function buildAgentHandoff(
   lines.push('## Validation expectations');
   lines.push('');
   lines.push(formatList(validationExpectations));
+  for (const n of validationNothingToRun) lines.push(`Nothing to run — ${n}`);
   lines.push('');
   lines.push('## Human approval points');
   lines.push('');
@@ -357,7 +361,7 @@ export async function buildAgentHandoff(
     chunks.push(chunkBody('next-command', 'Next safe command', `\`\`\`\n${next}\n\`\`\``, 1));
     chunks.push(chunkBody('known-context', 'Known context', formatList(knownContext), 2));
     chunks.push(chunkBody('do-not-touch', 'Do not touch', formatList(doNotTouch), 3));
-    chunks.push(chunkBody('validation', 'Validation expectations', formatList(validationExpectations), 4));
+    chunks.push(chunkBody('validation', 'Validation expectations', [formatList(validationExpectations), ...validationNothingToRun.map((n) => `Nothing to run — ${n}`)].join('\n'), 4));
     chunks.push(chunkBody('approvals', 'Human approval points', formatList(humanApprovalPoints), 5));
     chunks.push(chunkBody('relevant-files', 'Relevant files', formatList(relevantFiles), 6));
     chunks.push(chunkBody('relevant-rules', 'Relevant rules', formatList(relevantRules), 7));
@@ -507,6 +511,7 @@ export async function buildAgentHandoff(
     currentStatus: status,
     nextSafeCommand: next,
     validationExpectations,
+    ...(validationNothingToRun.length > 0 ? { validationNothingToRun } : {}),
     humanApprovalPoints,
     availableArtifacts: artifacts,
     safetyNote,

@@ -11,6 +11,8 @@
  *   8. changed-preflight planner picks gates from changed-file shape.
  *   9. entrypoint matrix lists the four classes.
  */
+import { inspectWorkspaceSync } from '@shrkcrft/workspace';
+import { makeRepoFixture } from './ci-toolchain-fixture.ts';
 import { describe, expect, it } from 'bun:test';
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -262,11 +264,16 @@ describe('apply dispatch trace', () => {
 });
 
 describe('changed-preflight planner', () => {
+  const workspace = inspectWorkspaceSync({
+    startDir: makeRepoFixture('npm', { scripts: { test: 'true', typecheck: 'true' } }),
+  });
+
   it('runs boundaries + imports + typecheck when engine src changes', () => {
     const plan = planChangedPreflight({
       projectRoot: '/tmp/r38',
       changedFiles: ['packages/inspector/src/foo.ts'],
       profile: PreflightProfile.Standard,
+      workspace,
     });
     const ran = plan.gates.filter((g) => g.action === PreflightAction.Run).map((g) => g.id);
     expect(ran).toContain('boundaries');
@@ -300,6 +307,7 @@ describe('changed-preflight planner', () => {
       projectRoot: '/tmp/r38',
       changedFiles: ['packages/inspector/src/foo.ts'],
       profile: PreflightProfile.Strict,
+      workspace,
     });
     const safety = plan.gates.find((g) => g.id === 'safety-audit-deep');
     expect(safety?.action).toBe(PreflightAction.Run);

@@ -189,6 +189,7 @@ export function renderImpactText(
   for (const c of impact.suggestedTestCommands.slice(0, 4)) lines.push(`  $ ${c}`);
   lines.push('Suggested verification:');
   for (const c of impact.suggestedValidationCommands.slice(0, 4)) lines.push(`  $ ${c}`);
+  for (const n of impact.suggestedCommandsNothingToRun ?? []) lines.push(`  ${n}`);
   if (impact.suggestedReviewCommands.length > 0) {
     lines.push('Suggested review:');
     for (const c of impact.suggestedReviewCommands.slice(0, 3)) lines.push(`  $ ${c}`);
@@ -305,6 +306,7 @@ export function renderImpactMarkdown(
   lines.push(`## Suggested verification`);
   lines.push('');
   for (const c of impact.suggestedValidationCommands) lines.push(`- \`${c}\``);
+  for (const n of impact.suggestedCommandsNothingToRun ?? []) lines.push(`- ${n}`);
   if (impact.suggestedReviewCommands.length > 0) {
     lines.push('');
     lines.push(`## Suggested review`);

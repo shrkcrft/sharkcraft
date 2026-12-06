@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import type { IDiscoveredPack } from '@shrkcrft/packs';
+import { detectPackageManager, readPackageJson } from '@shrkcrft/workspace';
 import type { ISharkcraftInspection } from './sharkcraft-inspector.ts';
 
 export const PACK_COMPATIBILITY_SCHEMA = 'sharkcraft.pack-compatibility/v1';
@@ -34,12 +35,10 @@ function detectRuntime(): string {
   return 'node';
 }
 
-function detectPackageManager(projectRoot: string): string {
-  if (existsSync(nodePath.join(projectRoot, 'bun.lock')) || existsSync(nodePath.join(projectRoot, 'bun.lockb'))) return 'bun';
-  if (existsSync(nodePath.join(projectRoot, 'pnpm-lock.yaml'))) return 'pnpm';
-  if (existsSync(nodePath.join(projectRoot, 'yarn.lock'))) return 'yarn';
-  if (existsSync(nodePath.join(projectRoot, 'package-lock.json'))) return 'npm';
-  return 'unknown';
+/** THE workspace detector's answer (`packageManager` field, then lockfiles); `unknown` when none or ambiguous. */
+function detectProjectPackageManager(projectRoot: string): string {
+  const pkg = readPackageJson(projectRoot);
+  return detectPackageManager(projectRoot, pkg.ok ? pkg.value : null).manager;
 }
 
 function readSharkcraftVersion(): string {
@@ -91,7 +90,7 @@ export function checkPackCompatibility(
   const compat = manifest?.compatibility ?? {};
   const sharkcraftVersion = readSharkcraftVersion();
   const runtime = detectRuntime();
-  const pm = detectPackageManager(inspection.projectRoot);
+  const pm = detectProjectPackageManager(inspection.projectRoot);
   const profiles = inspection.workspace.profiles ?? [];
 
   const hits: IPackCompatibilityHit[] = [];

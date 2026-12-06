@@ -143,7 +143,7 @@ export const STRICT_TYPESCRIPT: IPreset = definePreset({
     pipelines: [COMMON_PIPELINE_UNIT_TEST],
     docs: { 'overview.md': OVERVIEW_DOC('Strict TypeScript', 'A starter rule pack for projects committed to strict TypeScript. Pair with the boundary-rules from `node-service` / `mcp-server` / `nx-monorepo` as appropriate.') },
   },
-  recommendedNextCommands: ['bun x tsc --noEmit', 'shrk check boundaries'],
+  recommendedNextCommands: ['<gate:typecheck>', 'shrk check boundaries'],
 });
 
 export const NODE_SERVICE: IPreset = definePreset({
@@ -162,7 +162,7 @@ export const NODE_SERVICE: IPreset = definePreset({
     pipelines: [COMMON_PIPELINE_FEATURE_DEV],
     docs: { 'overview.md': OVERVIEW_DOC('Node service', 'Validate external input at handler boundaries; prefer typed errors; keep handlers thin.') },
   },
-  recommendedNextCommands: ['bun test', 'shrk doctor'],
+  recommendedNextCommands: ['<gate:test>', 'shrk doctor'],
 });
 
 export const NPM_PACKAGE: IPreset = definePreset({
@@ -181,7 +181,7 @@ export const NPM_PACKAGE: IPreset = definePreset({
     pipelines: [],
     docs: { 'overview.md': OVERVIEW_DOC('npm package', 'Re-export through `src/index.ts`. Avoid leaking internals. Keep the public surface intentional.') },
   },
-  recommendedNextCommands: ['shrk api-diff capture --output .sharkcraft/api-baseline.json', 'bun x tsc -p . --noEmit'],
+  recommendedNextCommands: ['shrk api-diff capture --output .sharkcraft/api-baseline.json', '<gate:typecheck>'],
 });
 
 // ─── Modern Angular family ─────────────────────────────────────────────────

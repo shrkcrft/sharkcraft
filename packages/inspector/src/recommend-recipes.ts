@@ -37,7 +37,7 @@ export const RECOMMEND_RECIPES: readonly IRecommendRecipe[] = [
     recommendations: [
       { command: 'shrk release readiness --strict', why: 'Confirm release gates.' },
       { command: 'shrk release smoke --scenario all', why: 'Validate the release smoke matrix.' },
-      { command: 'bun run release:preflight', why: 'Run the full preflight.' },
+      { command: '<gate:release-preflight>', why: 'Run the full preflight.' },
     ],
   },
   {

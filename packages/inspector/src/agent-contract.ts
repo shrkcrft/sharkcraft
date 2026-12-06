@@ -28,6 +28,9 @@ import {
   type IContractFileRule,
 } from './contract-file-rule.ts';
 import type { ISharkcraftInspection } from './sharkcraft-inspector.ts';
+import type { IWorkspaceCommandContext } from './i-workspace-command-context.ts';
+import { resolveWorkspaceGates } from './resolve-workspace-gates.ts';
+import { WorkspaceGate } from './workspace-gate.ts';
 
 export const AGENT_CONTRACT_SCHEMA = 'sharkcraft.agent-contract/v1';
 
@@ -61,6 +64,8 @@ export interface IAgentContract {
   allowedCommands: readonly string[];
   forbiddenCommands: readonly string[];
   requiredValidations: readonly string[];
+  /** Gates this repository has no command for, and why (never an invented command). */
+  requiredValidationsNothingToRun?: readonly string[];
   requiredReviews: readonly string[];
   requiredPlanReviews: readonly string[];
   humanApprovalGates: readonly string[];
@@ -302,10 +307,16 @@ function buildAllowedCommands(role: RoleId, intent: IChangeIntent): string[] {
 /** The migration gate: the named migration's plan (there is no migration-readiness verb). */
 const MIGRATION_PLAN_COMMAND = 'shrk migrate plan <id>';
 
-function buildRequiredValidations(intent: IChangeIntent, risk: ITaskRiskReport): string[] {
+function buildRequiredValidations(
+  intent: IChangeIntent,
+  risk: ITaskRiskReport,
+  ws: IWorkspaceCommandContext,
+): { validations: string[]; nothingToRun: string[] } {
   const out = new Set<string>();
-  out.add('bun x tsc -p tsconfig.base.json --noEmit');
-  out.add('bun test');
+  const gates = [WorkspaceGate.Typecheck, WorkspaceGate.Test];
+  if (isReleaseTask(intent)) gates.push(WorkspaceGate.ReleasePreflight);
+  const built = resolveWorkspaceGates(ws, gates);
+  for (const d of built.displays) out.add(d);
   out.add('shrk doctor');
   out.add('shrk check boundaries');
   if (
@@ -319,13 +330,12 @@ function buildRequiredValidations(intent: IChangeIntent, risk: ITaskRiskReport):
     out.add('shrk safety audit --deep');
   }
   if (isReleaseTask(intent)) {
-    out.add('bun run release:preflight');
     out.add('shrk release readiness --strict');
   }
   if (isMigrationTask(intent)) {
     out.add(MIGRATION_PLAN_COMMAND);
   }
-  return [...out];
+  return { validations: [...out], nothingToRun: [...built.nothingToRun] };
 }
 
 function buildRequiredReviews(role: RoleId, intent: IChangeIntent, risk: ITaskRiskReport, hasPublicApi: boolean, hasAdapter: boolean): string[] {
@@ -508,7 +518,11 @@ export async function buildAgentContract(
   const forbiddenFiles = buildForbiddenFiles(role, intent);
   const allowedFilesDetailed = buildAllowedFilesDetailed(files, intent);
   const forbiddenFilesDetailed = buildForbiddenFilesDetailed(role, intent);
-  const requiredValidations = buildRequiredValidations(intent, risk);
+  const { validations: requiredValidations, nothingToRun: requiredNothingToRun } = buildRequiredValidations(
+    intent,
+    risk,
+    inspection.workspace,
+  );
   const requiredReviews = buildRequiredReviews(role, intent, risk, hasPublicApi, hasAdapter);
   const requiredPlanReviews = buildRequiredPlanReviews(intent);
   const humanApprovalGates = buildHumanApprovalGates(role, intent, risk, hasPublicApi);
@@ -549,6 +563,7 @@ export async function buildAgentContract(
     allowedCommands,
     forbiddenCommands,
     requiredValidations,
+    ...(requiredNothingToRun.length > 0 ? { requiredValidationsNothingToRun: requiredNothingToRun } : {}),
     requiredReviews,
     requiredPlanReviews,
     humanApprovalGates,
@@ -585,7 +600,7 @@ export function renderAgentContractText(c: IAgentContract): string {
   out += listLines('Forbidden files', c.forbiddenFiles);
   out += listLines('Allowed commands', c.allowedCommands);
   out += listLines('Forbidden commands', c.forbiddenCommands);
-  out += listLines('Required validations', c.requiredValidations);
+  out += listLines('Required validations', [...c.requiredValidations, ...(c.requiredValidationsNothingToRun ?? [])]);
   out += listLines('Required reviews', c.requiredReviews);
   out += listLines('Required plan reviews', c.requiredPlanReviews);
   out += listLines('Human approval gates', c.humanApprovalGates);
@@ -623,7 +638,7 @@ export function renderAgentContractMarkdown(c: IAgentContract): string {
   out += mdList('Forbidden files', c.forbiddenFiles);
   out += mdList('Allowed commands', c.allowedCommands);
   out += mdList('Forbidden commands', c.forbiddenCommands);
-  out += mdList('Required validations', c.requiredValidations);
+  out += mdList('Required validations', [...c.requiredValidations, ...(c.requiredValidationsNothingToRun ?? [])]);
   out += mdList('Required reviews', c.requiredReviews);
   out += mdList('Required plan reviews', c.requiredPlanReviews);
   out += mdList('Human approval gates', c.humanApprovalGates);

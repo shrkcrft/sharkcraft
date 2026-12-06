@@ -5,6 +5,7 @@ import {
   AssetProvenanceOperation,
   AssetProvenanceSource,
   buildRuleScaffold,
+  expandKnowledgeEntryCommands,
   diagnoseRuleQuality,
   inspectSharkcraft,
   recordProvenance,
@@ -12,6 +13,7 @@ import {
   RuleScaffoldKind,
 } from '@shrkcrft/inspector';
 import { formatRuleCompact, formatRuleFull, formatRulesForAi } from '@shrkcrft/rules';
+import { inspectWorkspace } from '@shrkcrft/workspace';
 import {
   flagBool,
   flagNumber,
@@ -82,7 +84,7 @@ export const rulesGetCommand: ICommandHandler = {
       process.stdout.write(asJson(rule) + '\n');
       return 0;
     }
-    process.stdout.write(formatRuleFull(rule) + '\n');
+    process.stdout.write(formatRuleFull(expandKnowledgeEntryCommands(rule, inspection.workspace)) + '\n');
     return 0;
   },
 };
@@ -115,7 +117,7 @@ export const rulesRelevantCommand: ICommandHandler = {
       return 0;
     }
     if (flagBool(args, 'ai')) {
-      process.stdout.write(formatRulesForAi(rules) + '\n');
+      process.stdout.write(formatRulesForAi(rules.map((r) => expandKnowledgeEntryCommands(r, inspection.workspace))) + '\n');
       return 0;
     }
     process.stdout.write(header(`Relevant rules for: ${task}`));
@@ -163,6 +165,7 @@ export const rulesScaffoldCommand: ICommandHandler = {
     const result = buildRuleScaffold({
       id,
       kind,
+      workspace: await inspectWorkspace({ startDir: resolveCwd(args) }),
       title: flagString(args, 'title') ?? undefined,
       rationale: flagString(args, 'rationale') ?? undefined,
       owner: flagString(args, 'owner') ?? undefined,

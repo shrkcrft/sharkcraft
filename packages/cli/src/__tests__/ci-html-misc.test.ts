@@ -32,6 +32,10 @@ function makeFixture(): string {
     spawnSync('ln', ['-s', join(REPO_ROOT, t), join(root, 'sharkcraft', 'node_modules', '@shrkcrft', n)]);
   }
   writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'h', version: '0.0.0' }));
+  // A lockfile (the manager's evidence) and `shrk` in the repository's own node_modules/.bin.
+  writeFileSync(join(root, 'package-lock.json'), '{}');
+  mkdirSync(join(root, 'node_modules', '.bin'), { recursive: true });
+  writeFileSync(join(root, 'node_modules', '.bin', 'shrk'), '#!/bin/sh\nexit 0\n');
   writeFileSync(
     join(root, 'sharkcraft', 'sharkcraft.config.ts'),
     `export default { projectName: 'h', knowledgeFiles: [], ruleFiles: [], pathFiles: [], templateFiles: [], docsFiles: [] };\n`,
@@ -50,14 +54,26 @@ describe('shrk ci scaffold new flags', () => {
     expect(r.stdout).toContain('require-drift-clean');
   });
 
-  test('--with-node-compat adds the compat:node step', () => {
+  test('--with-node-compat adds the repository\'s own compat:node step', () => {
     const root = makeFixture();
+    writeFileSync(
+      join(root, 'package.json'),
+      JSON.stringify({ name: 'h', version: '0.0.0', scripts: { 'compat:node': 'true' } }),
+    );
     const r = shrk(
       ['ci', 'scaffold', 'github-actions', '--with-node-compat'],
       root,
     );
     expect(r.status).toBe(0);
-    expect(r.stdout).toContain('compat:node');
+    expect(r.stdout).toContain('npm run compat:node > node-compat.json');
+  });
+
+  test('--with-node-compat leaves the step out, and says why, when the repository has no compat:node script', () => {
+    const root = makeFixture();
+    const r = shrk(['ci', 'scaffold', 'github-actions', '--with-node-compat'], root);
+    expect(r.status).toBe(0);
+    expect(r.stdout).not.toContain('compat:node');
+    expect(r.stderr).toContain('compat:node: nothing to run');
   });
 
   test('--with-safety-audit adds the safety audit step', () => {
@@ -82,6 +98,17 @@ describe('shrk ci scaffold new flags', () => {
     expect(consumer.status).toBe(2);
     expect(consumer.stderr).toContain('does not apply to this repository');
     expect(consumer.stdout).not.toContain('shrk commands doctor');
+  });
+
+  test('a --pack-paths value is quoted for the shell in the generated line (N4)', () => {
+    const root = makeFixture();
+    const r = shrk(
+      ['ci', 'scaffold', 'github-actions', '--with-pack-tests', '--pack-paths', 'packs/a b;rm -rf x,packs/ok'],
+      root,
+    );
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain("packs test 'packs/a b;rm -rf x' --load");
+    expect(r.stdout).toContain('packs test packs/ok --load');
   });
 
   test('--with-pack-tests --pack-paths inserts a pack-test step per path', () => {

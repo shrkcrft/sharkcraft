@@ -20,6 +20,7 @@ import {
   unverifiableRemedyGroups,
   type IInspectionDiscovery,
   type IKnowledgeStaleReport,
+  expandKnowledgeEntryCommands,
 } from '@shrkcrft/inspector';
 import {
   ALL_KNOWLEDGE_TYPES,
@@ -417,12 +418,12 @@ export const knowledgeGetCommand: ICommandHandler = {
     // successor must be named with the registry that actually holds it.
     await (await import('../surface/cli-command-resolver.ts')).warmCliReferenceRegistries(inspection);
     const resolveRef = buildKnowledgeRefResolver(inspection);
-    process.stdout.write(formatEntryFull(entry, { resolveRef }) + '\n');
+    process.stdout.write(formatEntryFull(expandKnowledgeEntryCommands(entry, inspection.workspace), { resolveRef }) + '\n');
     if (flagBool(args, 'follow')) {
       const followed = followSupersession(inspection.index, entry, inspection.knowledgeEntries.length);
       if (followed.terminal) {
         process.stdout.write(`\n--- following supersededBy: ${followed.path.join(' → ')} ---\n\n`);
-        process.stdout.write(formatEntryFull(followed.terminal, { resolveRef }) + '\n');
+        process.stdout.write(formatEntryFull(expandKnowledgeEntryCommands(followed.terminal, inspection.workspace), { resolveRef }) + '\n');
       } else {
         process.stderr.write(`--follow: ${followed.reason}\n`);
       }

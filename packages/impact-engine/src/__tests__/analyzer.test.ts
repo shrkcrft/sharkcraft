@@ -110,7 +110,10 @@ describe('analyzeGraphImpact', () => {
       buildFullIndex({ projectRoot: root });
       const r = analyzeGraphImpact(
         { kind: 'files', files: ['packages/alpha/src/index.ts'] },
-        { projectRoot: root },
+        {
+          projectRoot: root,
+          gateCommand: (gate) => (gate === 'test' ? 'npm run test' : 'npm run typecheck'),
+        },
       );
       expect(r.schema).toBe(GRAPH_IMPACT_SCHEMA);
       expect(r.normalizedTargets).toContain('file:packages/alpha/src/index.ts');
@@ -123,7 +126,9 @@ describe('analyzeGraphImpact', () => {
       expect(r.likelyTests.some((t) => t.path?.includes('index.test.ts'))).toBe(true);
       expect(r.affectedPackages).toContain('@demo/beta');
       expect(r.publicApiTouched).toBe(true);
-      expect(r.validationScope).toContain('bun test');
+      // The engine prints no test command of its own: the injected resolver supplies it.
+      expect(r.validationScope).toContain('npm run test');
+      expect(r.validationScope.some((c) => c.startsWith('bun'))).toBe(false);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

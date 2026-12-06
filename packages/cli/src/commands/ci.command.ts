@@ -11,9 +11,13 @@ import {
   renderCiIntegrityMarkdown,
   renderGitlabCiWorkflow,
   renderJenkinsCiWorkflow,
+  buildCiToolchain,
   type CiProviderForAudit,
+  type ICiToolchain,
   type ICiProviderScaffoldOptions,
 } from '@shrkcrft/inspector';
+import { quotePosixArg } from '@shrkcrft/shared';
+import { inspectWorkspace } from '@shrkcrft/workspace';
 import {
   flagBool,
   flagString,
@@ -89,51 +93,51 @@ interface IStep {
   artifact: string;
 }
 
-function buildSteps(inputs: IScaffoldInputs): IStep[] {
+function buildSteps(inputs: IScaffoldInputs, t: ICiToolchain): IStep[] {
   const steps: IStep[] = [];
   if (inputs.withDoctor) {
-    steps.push({ name: 'SharkCraft doctor', command: 'bun run shrk doctor', artifact: 'doctor.log' });
+    steps.push({ name: 'SharkCraft doctor', command: t.shrk(`doctor`), artifact: 'doctor.log' });
   }
   if (inputs.withQuality) {
     const qa = inputs.withDriftGate ? 'quality --ci --require-drift-clean' : 'quality --ci';
-    steps.push({ name: 'SharkCraft quality', command: `bun run shrk ${qa} > quality.json`, artifact: 'quality.json' });
+    steps.push({ name: 'SharkCraft quality', command: t.shrk(`${qa} > quality.json`), artifact: 'quality.json' });
   }
   if (inputs.withReview) {
-    steps.push({ name: 'Build review packet', command: 'bun run shrk review --since origin/main --json > review-packet.json', artifact: 'review-packet.json' });
+    steps.push({ name: 'Build review packet', command: t.shrk(`review --since origin/main --json > review-packet.json`), artifact: 'review-packet.json' });
   }
   if (inputs.withBoundaries) {
     const boundaryFlags = inputs.changedOnly
       ? 'check boundaries --changed-only --json'
       : 'check boundaries --json';
-    steps.push({ name: 'Boundary check', command: `bun run shrk ${boundaryFlags} > boundaries.json`, artifact: 'boundaries.json' });
+    steps.push({ name: 'Boundary check', command: t.shrk(`${boundaryFlags} > boundaries.json`), artifact: 'boundaries.json' });
   }
   if (inputs.withSelfConfigDoctor) {
-    steps.push({ name: 'Self-config doctor', command: 'bun run shrk self-config doctor --json > self-config-doctor.json', artifact: 'self-config-doctor.json' });
+    steps.push({ name: 'Self-config doctor', command: t.shrk(`self-config doctor --json > self-config-doctor.json`), artifact: 'self-config-doctor.json' });
   }
   if (inputs.withPackSignatureStatus) {
-    steps.push({ name: 'Pack signature status', command: 'bun run shrk packs signature-status --json > pack-signature-status.json', artifact: 'pack-signature-status.json' });
+    steps.push({ name: 'Pack signature status', command: t.shrk(`packs signature-status --json > pack-signature-status.json`), artifact: 'pack-signature-status.json' });
   }
   if (inputs.withCoverage) {
-    steps.push({ name: 'Coverage report', command: 'bun run shrk coverage --json > coverage.json', artifact: 'coverage.json' });
+    steps.push({ name: 'Coverage report', command: t.shrk(`coverage --json > coverage.json`), artifact: 'coverage.json' });
   }
   if (inputs.withAgentTests) {
-    steps.push({ name: 'Agent contract tests', command: 'bun run shrk test agent --json > agent-tests.json', artifact: 'agent-tests.json' });
+    steps.push({ name: 'Agent contract tests', command: t.shrk(`test agent --json > agent-tests.json`), artifact: 'agent-tests.json' });
   }
   if (inputs.withDrift && !inputs.withDriftGate) {
-    steps.push({ name: 'Drift report', command: 'bun run shrk drift --json > drift.json', artifact: 'drift.json' });
+    steps.push({ name: 'Drift report', command: t.shrk(`drift --json > drift.json`), artifact: 'drift.json' });
   }
   if (inputs.withBaseline) {
     // `quality baseline …` was removed; the committed-ledger drift gate is
     // `baseline check` (two-way: a lost entry fails like a gained one).
-    steps.push({ name: 'Baseline check', command: 'bun run shrk baseline check --json > baseline-check.json', artifact: 'baseline-check.json' });
+    steps.push({ name: 'Baseline check', command: t.shrk(`baseline check --json > baseline-check.json`), artifact: 'baseline-check.json' });
   }
   if (inputs.withPolicy) {
-    steps.push({ name: 'Policy check', command: 'bun run shrk policy check --json > policy.json', artifact: 'policy.json' });
+    steps.push({ name: 'Policy check', command: t.shrk(`policy check --json > policy.json`), artifact: 'policy.json' });
   }
   if (inputs.withPolicySnapshotGate) {
     steps.push({
       name: 'Policy snapshot gate',
-      command: 'bun run shrk policy snapshot --all --gate --json > policy-snapshots.json',
+      command: t.shrk(`policy snapshot --all --gate --json > policy-snapshots.json`),
       artifact: 'policy-snapshots.json',
     });
   }
@@ -141,46 +145,52 @@ function buildSteps(inputs: IScaffoldInputs): IStep[] {
     steps.push({
       name: 'Impact since origin/main',
       command:
-        'mkdir -p .sharkcraft/reports && bun run shrk impact --since origin/main --format json > .sharkcraft/reports/impact.json || true',
+        `mkdir -p .sharkcraft/reports && ${t.shrk(`impact --since origin/main --format json > .sharkcraft/reports/impact.json || true`)}`,
       artifact: '.sharkcraft/reports/impact.json',
     });
   }
   if (inputs.withBundleReplay) {
     steps.push({
       name: 'Bundle replay (all)',
-      command: 'bun run shrk bundle replay --all --report --html || true',
+      command: t.shrk(`bundle replay --all --report --html || true`),
       artifact: '.sharkcraft/reports/bundle-replay-all.md',
     });
   }
   if (inputs.withReportSite) {
     steps.push({
       name: 'Static report site',
-      command: 'bun run shrk report site --output .sharkcraft/reports/site || true',
+      command: t.shrk(`report site --output .sharkcraft/reports/site || true`),
       artifact: '.sharkcraft/reports/site/index.html',
     });
   }
   if (inputs.withOwners) {
-    steps.push({ name: 'Owners list', command: 'bun run shrk owners list --json > owners.json', artifact: 'owners.json' });
+    steps.push({ name: 'Owners list', command: t.shrk(`owners list --json > owners.json`), artifact: 'owners.json' });
   }
   if (inputs.withTestImpact) {
-    steps.push({ name: 'Test impact', command: 'bun run shrk tests impact --json > test-impact.json', artifact: 'test-impact.json' });
+    steps.push({ name: 'Test impact', command: t.shrk(`tests impact --json > test-impact.json`), artifact: 'test-impact.json' });
   }
   if (inputs.withDashboardE2e) {
-    steps.push({ name: 'Dashboard E2E', command: 'bun run test:e2e:dashboard', artifact: 'dashboard-e2e.log' });
+    const e2e = t.script('test:e2e:dashboard');
+    // A repository without that script gets no such step.
+    if (e2e !== undefined) steps.push({ name: 'Dashboard E2E', command: e2e, artifact: 'dashboard-e2e.log' });
   }
   if (inputs.withSafetyAudit) {
-    steps.push({ name: 'Safety audit', command: 'bun run shrk safety audit --json > safety-audit.json', artifact: 'safety-audit.json' });
+    steps.push({ name: 'Safety audit', command: t.shrk(`safety audit --json > safety-audit.json`), artifact: 'safety-audit.json' });
   }
   if (inputs.withCommandDoctor) {
-    steps.push({ name: 'Command doctor', command: 'bun run shrk commands doctor --json > commands-doctor.json', artifact: 'commands-doctor.json' });
+    steps.push({ name: 'Command doctor', command: t.shrk(`commands doctor --json > commands-doctor.json`), artifact: 'commands-doctor.json' });
   }
   if (inputs.withNodeCompat) {
-    steps.push({ name: 'Node compatibility', command: 'bun run compat:node > node-compat.json', artifact: 'node-compat.json' });
+    const compat = t.script('compat:node');
+    // A repository without a `compat:node` script gets no such step (the reason is printed by the caller).
+    if (compat !== undefined) {
+      steps.push({ name: 'Node compatibility', command: `${compat} > node-compat.json`, artifact: 'node-compat.json' });
+    }
   }
   if (inputs.withPackTests && inputs.packPaths.length > 0) {
     for (const p of inputs.packPaths) {
       const slug = p.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').slice(0, 32) || 'pack';
-      steps.push({ name: `Pack test (${slug})`, command: `bun run shrk packs test ${p} --load --json > pack-test-${slug}.json`, artifact: `pack-test-${slug}.json` });
+      steps.push({ name: `Pack test (${slug})`, command: t.shrk(`packs test ${quotePosixArg(p)} --load --json > pack-test-${slug}.json`), artifact: `pack-test-${slug}.json` });
     }
   }
   // Integrity gates.
@@ -188,7 +198,7 @@ function buildSteps(inputs: IScaffoldInputs): IStep[] {
     steps.push({
       name: 'Knowledge stale-check (CI)',
       command:
-        'mkdir -p .sharkcraft/reports && bun run shrk knowledge stale-check --ci --format json > .sharkcraft/reports/knowledge-stale.json',
+        `mkdir -p .sharkcraft/reports && ${t.shrk(`knowledge stale-check --ci --format json > .sharkcraft/reports/knowledge-stale.json`)}`,
       artifact: '.sharkcraft/reports/knowledge-stale.json',
     });
   }
@@ -196,14 +206,14 @@ function buildSteps(inputs: IScaffoldInputs): IStep[] {
     steps.push({
       name: 'Template drift (CI)',
       command:
-        'mkdir -p .sharkcraft/reports && bun run shrk templates drift --ci --format json > .sharkcraft/reports/template-drift.json',
+        `mkdir -p .sharkcraft/reports && ${t.shrk(`templates drift --ci --format json > .sharkcraft/reports/template-drift.json`)}`,
       artifact: '.sharkcraft/reports/template-drift.json',
     });
   }
   return steps;
 }
 
-function githubYaml(steps: IStep[], inputs?: IScaffoldInputs): string {
+function githubYaml(steps: IStep[], t: ICiToolchain, inputs?: IScaffoldInputs): string {
   const lines: string[] = [];
   lines.push('# .github/workflows/sharkcraft.yml');
   lines.push('name: SharkCraft');
@@ -224,8 +234,8 @@ function githubYaml(steps: IStep[], inputs?: IScaffoldInputs): string {
   lines.push('      - uses: actions/checkout@v4');
   lines.push('        with:');
   lines.push('          fetch-depth: 0');
-  lines.push('      - uses: oven-sh/setup-bun@v1');
-  lines.push('      - run: bun install');
+  lines.push(...t.githubSetup);
+  for (const c of [...t.prepare, t.install]) lines.push(`      - run: ${c}`);
   for (const s of steps) {
     lines.push(`      - name: ${s.name}`);
     // Small-repo quickstart should not fail builds on missing advanced
@@ -262,7 +272,7 @@ function githubYaml(steps: IStep[], inputs?: IScaffoldInputs): string {
   return lines.join('\n') + '\n';
 }
 
-function gitlabYaml(steps: IStep[], inputs?: IScaffoldInputs): string {
+function gitlabYaml(steps: IStep[], t: ICiToolchain, inputs?: IScaffoldInputs): string {
   if (inputs) {
     // Use the richer staged scaffold from @shrkcrft/inspector.
     return renderGitlabCiWorkflow({
@@ -274,15 +284,16 @@ function gitlabYaml(steps: IStep[], inputs?: IScaffoldInputs): string {
       withReportSite: inputs.withReportSite,
       withBundleReplay: inputs.withBundleReplay,
       withNodeCompat: inputs.withNodeCompat,
+      toolchain: t,
     });
   }
   const lines: string[] = [];
   lines.push('# .gitlab-ci.yml');
   lines.push('sharkcraft:');
-  lines.push('  image: oven/bun:1.1');
+  lines.push(`  image: ${t.image}`);
   lines.push('  stage: test');
   lines.push('  script:');
-  lines.push('    - bun install');
+  for (const c of [...t.prepare, t.install]) lines.push(`    - ${c}`);
   for (const s of steps) {
     lines.push(`    - ${s.command}`);
   }
@@ -295,17 +306,17 @@ function gitlabYaml(steps: IStep[], inputs?: IScaffoldInputs): string {
   return lines.join('\n') + '\n';
 }
 
-function circleciYaml(steps: IStep[]): string {
+function circleciYaml(steps: IStep[], t: ICiToolchain): string {
   const lines: string[] = [];
   lines.push('# .circleci/config.yml');
   lines.push("version: '2.1'");
   lines.push('jobs:');
   lines.push('  sharkcraft:');
   lines.push('    docker:');
-  lines.push('      - image: oven/bun:1.1');
+  lines.push(`      - image: ${t.image}`);
   lines.push('    steps:');
   lines.push('      - checkout');
-  lines.push('      - run: bun install');
+  for (const c of [...t.prepare, t.install]) lines.push(`      - run: ${c}`);
   for (const s of steps) {
     lines.push(`      - run:`);
     lines.push(`          name: ${s.name}`);
@@ -322,7 +333,7 @@ function circleciYaml(steps: IStep[]): string {
   return lines.join('\n') + '\n';
 }
 
-function bitbucketYaml(steps: IStep[], inputs?: IScaffoldInputs): string {
+function bitbucketYaml(steps: IStep[], t: ICiToolchain, inputs?: IScaffoldInputs): string {
   if (inputs) {
     return renderBitbucketCiWorkflow({
       withQuality: inputs.withQuality,
@@ -333,17 +344,18 @@ function bitbucketYaml(steps: IStep[], inputs?: IScaffoldInputs): string {
       withReportSite: inputs.withReportSite,
       withBundleReplay: inputs.withBundleReplay,
       withNodeCompat: inputs.withNodeCompat,
+      toolchain: t,
     });
   }
   const lines: string[] = [];
   lines.push('# bitbucket-pipelines.yml');
-  lines.push('image: oven/bun:1.1');
+  lines.push(`image: ${t.image}`);
   lines.push('pipelines:');
   lines.push('  default:');
   lines.push('    - step:');
   lines.push('        name: SharkCraft');
   lines.push('        script:');
-  lines.push('          - bun install');
+  for (const c of [...t.prepare, t.install]) lines.push(`          - ${c}`);
   for (const s of steps) lines.push(`          - ${s.command}`);
   if (steps.length > 0) {
     lines.push('        artifacts:');
@@ -352,7 +364,7 @@ function bitbucketYaml(steps: IStep[], inputs?: IScaffoldInputs): string {
   return lines.join('\n') + '\n';
 }
 
-function azureYaml(steps: IStep[]): string {
+function azureYaml(steps: IStep[], t: ICiToolchain): string {
   const lines: string[] = [];
   lines.push('# azure-pipelines.yml');
   lines.push('trigger:');
@@ -360,12 +372,14 @@ function azureYaml(steps: IStep[]): string {
   lines.push('pool:');
   lines.push('  vmImage: ubuntu-latest');
   lines.push('steps:');
-  lines.push('  - script: curl -fsSL https://bun.sh/install | bash');
-  lines.push('    displayName: Install Bun');
-  lines.push('  - script: ~/.bun/bin/bun install');
-  lines.push('    displayName: Install deps');
+  // The shared setup lines are indented for a job's `steps:`; this flat file's are 8 columns shallower.
+  lines.push(...t.azureSetup.map((l) => l.slice(8)));
+  for (const c of [...t.prepare, t.install]) {
+    lines.push(`  - script: ${c}`);
+    lines.push(`    displayName: ${c}`);
+  }
   for (const s of steps) {
-    lines.push(`  - script: ~/.bun/bin/${s.command}`);
+    lines.push(`  - script: ${s.command}`);
     lines.push(`    displayName: ${s.name}`);
   }
   for (const s of steps) {
@@ -376,7 +390,7 @@ function azureYaml(steps: IStep[]): string {
   return lines.join('\n') + '\n';
 }
 
-function jenkinsFile(_steps: IStep[], inputs?: IScaffoldInputs): string {
+function jenkinsFile(_steps: IStep[], t: ICiToolchain, inputs?: IScaffoldInputs): string {
   if (!inputs) return '// (no inputs)\n';
   const opts: ICiProviderScaffoldOptions = {
     withQuality: inputs.withQuality,
@@ -387,11 +401,12 @@ function jenkinsFile(_steps: IStep[], inputs?: IScaffoldInputs): string {
     withReportSite: inputs.withReportSite,
     withBundleReplay: inputs.withBundleReplay,
     withNodeCompat: inputs.withNodeCompat,
+    toolchain: t,
   };
   return renderJenkinsCiWorkflow(opts);
 }
 
-function azureFromInputs(_steps: IStep[], inputs?: IScaffoldInputs): string {
+function azureFromInputs(_steps: IStep[], t: ICiToolchain, inputs?: IScaffoldInputs): string {
   if (!inputs) return '# (no inputs)\n';
   const opts: ICiProviderScaffoldOptions = {
     withQuality: inputs.withQuality,
@@ -402,6 +417,7 @@ function azureFromInputs(_steps: IStep[], inputs?: IScaffoldInputs): string {
     withReportSite: inputs.withReportSite,
     withBundleReplay: inputs.withBundleReplay,
     withNodeCompat: inputs.withNodeCompat,
+    toolchain: t,
   };
   return renderAzureCiWorkflow(opts);
 }
@@ -414,7 +430,7 @@ function azureFromInputs(_steps: IStep[], inputs?: IScaffoldInputs): string {
 // (tests / pack consumers), but the CLI no longer routes to them.
 const PROVIDERS: Record<
   string,
-  { defaultPath: string; build: (steps: IStep[], inputs?: IScaffoldInputs) => string }
+  { defaultPath: string; build: (steps: IStep[], t: ICiToolchain, inputs?: IScaffoldInputs) => string }
 > = {
   'github-actions': { defaultPath: '.github/workflows/sharkcraft.yml', build: githubYaml },
   gitlab: { defaultPath: '.gitlab-ci.yml', build: gitlabYaml },
@@ -633,8 +649,19 @@ export const ciCommand: ICommandHandler = {
       prComment: wantPrComment && target === 'github-actions',
       packPaths: packPathsList,
     };
-    const steps = buildSteps(inputs);
-    let body = PROVIDERS[target]!.build(steps, inputs);
+    // Every command in the file is the repository's own: its package manager's
+    // install, and the way it runs shrk. Where there is none, say why and write nothing.
+    const toolchain = buildCiToolchain(await inspectWorkspace({ startDir: cwd }));
+    if (!toolchain.ok) {
+      process.stderr.write(`Nothing to scaffold: ${toolchain.reason}.\n`);
+      return 1;
+    }
+    const t = toolchain.toolchain;
+    if (inputs.withNodeCompat) {
+      for (const n of t.nothingToRun) process.stderr.write(`${n}\n`);
+    }
+    const steps = buildSteps(inputs, t);
+    let body = PROVIDERS[target]!.build(steps, t, inputs);
     // --polyglot appends per-language jobs to the rendered
     // workflow. All providers are supported.
     if (flagBool(args, 'polyglot')) {

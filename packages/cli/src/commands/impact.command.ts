@@ -19,7 +19,9 @@ import {
   type IFuzzyImpactResolution,
   type IImpactAnalysis,
   type ImpactGraphFormat,
+  expandGatePlaceholders,
 } from '@shrkcrft/inspector';
+import { inspectWorkspace } from '@shrkcrft/workspace';
 import {
   emptySelectionExit,
   flagBool,
@@ -175,6 +177,8 @@ interface ICodemodPlan {
   safeNotes: readonly string[];
   unsafeNotes: readonly string[];
   testRecommendations: readonly string[];
+  /** Why a test / typecheck gate has no command here (reasons, never commands). */
+  testRecommendationsNothingToRun?: readonly string[];
   codemodStarterMetadata: {
     language: 'typescript';
     dialect: 'codemod' | 'ts-morph' | 'jscodeshift';
@@ -185,11 +189,11 @@ interface ICodemodPlan {
 const VALID_PLAN_FORMATS = new Set(['codemod', 'ts-morph', 'jscodeshift']);
 
 function tsMorphStarter(plan: ICodemodPlan): string {
-  return `// Codemod starter (ts-morph dialect). TODO bodies only — humans/external\n// tools fill the operations in. Affected files / symbols are pinned by\n// the impact analysis at generation time.\n//\n// Task: ${plan.task || '(unspecified)'}\n//\n// Usage:\n//   bun add -d ts-morph\n//   bun run codemod.ts\n\nimport { Project } from 'ts-morph';\n\nconst project = new Project({ tsConfigFilePath: 'tsconfig.base.json' });\n\nconst affectedFiles = ${JSON.stringify(plan.affectedFiles, null, 2)};\nconst symbols = ${JSON.stringify(plan.symbols, null, 2)};\n\nfor (const relPath of affectedFiles) {\n  const sourceFile = project.getSourceFile(relPath);\n  if (!sourceFile) continue;\n  // TODO: apply operations for symbols ${plan.symbols.join(', ') || '(none)'}\n}\n\nproject.saveSync();\n`;
+  return `// Codemod starter (ts-morph dialect). TODO bodies only — humans/external\n// tools fill the operations in. Affected files / symbols are pinned by\n// the impact analysis at generation time.\n//\n// Task: ${plan.task || '(unspecified)'}\n//\n// Usage:\n//   install ts-morph as a dev dependency with your package manager, then\n//   run this file with your TypeScript runner\n\nimport { Project } from 'ts-morph';\n\nconst project = new Project({ tsConfigFilePath: 'tsconfig.base.json' });\n\nconst affectedFiles = ${JSON.stringify(plan.affectedFiles, null, 2)};\nconst symbols = ${JSON.stringify(plan.symbols, null, 2)};\n\nfor (const relPath of affectedFiles) {\n  const sourceFile = project.getSourceFile(relPath);\n  if (!sourceFile) continue;\n  // TODO: apply operations for symbols ${plan.symbols.join(', ') || '(none)'}\n}\n\nproject.saveSync();\n`;
 }
 
 function jscodeshiftStarter(plan: ICodemodPlan): string {
-  return `// Codemod starter (jscodeshift dialect). TODO bodies only.\n//\n// Task: ${plan.task || '(unspecified)'}\n//\n// Usage:\n//   bun add -d jscodeshift\n//   bunx jscodeshift -t codemod.ts <files>\n\nimport type { Transform } from 'jscodeshift';\n\nconst affectedFiles = ${JSON.stringify(plan.affectedFiles, null, 2)};\nconst symbols = ${JSON.stringify(plan.symbols, null, 2)};\n\nconst transform: Transform = (file, api) => {\n  const j = api.jscodeshift;\n  const root = j(file.source);\n  // TODO: apply operations for symbols ${plan.symbols.join(', ') || '(none)'}\n  return root.toSource();\n};\n\nexport default transform;\n`;
+  return `// Codemod starter (jscodeshift dialect). TODO bodies only.\n//\n// Task: ${plan.task || '(unspecified)'}\n//\n// Usage:\n//   install jscodeshift as a dev dependency with your package manager, then\n//   run it with this file as the transform over the affected files\n\nimport type { Transform } from 'jscodeshift';\n\nconst affectedFiles = ${JSON.stringify(plan.affectedFiles, null, 2)};\nconst symbols = ${JSON.stringify(plan.symbols, null, 2)};\n\nconst transform: Transform = (file, api) => {\n  const j = api.jscodeshift;\n  const root = j(file.source);\n  // TODO: apply operations for symbols ${plan.symbols.join(', ') || '(none)'}\n  return root.toSource();\n};\n\nexport default transform;\n`;
 }
 
 function plainStarter(plan: ICodemodPlan): string {
@@ -239,6 +243,10 @@ async function emitCodemodPlan(opts: {
     files,
   }));
 
+  const testRecs = expandGatePlaceholders(
+    ['<gate:test>', '<gate:typecheck>', 'shrk check boundaries --changed-only'],
+    await inspectWorkspace({ startDir: opts.cwd }),
+  );
   let starterPath: string | null = null;
   let starterBody: string | null = null;
   const plan: ICodemodPlan = {
@@ -252,18 +260,15 @@ async function emitCodemodPlan(opts: {
     suggestedOperationCategories: ['rename', 'inline', 'extract', 'move', 'replace'],
     safeNotes: [
       'preserve formatting — codemods that emit prettier-incompatible output are rejected at review',
-      'always run `bun test` after applying the codemod',
+      'always run the repository\'s tests after applying the codemod',
       'commit the codemod script alongside the changes for replay',
     ],
     unsafeNotes:
       affectedFiles.length > 50
         ? [`large blast radius: ${affectedFiles.length} files — split the codemod into batches`]
         : [],
-    testRecommendations: [
-      'bun test',
-      'bun x tsc -p tsconfig.base.json --noEmit',
-      'shrk check boundaries --changed-only',
-    ],
+    testRecommendations: testRecs.entries,
+    ...(testRecs.nothingToRun.length > 0 ? { testRecommendationsNothingToRun: testRecs.nothingToRun } : {}),
     codemodStarterMetadata: {
       language: 'typescript',
       dialect,

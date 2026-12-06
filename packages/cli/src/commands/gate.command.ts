@@ -6,6 +6,8 @@ import {
   settleQualityGateReport,
 } from '@shrkcrft/quality-gates';
 import { ArchReportStore, archStoreMissing, runArchCheck } from '@shrkcrft/architecture-guard';
+import { buildCiToolchain, type ICiToolchain } from '@shrkcrft/inspector';
+import { inspectWorkspace } from '@shrkcrft/workspace';
 import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import {
@@ -182,7 +184,8 @@ export const gateCommand: ICommandHandler = {
   },
 };
 
-const GITHUB_WORKFLOW = `name: shrk gate
+function githubWorkflow(t: ICiToolchain): string {
+  return `name: shrk gate
 
 on:
   pull_request:
@@ -198,17 +201,16 @@ jobs:
         with:
           fetch-depth: 0  # full history so 'shrk impact --since main' works
 
-      - name: Setup bun
-        uses: oven-sh/setup-bun@v2
+${[...t.githubSetup, ...t.prepare.map((c) => `      - run: ${c}`)].join('\n')}
 
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        run: ${t.install}
 
       - name: Index code-intelligence graph
-        run: bunx shrk graph index
+        run: ${t.shrk('graph index')}
 
       - name: Run shrk gate
-        run: bunx shrk gate --since origin/main --strict --markdown --output gate-report.md
+        run: ${t.shrk('gate --since origin/main --strict --markdown --output gate-report.md')}
 
       - name: Upload gate report
         if: always()
@@ -226,8 +228,10 @@ jobs:
           header: shrk-gate
           path: gate-report.md
 `;
+}
 
-const HUSKY_PRE_COMMIT = `#!/usr/bin/env sh
+function huskyPreCommit(t: ICiToolchain): string {
+  return `#!/usr/bin/env sh
 # shrk gate pre-commit hook (husky-compatible).
 #
 # Re-indexes the code graph from staged files only, then runs the
@@ -238,11 +242,13 @@ const HUSKY_PRE_COMMIT = `#!/usr/bin/env sh
 
 set -e
 
-bunx shrk graph index --changed
-bunx shrk gate --strict
+${t.shrk('graph index --changed')}
+${t.shrk('gate --strict')}
 `;
+}
 
-const RAW_PRE_COMMIT = `#!/usr/bin/env sh
+function rawPreCommit(t: ICiToolchain): string {
+  return `#!/usr/bin/env sh
 # shrk gate pre-commit hook (raw .git/hooks variant).
 #
 # Symlink or copy this file into .git/hooks/pre-commit:
@@ -250,11 +256,13 @@ const RAW_PRE_COMMIT = `#!/usr/bin/env sh
 # (or just \`cp scripts/pre-commit .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit\`).
 set -e
 
-bunx shrk graph index --changed
-bunx shrk gate --strict
+${t.shrk('graph index --changed')}
+${t.shrk('gate --strict')}
 `;
+}
 
-const GENERIC_SCRIPT = `#!/usr/bin/env bash
+function genericScript(t: ICiToolchain): string {
+  return `#!/usr/bin/env bash
 # Generic CI runner for shrk gate. Copy / adapt for your provider.
 #
 # Usage:
@@ -266,32 +274,38 @@ const GENERIC_SCRIPT = `#!/usr/bin/env bash
 set -euo pipefail
 
 # Ensure the code-intelligence graph is fresh.
-bunx shrk graph index
+${t.shrk('graph index')}
 
 # Run the aggregator. --strict turns warn into fail; drop it if you
 # prefer to surface warnings without blocking merge.
-bunx shrk gate \\
+${t.shrk('gate')} \\
   --since "\${BASE_REF:-origin/main}" \\
   --strict \\
   --markdown \\
   --output gate-report.md
 `;
+}
 
 async function runGateScaffoldHook(args: ParsedArgs): Promise<number> {
   const cwd = resolveCwd(args);
   const wantJson = flagBool(args, 'json');
   const provider = flagString(args, 'provider') ?? 'husky';
   const force = flagBool(args, 'force');
+  const toolchain = buildCiToolchain(await inspectWorkspace({ startDir: cwd }));
+  if (!toolchain.ok) {
+    process.stderr.write(`Nothing to scaffold: ${toolchain.reason}.\n`);
+    return 1;
+  }
   let target: string;
   let body: string;
   switch (provider) {
     case 'husky':
       target = nodePath.join(cwd, '.husky', 'pre-commit');
-      body = HUSKY_PRE_COMMIT;
+      body = huskyPreCommit(toolchain.toolchain);
       break;
     case 'raw':
       target = nodePath.join(cwd, 'scripts', 'pre-commit');
-      body = RAW_PRE_COMMIT;
+      body = rawPreCommit(toolchain.toolchain);
       break;
     default:
       process.stderr.write(`Unknown --provider "${provider}". Use husky | raw.\n`);
@@ -333,16 +347,21 @@ async function runGateScaffoldCi(args: ParsedArgs): Promise<number> {
   const wantJson = flagBool(args, 'json');
   const provider = flagString(args, 'provider') ?? 'github';
   const force = flagBool(args, 'force');
+  const toolchain = buildCiToolchain(await inspectWorkspace({ startDir: cwd }));
+  if (!toolchain.ok) {
+    process.stderr.write(`Nothing to scaffold: ${toolchain.reason}.\n`);
+    return 1;
+  }
   let target: string;
   let body: string;
   switch (provider) {
     case 'github':
       target = nodePath.join(cwd, '.github', 'workflows', 'shrk-gate.yml');
-      body = GITHUB_WORKFLOW;
+      body = githubWorkflow(toolchain.toolchain);
       break;
     case 'generic':
       target = nodePath.join(cwd, 'scripts', 'shrk-gate.sh');
-      body = GENERIC_SCRIPT;
+      body = genericScript(toolchain.toolchain);
       break;
     default:
       process.stderr.write(`Unknown --provider "${provider}". Use github | generic.\n`);

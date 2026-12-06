@@ -1,14 +1,23 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
   statSync,
+  writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gateCommand } from '../commands/gate.command.ts';
+
+/** The scaffolds run `shrk` from the repository's own node_modules/.bin. */
+function installShrkBin(root: string): void {
+  writeFileSync(join(root, 'package-lock.json'), '{}');
+  mkdirSync(join(root, 'node_modules', '.bin'), { recursive: true });
+  writeFileSync(join(root, 'node_modules', '.bin', 'shrk'), '#!/bin/sh\nexit 0\n');
+}
 
 function makeArgs(positional: string[], cwd: string): {
   positional: string[];
@@ -44,6 +53,7 @@ describe('shrk gate scaffold-ci', () => {
   let root: string;
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), 'shrk-gate-scaffold-'));
+    installShrkBin(root);
   });
   afterEach(() => rmSync(root, { recursive: true, force: true }));
 
@@ -59,7 +69,7 @@ describe('shrk gate scaffold-ci', () => {
     expect(existsSync(target)).toBe(true);
     const body = readFileSync(target, 'utf8');
     expect(body).toContain('name: shrk gate');
-    expect(body).toContain('bunx shrk gate');
+    expect(body).toContain('npm exec --no -- shrk gate');
     expect(body).toContain('--markdown');
   });
 
@@ -118,6 +128,7 @@ describe('shrk gate scaffold-hook', () => {
   let root: string;
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), 'shrk-gate-hook-'));
+    installShrkBin(root);
   });
   afterEach(() => rmSync(root, { recursive: true, force: true }));
 
@@ -132,8 +143,8 @@ describe('shrk gate scaffold-hook', () => {
     const target = join(root, '.husky', 'pre-commit');
     expect(existsSync(target)).toBe(true);
     const body = readFileSync(target, 'utf8');
-    expect(body).toContain('bunx shrk graph index --changed');
-    expect(body).toContain('bunx shrk gate --strict');
+    expect(body).toContain('npm exec --no -- shrk graph index --changed');
+    expect(body).toContain('npm exec --no -- shrk gate --strict');
     expect(statSync(target).mode & 0o100).toBe(0o100);
   });
 

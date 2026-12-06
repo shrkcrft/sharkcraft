@@ -200,21 +200,21 @@ export const createHealingPlanTool: IToolDefinition = {
     },
     additionalProperties: false,
   },
-  async handler(input) {
+  async handler(input, ctx) {
     if (typeof input['errorText'] === 'string' && (input['errorText'] as string).length > 0) {
-      return { data: buildHealingPlanFromError(input['errorText'] as string) };
+      return { data: buildHealingPlanFromError(input['errorText'] as string, ctx.inspection.workspace) };
     }
     if (typeof input['filePath'] === 'string' && (input['filePath'] as string).length > 0) {
-      return { data: buildHealingPlanFromFile(input['filePath'] as string) };
+      return { data: buildHealingPlanFromFile(input['filePath'] as string, ctx.inspection.workspace) };
     }
     if (typeof input['reportPath'] === 'string' && (input['reportPath'] as string).length > 0) {
-      return { data: buildHealingPlanFromReport(input['reportPath'] as string) };
+      return { data: buildHealingPlanFromReport(input['reportPath'] as string, ctx.inspection.workspace) };
     }
     if (typeof input['command'] === 'string' && (input['command'] as string).length > 0) {
       const cmd = input['command'] as string;
       const code = typeof input['exitCode'] === 'number' ? (input['exitCode'] as number) : 1;
       const stderr = typeof input['stderrText'] === 'string' ? (input['stderrText'] as string) : '';
-      return { data: buildHealingPlanFromCommand(cmd, code, stderr) };
+      return { data: buildHealingPlanFromCommand(cmd, code, stderr, ctx.inspection.workspace) };
     }
     return {
       isError: true,

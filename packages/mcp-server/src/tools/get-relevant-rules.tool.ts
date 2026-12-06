@@ -1,3 +1,4 @@
+import { expandKnowledgeEntriesCommands } from '@shrkcrft/inspector';
 import type { IToolDefinition } from '../server/tool-definition.ts';
 import { formatRulesForAi } from '@shrkcrft/rules';
 
@@ -33,7 +34,8 @@ export const getRelevantRulesTool: IToolDefinition = {
         content: r.content,
         actionHints: r.actionHints,
       })),
-      text: formatRulesForAi(rules),
+      // A "run this" surface: every command text is expanded; plain pack text is marked not-checked.
+      text: formatRulesForAi(expandKnowledgeEntriesCommands(rules, ctx.inspection.workspace, { all: true })),
     };
   },
 };

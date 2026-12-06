@@ -1,8 +1,24 @@
+import { inspectWorkspaceSync } from '@shrkcrft/workspace';
+import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { describe, expect, test } from 'bun:test';
 import * as nodePath from 'node:path';
 import { inspectSharkcraft } from '@shrkcrft/inspector';
 import { ALL_TOOLS } from '../tools/index.ts';
 // DX#4 — `ALL_TOOLS_FOR_AUDIT` deleted; audit view is by-construction.
+
+/** An npm repository (lockfile + package.json), with or without a `shrk` binary in node_modules/.bin. */
+function makeRepoFixture(_manager: 'npm', options: { shrkBin?: boolean } = {}): string {
+  const root = mkdtempSync(nodePath.join(tmpdir(), 'shrk-mcp-ci-'));
+  writeFileSync(nodePath.join(root, 'package-lock.json'), '{}');
+  writeFileSync(nodePath.join(root, 'package.json'), JSON.stringify({ name: 'fixture', scripts: { test: 'true' } }));
+  if (options.shrkBin !== false) {
+    mkdirSync(nodePath.join(root, 'node_modules', '.bin'), { recursive: true });
+    writeFileSync(nodePath.join(root, 'node_modules', '.bin', 'shrk'), '#!/bin/sh\nexit 0\n');
+    chmodSync(nodePath.join(root, 'node_modules', '.bin', 'shrk'), 0o755);
+  }
+  return root;
+}
 
 const DOGFOOD_CWD = nodePath.resolve(__dirname, '../../../../examples/dogfood-target');
 
@@ -29,10 +45,18 @@ describe('r14 MCP tools', () => {
 
   test('get_ci_scaffold_preview supports gitlab and bitbucket', async () => {
     const tool = ALL_TOOLS.find((t) => t.name === 'get_ci_scaffold_preview')!;
-    const gitlab = await tool.handler({ provider: 'gitlab', withQuality: true }, {} as never);
+    const root = makeRepoFixture('npm');
+    const ctx = { inspection: { workspace: inspectWorkspaceSync({ startDir: root }) } } as never;
+    const gitlab = await tool.handler({ provider: 'gitlab', withQuality: true }, ctx);
     expect((gitlab.data as { body: string }).body).toContain('stages:');
-    const bitbucket = await tool.handler({ provider: 'bitbucket', withQuality: true }, {} as never);
+    expect((gitlab.data as { body: string }).body).toContain('npm ci');
+    expect((gitlab.data as { body: string }).body).not.toContain('bun');
+    const bitbucket = await tool.handler({ provider: 'bitbucket', withQuality: true }, ctx);
     expect((bitbucket.data as { body: string }).body).toContain('pull-requests:');
+    // A repository that cannot run shrk gets no scaffold, with the reason.
+    const bare = { inspection: { workspace: inspectWorkspaceSync({ startDir: makeRepoFixture('npm', { shrkBin: false }) }) } } as never;
+    const refused = await tool.handler({ provider: 'gitlab' }, bare);
+    expect(refused.isError).toBe(true);
   });
 
   test('brief cache miss returns recreate hint', async () => {

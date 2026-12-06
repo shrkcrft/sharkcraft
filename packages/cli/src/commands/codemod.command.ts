@@ -14,6 +14,7 @@ import {
   parseCustomCheckReportFromFile,
   renderCodemodAssistMarkdown,
 } from '@shrkcrft/inspector';
+import { inspectWorkspace } from '@shrkcrft/workspace';
 import { formatRuleCompact } from '@shrkcrft/rules';
 import {
   flagBool,
@@ -115,6 +116,7 @@ export const codemodCommand: ICommandHandler = {
     const affectedFiles = await gatherAffected(inner);
     const report = buildCodemodAssistReport({
       rule,
+      workspace: await inspectWorkspace({ startDir: cwd }),
       affectedFiles,
     });
 
@@ -143,6 +145,7 @@ export const codemodCommand: ICommandHandler = {
         }
         process.stdout.write('\nValidation:\n');
         for (const v of report.validationCommands) process.stdout.write(`  $ ${v}\n`);
+        for (const n of report.validationNothingToRun ?? []) process.stdout.write(`  nothing to run — ${n}\n`);
       }
     } else {
       // plan — full report

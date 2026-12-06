@@ -98,8 +98,9 @@ export function generatePackDocs(packPath: string): IPackDocsPreview {
   lines.push('');
   lines.push('## Install + verify');
   lines.push('');
+  lines.push(`Add \`${name}\` to your project with its package manager, then:`);
+  lines.push('');
   lines.push('```bash');
-  lines.push(`bun add ${name}`);
   lines.push('shrk packs doctor --require-signatures');
   lines.push(`shrk packs release-check ${name}`);
   lines.push('```');

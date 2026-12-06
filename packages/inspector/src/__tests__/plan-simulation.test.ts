@@ -209,7 +209,10 @@ describe('plan simulation v2', () => {
       const inspection = await inspectSharkcraft({ cwd: root });
       inspection.templateRegistry.register(template);
       const r = await simulatePlan(inspection, planFile);
-      expect(r.requiredValidations).toContain('bun test');
+      // The fixture has no test/typecheck script: no command is invented for them.
+      expect(r.requiredValidations).not.toContain('bun test');
+      expect(r.requiredValidations).toContain('shrk doctor');
+      expect(r.requiredValidationsNothingToRun?.join('\n')).toContain('test: nothing to run');
       expect(r.requiredValidations).not.toContain('nx build my-app');
     } finally {
       rmSync(root, { recursive: true, force: true });

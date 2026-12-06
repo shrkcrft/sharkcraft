@@ -1,4 +1,5 @@
 import {
+  buildCiToolchain,
   defaultCiOutputPath,
   renderBitbucketCiWorkflow,
   renderBundleReplayWorkflow,
@@ -32,7 +33,11 @@ export const getCiScaffoldPreviewTool: IToolDefinition = {
     },
     additionalProperties: false,
   },
-  handler(input) {
+  handler(input, ctx) {
+    const toolchain = buildCiToolchain(ctx.inspection.workspace);
+    if (!toolchain.ok) {
+      return { isError: true, error: { code: 'nothing-to-scaffold', message: `Nothing to scaffold: ${toolchain.reason}.` } };
+    }
     const target = typeof input['target'] === 'string' ? (input['target'] as string) : 'quality';
     if (target === 'bundle-replay') {
       const schedule =
@@ -41,6 +46,7 @@ export const getCiScaffoldPreviewTool: IToolDefinition = {
           : 'weekly';
       const body = renderBundleReplayWorkflow({
         schedule,
+        toolchain: toolchain.toolchain,
         ...(input['withReportSite'] ? { withReportSite: true } : {}),
       });
       return { data: { target: 'bundle-replay', body } };
@@ -48,6 +54,7 @@ export const getCiScaffoldPreviewTool: IToolDefinition = {
     const providerRaw = (typeof input['provider'] === 'string' ? input['provider'] : 'github-actions') as CiProvider;
     const provider: CiProvider = VALID_PROVIDERS.has(providerRaw) ? providerRaw : 'github-actions';
     const opts = {
+      toolchain: toolchain.toolchain,
       ...(input['withQuality'] ? { withQuality: true } : {}),
       ...(input['withPolicy'] ? { withPolicy: true } : {}),
       ...(input['withPolicySnapshotGate'] ? { withPolicySnapshotGate: true } : {}),

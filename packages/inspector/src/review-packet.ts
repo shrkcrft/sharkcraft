@@ -2,7 +2,7 @@ import { ChangedScopeMode } from './boundaries-changed-only.ts';
 import { runBoundaryCheck } from './run-boundary-check.ts';
 import { matchAffectedConventions } from '@shrkcrft/paths';
 import type { ISharkcraftInspection } from './sharkcraft-inspector.ts';
-import { resolveVerificationCommands } from './resolve-verification-commands.ts';
+import { resolveVerificationCommandSet } from './resolve-verification-commands.ts';
 import { rankAll } from './task-ranker.ts';
 import { getChangedFiles } from './git-helpers.ts';
 
@@ -30,6 +30,8 @@ export interface IReviewPacket {
   missingTestsHeuristic: readonly string[];
   /** Verification commands recommended for the change set. */
   verificationCommands: readonly string[];
+  /** Gates this repository has no command for, and why. */
+  verificationNothingToRun?: readonly string[];
   /** Free-form instructions block intended for an AI PR reviewer. */
   reviewerInstructions: string;
 }
@@ -136,11 +138,11 @@ export function buildReviewPacket(
   // Verification: prefer the project's configured verificationCommands (resolved
   // from config + matched pipelines); fall back to the generic tsc/test pair only
   // when nothing is configured. SharkCraft's own meta-checks stay as a prefix.
-  const resolvedGates = resolveVerificationCommands(inspection, {
+  const resolvedSet = resolveVerificationCommandSet(inspection, {
     pipelineIds: ranking.pipelines.slice(0, 3).map((p) => p.item.id),
-    knowledgeDefaults: ['bun x tsc -p tsconfig.base.json --noEmit', 'bun test'],
+    knowledgeDefaults: ['<gate:typecheck>', '<gate:test>'],
   });
-  const verificationCommands = unique(['shrk doctor', 'shrk check boundaries', ...resolvedGates]);
+  const verificationCommands = unique(['shrk doctor', 'shrk check boundaries', ...resolvedSet.commands]);
 
   const reviewerInstructions = [
     `# AI reviewer instructions`,
@@ -178,6 +180,7 @@ export function buildReviewPacket(
     ...(boundaryShortfalls.length > 0 ? { boundaryShortfalls } : {}),
     missingTestsHeuristic: missingTestsHeuristic(changedFiles),
     verificationCommands,
+    ...(resolvedSet.nothingToRun.length > 0 ? { verificationNothingToRun: resolvedSet.nothingToRun } : {}),
     reviewerInstructions,
   };
 }

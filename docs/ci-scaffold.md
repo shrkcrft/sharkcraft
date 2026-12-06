@@ -18,7 +18,7 @@ shrk ci scaffold github-actions --with-coverage --with-agent-tests --write
 | `--with-coverage`     | `shrk coverage --json`                            | `sharkcraft-coverage`          |
 | `--with-agent-tests`  | `shrk test agent --json`                          | `sharkcraft-agent-tests`       |
 | `--with-drift-gate`   | chains `--require-drift-clean` onto the `--with-quality` step | (folded into `sharkcraft-quality`) |
-| `--with-node-compat`  | `bun run compat:node > node-compat.json`          | `sharkcraft-node-compat`       |
+| `--with-node-compat`  | the repository's own `compat:node` script `> node-compat.json` (the step is left out, with the reason on stderr, when `package.json` has no such script) | `sharkcraft-node-compat`       |
 | `--with-safety-audit` | `shrk safety audit --json`                        | `sharkcraft-safety-audit`      |
 | `--with-command-doctor` | `shrk commands doctor --json` — **SharkCraft repository only**: `commands doctor` maintains SharkCraft itself and exits 78 elsewhere, so outside that repository the flag is refused (exit 2) | `sharkcraft-commands-doctor`   |
 | `--with-pack-tests --pack-paths a,b` | one `shrk packs test <p> --load --json` per comma-separated path | `sharkcraft-pack-<basename>` (one per path) |
@@ -29,6 +29,13 @@ shrk ci scaffold github-actions --with-coverage --with-agent-tests --write
 | `--with-knowledge-check` (R30)   | `shrk knowledge stale-check --ci --format json` | `.sharkcraft/reports/knowledge-stale.json` |
 | `--with-template-drift` (R30)    | `shrk templates drift --ci --format json`     | `.sharkcraft/reports/template-drift.json` |
 | `--with-integrity` (R30)         | shortcut: enables both `--with-knowledge-check` and `--with-template-drift` | both artifacts |
+
+Every command in the file is built for the repository's own package manager
+(`docs/workspace-commands.md`): `npm ci` / `pnpm install --frozen-lockfile` /
+`yarn install --frozen-lockfile` / `bun install --frozen-lockfile`, `setup-node`
+or `setup-bun`, and `shrk` run from the repository's `node_modules/.bin`. A
+repository that cannot run `shrk` (no binary, no `shrk` script) or whose
+package manager is ambiguous gets no file: the command exits `1` and says why.
 
 The scaffold uploads each artifact via `actions/upload-artifact@v4` with
 `if: always()` so failed runs still surface their data.

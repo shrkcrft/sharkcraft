@@ -26,7 +26,7 @@ shrk preflight --files packages/inspector/src/foo.ts,packages/cli/src/main.ts
 --staged                     use the staged set instead
 --files a,b,c                explicit file list
 --profile quick|standard|strict  default: standard
---explain                    print the gate plan and exit 0
+--explain                    print the gate plan and exit (0, or 2 when a gate is not runnable)
 --json                       emit the planner output as JSON
 ```
 
@@ -47,9 +47,20 @@ shrk preflight --files packages/inspector/src/foo.ts,packages/cli/src/main.ts
 
 ## Verdict
 
-`shrk preflight` exits 0 unless a `Run` gate with `canFail: false`
-fails. The summary line shows how many gates were run / skipped /
-recommended.
+`shrk preflight` exits 1 when a `Run` gate with `canFail: false` fails.
+It exits **2 (NOT VERIFIED)** when a gate the profile wants (a `Run` or
+`Recommend` gate) has no command in this repository: the `tests` and `typecheck`
+gates are the repository's own `test` / `typecheck` script, and a repository
+without one cannot run them. A tests gate that is only *recommended* and has no
+script therefore also exits 2. Such a gate is listed in the summary as
+`NOT RUNNABLE` with its reason and has gate action `not-runnable`; it never
+counts as a pass. "No gates need to run for this change-set" is printed only
+when no gate applies at all. Otherwise it exits 0. The summary line shows how
+many gates were run / skipped / recommended / not runnable.
+
+JSON schema: `sharkcraft.changed-preflight/v2` (v1 is deprecated). It adds the
+gate action `not-runnable` and `verdict.action: "not-verified"`; the rest is
+unchanged.
 
 The planner is exported as
 `@shrkcrft/inspector / planChangedPreflight` and is pure data — the

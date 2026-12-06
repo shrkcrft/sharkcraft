@@ -728,6 +728,9 @@ describe('the verdict-verb registry and the contract cannot drift apart', () => 
     },
     'commands/knowledge.command.ts': ['knowledge stale-check', 'knowledge verify'],
     'commands/policy-lint.command.ts': ['policy-lint'],
+    'commands/preflight.command.ts': {
+      exempt: '`preflight` is a changed-only planner that runs other gates; it answers NOT VERIFIED (2) when a gate its profile wants has no command in the repository, and carries no gate envelope of its own (WP3 B1)',
+    },
     'commands/recommend.command.ts': ['recommend'],
     'commands/registry-lifecycle-run.ts': ['check registry-lifecycle', 'registry lifecycle'],
     'commands/reuse-coverage.command.ts': ['reuse coverage'],

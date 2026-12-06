@@ -11,10 +11,14 @@ import {
   renderQualityCiWorkflow,
   runPackReleaseCheck,
 } from '../index.ts';
+import { fixtureToolchain } from './ci-toolchain-fixture.ts';
+
+const toolchain = fixtureToolchain();
 
 describe('r13 CI scaffolds', () => {
   test('quality scaffold includes selected gates', () => {
     const yml = renderQualityCiWorkflow({
+      toolchain,
       withQuality: true,
       withPolicy: true,
       withImpact: true,
@@ -29,21 +33,21 @@ describe('r13 CI scaffolds', () => {
   });
 
   test('quality scaffold without gates still runs doctor + artifact upload', () => {
-    const yml = renderQualityCiWorkflow({});
+    const yml = renderQualityCiWorkflow({ toolchain });
     expect(yml).toContain('SharkCraft doctor');
     expect(yml).toContain('Upload SharkCraft reports');
     expect(yml).not.toContain('Policy snapshot gate');
   });
 
   test('bundle-replay scaffold supports schedule + report site', () => {
-    const yml = renderBundleReplayWorkflow({ schedule: 'weekly', withReportSite: true });
+    const yml = renderBundleReplayWorkflow({ toolchain, schedule: 'weekly', withReportSite: true });
     expect(yml).toContain('SharkCraft bundle replay');
     expect(yml).toContain('cron');
     expect(yml).toContain('Build static report site');
   });
 
   test('bundle-replay manual schedule omits cron', () => {
-    const yml = renderBundleReplayWorkflow({ schedule: 'manual' });
+    const yml = renderBundleReplayWorkflow({ toolchain, schedule: 'manual' });
     expect(yml).not.toContain('cron');
     expect(yml).toContain('workflow_dispatch');
   });

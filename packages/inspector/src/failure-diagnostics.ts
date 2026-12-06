@@ -8,6 +8,9 @@
  *
  * Pure data — no I/O, no shell calls, no writes. Safe to call from MCP.
  */
+import type { IWorkspaceCommandContext } from './i-workspace-command-context.ts';
+import { resolveWorkspaceGates } from './resolve-workspace-gates.ts';
+import { WorkspaceGate } from './workspace-gate.ts';
 
 export const FAILURE_DIAGNOSTIC_SCHEMA = 'sharkcraft.failure-diagnostic/v1';
 
@@ -41,7 +44,10 @@ export interface IFailureDiagnostic {
   code: FailureDiagnosticCode;
   problem: string;
   likelyCause: string;
-  nextCommand: string;
+  /** A command only; absent when none can be built (then `nextCommandReason` says why). */
+  nextCommand?: string;
+  /** Why there is no `nextCommand`. Prose: never printed as a command. */
+  nextCommandReason?: string;
   docsLink?: string;
   extra?: Record<string, unknown>;
 }
@@ -59,7 +65,7 @@ function make(
     code,
     problem,
     likelyCause,
-    nextCommand,
+    ...(nextCommand ? { nextCommand } : {}),
     ...(docsLink ? { docsLink } : {}),
     ...(extra ? { extra } : {}),
   };
@@ -75,14 +81,20 @@ export function diagnoseMissingSharkcraftConfig(projectRoot: string): IFailureDi
   );
 }
 
-export function diagnoseMissingNodeModules(): IFailureDiagnostic {
-  return make(
+export function diagnoseMissingNodeModules(ws?: IWorkspaceCommandContext): IFailureDiagnostic {
+  // The install command is the repository's own package manager's; without a
+  // workspace, or in an ambiguous one, the diagnostic names no command.
+  const install = resolveWorkspaceGates(ws, [WorkspaceGate.Install]);
+  const d = make(
     'missing-node-modules',
-    'node_modules/ not found — Bun cannot resolve workspace packages.',
+    'node_modules/ not found — the package manager cannot resolve the repository\'s packages.',
     'Dependencies have not been installed yet.',
-    'bun install',
+    install.displays[0] ?? '',
     'docs/quickstart.md',
   );
+  if (install.displays[0] !== undefined) return d;
+  const { nextCommand: _none, ...rest } = d;
+  return { ...rest, nextCommandReason: install.nothingToRun[0] ?? 'install: nothing to run' };
 }
 
 export function diagnosePackHelperMissing(symbol: string, packName: string): IFailureDiagnostic {
@@ -312,7 +324,8 @@ export function renderDiagnosticText(d: IFailureDiagnostic): string {
   const lines: string[] = [];
   lines.push(`⚠️  ${d.problem}`);
   lines.push(`   Likely cause: ${d.likelyCause}`);
-  lines.push(`   Try next:    ${d.nextCommand}`);
+  if (d.nextCommand) lines.push(`   Try next:    ${d.nextCommand}`);
+  else if (d.nextCommandReason) lines.push(`   No command:  ${d.nextCommandReason}`);
   if (d.docsLink) lines.push(`   Docs:        ${d.docsLink}`);
   return lines.join('\n') + '\n';
 }
@@ -418,6 +431,7 @@ export function getDiagnosticEntry(code: string): IDiagnosticRegistryEntry | nul
 export function buildDiagnosticByCode(
   code: FailureDiagnosticCode,
   context: Record<string, unknown> = {},
+  workspace?: IWorkspaceCommandContext,
 ): IFailureDiagnostic {
   const s = (k: string, fallback = '(unknown)'): string => {
     const v = context[k];
@@ -427,7 +441,7 @@ export function buildDiagnosticByCode(
     case 'missing-sharkcraft-config':
       return diagnoseMissingSharkcraftConfig(s('projectRoot', '(unknown)'));
     case 'missing-node-modules':
-      return diagnoseMissingNodeModules();
+      return diagnoseMissingNodeModules(workspace);
     case 'pack-helper-missing':
       return diagnosePackHelperMissing(s('symbol'), s('packName'));
     case 'mcp-cache-miss':

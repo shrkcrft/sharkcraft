@@ -11,6 +11,8 @@
  *  - MCP: `get_start_here`, `get_primary_commands` (read-only)
  */
 
+import { expandGatePlaceholders } from './expand-gate-placeholders.ts';
+import type { IWorkspaceCommandContext } from './i-workspace-command-context.ts';
 export const START_HERE_SCHEMA = 'sharkcraft.start-here/v1';
 export const PRIMARY_COMMANDS_SCHEMA = 'sharkcraft.primary-commands/v1';
 
@@ -35,6 +37,8 @@ export interface IStartHereFlow {
   safety: SafetyLevel;
   docsLink: string;
   nextCommand: string;
+  /** Gates this repository has no command for, and why (reasons, never commands). */
+  nothingToRun?: readonly string[];
 }
 
 export interface IStartHereReport {
@@ -170,12 +174,12 @@ const FLOWS_OPTIONAL: readonly IStartHereFlow[] = [
     commands: [
       'shrk release readiness',
       'shrk release smoke',
-      'bun run release:preflight',
+      '<gate:release-preflight>',
       'shrk release readiness --strict --preflight auto',
     ],
     safety: 'read-only',
     docsLink: 'docs/release-readiness.md',
-    nextCommand: 'bun run release:preflight',
+    nextCommand: '<gate:release-preflight>',
   },
 ];
 
@@ -255,9 +259,31 @@ const PRIMARY_COMMANDS: readonly IPrimaryCommand[] = [
   },
 ];
 
-export function buildStartHereReport(flow?: StartHereFlow | null): IStartHereReport {
-  const primary = flow ? FLOWS_PRIMARY.filter((f) => f.id === flow) : FLOWS_PRIMARY;
-  const optional = flow ? FLOWS_OPTIONAL.filter((f) => f.id === flow) : FLOWS_OPTIONAL;
+/**
+ * A flow with its `<gate:…>` commands expanded for this repository's own scripts.
+ * A gate it has no script for is left out and named in `nothingToRun`; without a
+ * workspace no gate command is printed at all. A `nextCommand` that cannot be
+ * built falls back to the flow's first `shrk` command.
+ */
+function expandFlow(flow: IStartHereFlow, ws: IWorkspaceCommandContext | undefined): IStartHereFlow {
+  if (![...flow.commands, flow.nextCommand].some((c) => c.startsWith('<gate:'))) return flow;
+  const expanded = ws
+    ? expandGatePlaceholders(flow.commands, ws)
+    : { entries: flow.commands.filter((c) => !c.startsWith('<gate:')), nothingToRun: [] as string[] };
+  const next = flow.nextCommand.startsWith('<gate:')
+    ? (ws ? expandGatePlaceholders([flow.nextCommand], ws).entries[0] : undefined) ?? expanded.entries.find((c) => c.startsWith('shrk ')) ?? 'shrk start-here'
+    : flow.nextCommand;
+  return {
+    ...flow,
+    commands: expanded.entries,
+    nextCommand: next,
+    ...(expanded.nothingToRun.length > 0 ? { nothingToRun: expanded.nothingToRun } : {}),
+  };
+}
+
+export function buildStartHereReport(flow?: StartHereFlow | null, workspace?: IWorkspaceCommandContext): IStartHereReport {
+  const primary = (flow ? FLOWS_PRIMARY.filter((f) => f.id === flow) : FLOWS_PRIMARY).map((f) => expandFlow(f, workspace));
+  const optional = (flow ? FLOWS_OPTIONAL.filter((f) => f.id === flow) : FLOWS_OPTIONAL).map((f) => expandFlow(f, workspace));
   return {
     schema: START_HERE_SCHEMA,
     thirtySecondExplanation:
@@ -294,6 +320,7 @@ export function renderStartHereText(report: IStartHereReport): string {
     lines.push(`When: ${f.whenToUse}`);
     lines.push('Commands:');
     for (const c of f.commands) lines.push(`  $ ${c}`);
+    for (const n of f.nothingToRun ?? []) lines.push(`  nothing to run — ${n}`);
     lines.push(`Docs: ${f.docsLink}`);
     lines.push(`Next: ${f.nextCommand}`);
   }

@@ -1,4 +1,5 @@
 import { analyzeGraphImpact, type IGraphImpactInput } from '@shrkcrft/impact-engine';
+import { createGateCommandResolver } from '@shrkcrft/inspector';
 import type { IToolDefinition } from '../server/tool-definition.ts';
 import { FORMAT_INPUT_PROPERTY, formatObjectArrays } from '../server/columnar-format.ts';
 
@@ -43,6 +44,7 @@ export const getGraphImpactAnalysisTool: IToolDefinition = {
       projectRoot: ctx.inspection.projectRoot,
       limit: clamp(args.limit, 1, 2000, 200),
       maxDepth: clamp(args.maxDepth, 1, 10, 5),
+      gateCommand: createGateCommandResolver(ctx.inspection.workspace),
     });
     return { data: formatObjectArrays(analysis, input) };
   },

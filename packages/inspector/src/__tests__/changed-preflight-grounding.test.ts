@@ -3,6 +3,8 @@
  * them in config.verificationCommands), and source-change classification is
  * monorepo-aware (nx / apps+libs), not only SharkCraft's own packages layout.
  */
+import { inspectWorkspaceSync } from '@shrkcrft/workspace';
+import { makeRepoFixture } from './ci-toolchain-fixture.ts';
 import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -25,13 +27,25 @@ describe('planChangedPreflight grounding', () => {
     expect(gate(overridden, 'tests')?.command).toBe('pnpm -w test');
     expect(gate(overridden, 'typecheck')?.command).toBe('pnpm -w typecheck');
 
+    // Without an override the gates are the workspace's own scripts…
+    const fixtureRoot = makeRepoFixture('npm', { scripts: { test: 'true', typecheck: 'true' } });
     const defaulted = planChangedPreflight({
       projectRoot: '/tmp/does-not-exist',
       changedFiles: ['packages/x/src/a.ts'],
       profile: PreflightProfile.Strict,
+      workspace: inspectWorkspaceSync({ startDir: fixtureRoot }),
     });
-    expect(gate(defaulted, 'tests')?.command).toBe('bun test');
-    expect(gate(defaulted, 'typecheck')?.command).toBe('bun x tsc -p tsconfig.base.json --noEmit');
+    expect(gate(defaulted, 'tests')?.command).toBe(`cd ${fixtureRoot} && npm run test`);
+    expect(gate(defaulted, 'typecheck')?.command).toBe(`cd ${fixtureRoot} && npm run typecheck`);
+    // …and with neither, a gate the profile wants becomes NotRunnable and the verdict NOT VERIFIED (no invented command, no pass).
+    const none = planChangedPreflight({
+      projectRoot: '/tmp/does-not-exist',
+      changedFiles: ['packages/x/src/a.ts'],
+      profile: PreflightProfile.Strict,
+    });
+    expect(gate(none, 'tests')?.action).toBe(PreflightAction.NotRunnable);
+    expect(none.verdict.action).toBe('not-verified');
+    expect(gate(none, 'tests')?.reason).toContain('nothing to run');
   });
 
   test('apps/*/src counts as engine source on a monorepo (nx.json present)', () => {
@@ -42,6 +56,7 @@ describe('planChangedPreflight grounding', () => {
         projectRoot: root,
         changedFiles: ['apps/api/src/foo.ts'],
         profile: PreflightProfile.Standard,
+        workspace: inspectWorkspaceSync({ startDir: makeRepoFixture('npm', { scripts: { typecheck: 'true' } }) }),
       });
       expect(gate(plan, 'typecheck')?.action).toBe(PreflightAction.Run);
       expect(gate(plan, 'boundaries')?.action).toBe(PreflightAction.Run);
@@ -71,6 +86,7 @@ describe('planChangedPreflight grounding', () => {
       changedFiles: ['weird-root/thing.ts'],
       profile: PreflightProfile.Standard,
       sourceGlobs: ['weird-root/'],
+      workspace: inspectWorkspaceSync({ startDir: makeRepoFixture('npm', { scripts: { typecheck: 'true' } }) }),
     });
     expect(gate(plan, 'typecheck')?.action).toBe(PreflightAction.Run);
   });

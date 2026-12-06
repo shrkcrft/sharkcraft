@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'bun:test';
+import { inspectWorkspaceSync } from '@shrkcrft/workspace';
+import { makeRepoFixture } from './ci-toolchain-fixture.ts';
 import {
   HEALING_PLAN_SCHEMA,
   buildHealingPlanFromCommand,
@@ -16,7 +18,19 @@ describe('healing plan', () => {
   it('classifies missing module diagnostic', () => {
     const p = buildHealingPlanFromError('Cannot find module @shrkcrft/foo');
     expect(p.detectedDiagnostics.find((d) => d.code === 'missing-node-modules')).toBeDefined();
-    expect(p.recommendedCommands.join(' ')).toContain('bun install');
+    // No workspace: the install command is not guessed.
+    // The reason sits in the notes; a command list never holds prose.
+    expect(p.recommendedCommands.join(' ')).not.toContain('bun install');
+    expect(p.recommendedCommands.join(' ')).not.toContain('nothing to run');
+    expect(p.notes.join('\n')).toContain('nothing to run');
+  });
+
+  it('missing module diagnostic names the repository\'s own install command', () => {
+    const root = makeRepoFixture('pnpm');
+    const ws = inspectWorkspaceSync({ startDir: root });
+    const p = buildHealingPlanFromError('Cannot find module @shrkcrft/foo', ws);
+    expect(p.recommendedCommands.join(' ')).toContain(`cd ${root} && pnpm install`);
+    expect(p.recommendedCommands.join(' ')).not.toContain('bun');
   });
 
   it('classifies plan conflict via keywords', () => {

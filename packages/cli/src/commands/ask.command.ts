@@ -3,6 +3,7 @@ import {
   buildProjectOverview,
   renderOverviewText,
   contextTuningBoostFor,
+  expandKnowledgeEntriesCommands,
 } from '@shrkcrft/inspector';
 import { buildContext } from '@shrkcrft/context';
 import {
@@ -40,7 +41,7 @@ export const askCommand: ICommandHandler = {
 
     const inspection = await inspectSharkcraft({ cwd: resolveCwd(args) });
     const overview = buildProjectOverview(inspection.workspace, inspection.config?.projectName);
-    const ctx = buildContext(inspection.knowledgeEntries, {
+    const ctx = buildContext(expandKnowledgeEntriesCommands(inspection.knowledgeEntries, inspection.workspace), {
       task: question,
       maxTokens,
       projectOverview: renderOverviewText(overview),

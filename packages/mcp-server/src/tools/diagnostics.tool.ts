@@ -19,7 +19,7 @@ export const getDiagnosticForCodeTool: IToolDefinition = {
     },
     additionalProperties: false,
   },
-  handler(input) {
+  handler(input, ctx) {
     const code = String(input['code'] ?? '');
     const entry = getDiagnosticEntry(code);
     if (!entry) {
@@ -33,8 +33,12 @@ export const getDiagnosticForCodeTool: IToolDefinition = {
         data: { schema: 'sharkcraft.diagnostic-registry/v1', known: listDiagnostics() },
       };
     }
-    const ctx = (input['context'] as Record<string, unknown>) ?? {};
-    const diagnostic = buildDiagnosticByCode(entry.code as FailureDiagnosticCode, ctx);
+    const context = (input['context'] as Record<string, unknown>) ?? {};
+    const diagnostic = buildDiagnosticByCode(
+      entry.code as FailureDiagnosticCode,
+      context,
+      ctx.inspection.workspace,
+    );
     return { data: diagnostic };
   },
 };

@@ -1,3 +1,5 @@
+import { inspectWorkspaceSync } from '@shrkcrft/workspace';
+import { makeRepoFixture } from './ci-toolchain-fixture.ts';
 import { describe, expect, test } from 'bun:test';
 import {
   diagnoseAdoptionCheckpointStale,
@@ -18,7 +20,12 @@ describe('r16 failure diagnostics', () => {
   test('missing node_modules', () => {
     const d = diagnoseMissingNodeModules();
     expect(d.code).toBe('missing-node-modules');
-    expect(d.nextCommand).toBe('bun install');
+    // No workspace: no guessed package manager.
+    expect(d.nextCommand).toBeUndefined();
+    expect(d.nextCommandReason).toContain('nothing to run');
+    expect(renderDiagnosticText(d)).not.toContain('Try next');
+    const root = makeRepoFixture('yarn');
+    expect(diagnoseMissingNodeModules(inspectWorkspaceSync({ startDir: root })).nextCommand).toBe(`cd ${root} && yarn install`);
   });
   test('mcp cache miss includes briefId in extra', () => {
     const d = diagnoseMcpCacheMiss('abc123');

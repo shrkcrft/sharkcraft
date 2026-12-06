@@ -250,7 +250,7 @@ function detectRisks(opts: {
       kind: 'generated-files',
       severity: 'info',
       message:
-        'Contains generated files (dist/ / .d.ts / .map) — do not hand-edit; rebuild via `bun run build:dist`.',
+        'Contains generated files (dist/ / .d.ts / .map) — do not hand-edit; regenerate them from their source.',
     });
   }
   if (

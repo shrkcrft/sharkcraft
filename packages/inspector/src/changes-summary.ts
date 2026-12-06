@@ -14,7 +14,7 @@
 import { boundaryRuleScope, boundaryScopeDecision, type IBoundaryRuleScope } from '@shrkcrft/boundaries';
 import { createAreaClassifier } from './area-map.ts';
 import { getChangedFiles } from './git-helpers.ts';
-import { resolveVerificationCommands } from './resolve-verification-commands.ts';
+import { resolveVerificationCommandSet } from './resolve-verification-commands.ts';
 import type { ISharkcraftInspection } from './sharkcraft-inspector.ts';
 
 export const CHANGES_SUMMARY_SCHEMA = 'sharkcraft.changes-summary/v1';
@@ -112,6 +112,8 @@ export interface IChangesSummaryReport {
   riskReasons: readonly string[];
   /** Suggested validation commands. */
   suggestedValidationCommands: readonly string[];
+  /** Gates this repository has no command for, and why. */
+  suggestedValidationNothingToRun?: readonly string[];
   /** Likely PR-title-style summary. */
   likelyPrSummary: string;
 }
@@ -360,16 +362,15 @@ function computeRisk(files: readonly IChangedFileSummary[]): {
 function suggestValidationCommands(
   files: readonly IChangedFileSummary[],
   inspection: ISharkcraftInspection,
-): string[] {
+): { commands: string[]; nothingToRun: readonly string[] } {
   // Project-aware base gates: prefer the repo's OWN configured
   // verificationCommands (e.g. `nx build <app>` on an Nx repo) over the generic
   // tsc/test pair, matching plan-simulate / review-packet / task-packet. The
   // file-type conditional adds below are shrk meta-checks valid on any repo.
-  const out = new Set<string>(
-    resolveVerificationCommands(inspection, {
-      knowledgeDefaults: ['bun x tsc -p tsconfig.base.json --noEmit', 'bun test'],
-    }),
-  );
+  const base = resolveVerificationCommandSet(inspection, {
+    knowledgeDefaults: ['<gate:typecheck>', '<gate:test>'],
+  });
+  const out = new Set<string>(base.commands);
   if (files.some((f) => f.isMcpTool)) {
     out.add('shrk safety audit --deep');
     out.add('shrk commands doctor');
@@ -395,7 +396,7 @@ function suggestValidationCommands(
   if (files.some((f) => f.area === ChangeArea.Inspector)) {
     out.add('shrk quality');
   }
-  return Array.from(out);
+  return { commands: Array.from(out), nothingToRun: base.nothingToRun };
 }
 
 function buildPrSummary(files: readonly IChangedFileSummary[]): string {
@@ -445,6 +446,7 @@ export async function buildChangesSummary(
   const touchedPackAssets = classified.filter((c) => c.isPackAsset).map((c) => c.path);
   const safetyRelevantFiles = classified.filter((c) => c.isSafetyRelevant).map((c) => c.path);
   const { risk, reasons } = computeRisk(classified);
+  const validation = suggestValidationCommands(classified, inspection);
   return {
     schema: CHANGES_SUMMARY_SCHEMA,
     generatedAt: new Date().toISOString(),
@@ -465,7 +467,8 @@ export async function buildChangesSummary(
     safetyRelevantFiles,
     risk,
     riskReasons: reasons,
-    suggestedValidationCommands: suggestValidationCommands(classified, inspection),
+    suggestedValidationCommands: validation.commands,
+    ...(validation.nothingToRun.length > 0 ? { suggestedValidationNothingToRun: validation.nothingToRun } : {}),
     likelyPrSummary: buildPrSummary(classified),
   };
 }
@@ -520,6 +523,7 @@ export function renderChangesSummaryMarkdown(report: IChangesSummaryReport): str
   lines.push('');
   lines.push('## Suggested validation commands');
   for (const c of report.suggestedValidationCommands) lines.push(`- \`${c}\``);
+  for (const n of report.suggestedValidationNothingToRun ?? []) lines.push(`- ${n}`);
   lines.push('');
   lines.push('## Likely PR summary');
   lines.push(`> ${report.likelyPrSummary}`);

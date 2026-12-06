@@ -124,7 +124,8 @@ describe('build freshness — compiled artifacts vs their source', () => {
     write(packRoot, 'src/assets/rules.ts', entry('EDITED source'));
     f = detectPackAssetFreshness(PACK(packRoot, m));
     expect(f.signature).toMatchObject({ state: 'diverged', diverged: ['src/assets/rules.ts'] });
-    expect(f.build).toMatchObject({ state: 'stale', rebuildCommand: 'npm run build' });
+    // The pack's own build script, built for the pack's own manager, quoted, with a `cd` to the pack.
+    expect(f.build).toMatchObject({ state: 'stale', rebuildCommand: `cd ${packRoot} && npm run build` });
     expect(f.build.artifacts[0]!.recordedBy).toBe('signature');
 
     // Rebuilt after signing: the signed record no longer describes this build.
@@ -244,4 +245,22 @@ describe('every freshness consumer agrees (signature-status, dev-status, invento
       expect(inv.conflicts.some((c) => c.kind === ConflictKind.StaleSignature)).toBe(s.state === 'diverged' && !s.dev);
     });
   }
+});
+
+describe('the rebuild command is built for the pack, not guessed (N6)', () => {
+  const unsigned = (): ISharkCraftPackManifest => manifest({ ruleFiles: ['./dist/assets/rules.js'] });
+  const FILES = { 'dist/assets/rules.js': COMPILED, 'src/assets/rules.ts': SRC };
+
+  test('the pack\'s own lockfile decides the manager: a pnpm pack gets `pnpm run build`', () => {
+    const { packRoot } = consumer(FILES, unsigned(), { scripts: { build: 'tsc' } });
+    write(packRoot, 'pnpm-lock.yaml', '');
+    const f = detectPackAssetFreshness(PACK(packRoot, unsigned()));
+    expect(f.build.rebuildCommand).toBe(`cd ${packRoot} && pnpm run build`);
+  });
+
+  test('a pack with no build script gets no rebuild command', () => {
+    const { packRoot } = consumer(FILES, unsigned());
+    const f = detectPackAssetFreshness(PACK(packRoot, unsigned()));
+    expect(f.build.rebuildCommand).toBeNull();
+  });
 });

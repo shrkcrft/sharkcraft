@@ -8,7 +8,8 @@
  * row the catalog's own audit counts as writing source, so the not-confident
  * withhold gate reads the same answer on both surfaces.
  *
- * A `shrk` invocation behind a package-manager prefix is classified by the
+ * A command behind the builder's `cd <dir> && ` prefix is classified by the
+ * command. A `shrk` invocation behind a package-manager prefix is classified by the
  * `shrk` verb, never as a shell command.
  */
 export function commandSafetyLevel(
@@ -17,6 +18,8 @@ export function commandSafetyLevel(
   const c = command
     .trim()
     .replace(/^\$\s+/, '')
+    // The builder's own `cd <dir> && <command>` form: classify the command, not the `cd`.
+    .replace(/^cd\s+(?:'(?:[^']|'\\'')*'|[^\s&]+)\s*&&\s*/, '')
     .replace(/^(?:bun run|bun x|bunx|npx|pnpm exec|pnpm|yarn)\s+(?=shrk\b)/i, '');
   if (/^shrk delegate(?:\s|$)/i.test(c)) return 'writes-source';
   if (

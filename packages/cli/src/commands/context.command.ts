@@ -1,4 +1,4 @@
-import { contextTuningBoostFor, entrypointBanner, inspectSharkcraft } from '@shrkcrft/inspector';
+import { expandKnowledgeEntriesCommands, contextTuningBoostFor, entrypointBanner, inspectSharkcraft } from '@shrkcrft/inspector';
 import { buildContext } from '@shrkcrft/context';
 import {
   loadIntentBenchmark,
@@ -140,7 +140,7 @@ export const contextCommand: ICommandHandler = {
         : (inspection.config?.defaultMaxTokens ?? 3000));
 
     const contextBoost = contextTuningBoostFor(inspection, task);
-    const result = buildContext(inspection.knowledgeEntries, {
+    const result = buildContext(expandKnowledgeEntriesCommands(inspection.knowledgeEntries, inspection.workspace), {
       task,
       framework,
       area,

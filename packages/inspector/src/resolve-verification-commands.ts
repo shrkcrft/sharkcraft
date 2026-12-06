@@ -1,9 +1,8 @@
 import { PipelineStepType } from '@shrkcrft/pipelines';
-import {
-  PackageManager,
-  WorkspaceProfile,
-  type IWorkspaceSummary,
-} from '@shrkcrft/workspace';
+import type { IVerificationCommandEntry, IVerificationCommandSet } from './i-verification-command-set.ts';
+import { expandConfiguredCommand } from './expand-configured-command.ts';
+import { NOT_CHECKED_MARK } from './not-checked-mark.ts';
+import type { IWorkspaceCommandContext } from './i-workspace-command-context.ts';
 import type { ISharkcraftInspection } from './sharkcraft-inspector.ts';
 
 /**
@@ -12,11 +11,15 @@ import type { ISharkcraftInspection } from './sharkcraft-inspector.ts';
  *
  *   1. The matched pipeline's command-type gate steps — the gates the pipeline
  *      author actually declared for this class of work (e.g. the engine
- *      `feature-dev` pipeline's `bun x tsc … --noEmit` + `bun test`).
+ *      `feature-dev` pipeline's typecheck and test steps).
  *   2. The project's `sharkcraft.config.ts verificationCommands[]` — the
  *      trusted, repo-wide gate set (the same source `apply --validate` runs).
- *   3. The caller-supplied knowledge action-hint defaults — today's behaviour,
- *      used only when neither of the above declares anything.
+ *   3. The caller-supplied knowledge action-hint defaults — used only when
+ *      neither of the above declares anything.
+ *      A default may be a `<gate:test>` / `<gate:typecheck>` … token: it
+ *      becomes the repository's own script for that gate, built by
+ *      `buildWorkspaceCommand`. A gate with no script yields no command and a
+ *      line in `nothingToRun`; no generic command is invented.
  *
  * A pipeline gate is a `command`-type step that is required and carries a
  * concrete command (no `<placeholder>` tokens) — this excludes optional review
@@ -27,21 +30,42 @@ import type { ISharkcraftInspection } from './sharkcraft-inspector.ts';
  * Package-manager templating: any command may use a `<pm-run>` or `<pm>`
  * placeholder that is substituted with the project's detected package manager
  * at consume time (e.g. a pack playbook ships `<pm-run> test` and it resolves
- * to `bun run test` / `npm run test` / `pnpm test` per the target repo). The
- * substitution runs before the placeholder-exclusion check, so a templated
- * gate survives while a truly generative `<task>` step is still dropped.
+ * to `bun run test` / `npm run test` / `pnpm test` per the target repo) by
+ * `expandPackageManagerPlaceholders`, the workspace-command builder's
+ * substitution. The substitution runs before the placeholder-exclusion check,
+ * so a templated gate survives while a truly generative `<task>` step is still
+ * dropped. In a repository whose manager is ambiguous a templated command is
+ * left out and `nothingToRun` says why.
+ *
+ * Commands from configuration or a pack that the builder cannot check are
+ * printed marked (`NOT_CHECKED_MARK`) and carry `WorkspaceBinaryCheck.NotChecked`
+ * on their entry.
  *
  * Deterministic, order-preserving, deduped. No commands are executed.
  */
-export function resolveVerificationCommands(
+export function resolveVerificationCommandSet(
   inspection: ISharkcraftInspection,
   options: {
     readonly pipelineIds?: readonly string[];
     readonly knowledgeDefaults?: readonly string[];
   } = {},
-): string[] {
+): IVerificationCommandSet {
   const ws = inspection.workspace;
-  const fromPipelines: string[] = [];
+  const nothingToRun: string[] = [];
+  const wsContext = ws as IWorkspaceCommandContext | undefined;
+
+  const expand = (raw: string): IVerificationCommandEntry | undefined => {
+    const expanded = expandConfiguredCommand(raw, wsContext);
+    nothingToRun.push(...expanded.nothingToRun);
+    return expanded.entry;
+  };
+  const finish = (entries: readonly IVerificationCommandEntry[]): IVerificationCommandSet => {
+    const seen = new Set<string>();
+    const unique = entries.filter((e) => (seen.has(e.command) ? false : (seen.add(e.command), true)));
+    return { commands: unique.map((e) => e.command), entries: unique, nothingToRun };
+  };
+
+  const fromPipelines: IVerificationCommandEntry[] = [];
   for (const id of options.pipelineIds ?? []) {
     const pipeline = inspection.pipelineRegistry.get(id);
     if (!pipeline) continue;
@@ -49,72 +73,41 @@ export function resolveVerificationCommands(
       if (step.type !== PipelineStepType.Command) continue;
       if (step.required === false) continue;
       for (const raw of step.cliCommands ?? []) {
-        const cmd = substitutePmPlaceholders(raw.trim(), ws);
-        if (cmd.length > 0 && !cmd.includes('<')) fromPipelines.push(cmd);
+        const entry = expand(raw.trim());
+        if (entry === undefined || entry.command.length === 0) continue;
+        // A generative step carries a `<placeholder>`; the mark never does.
+        if (entry.command.replace(NOT_CHECKED_MARK, '').includes('<')) continue;
+        fromPipelines.push(entry);
       }
     }
   }
-  if (fromPipelines.length > 0) return dedupe(fromPipelines);
+  if (fromPipelines.length > 0) return finish(fromPipelines);
 
   const cfg = inspection.config as
     | { verificationCommands?: ReadonlyArray<{ command?: string }> }
     | null;
-  const fromConfig: string[] = [];
+  const fromConfig: IVerificationCommandEntry[] = [];
   for (const vc of cfg?.verificationCommands ?? []) {
-    const cmd = substitutePmPlaceholders(vc?.command?.trim() ?? '', ws);
-    if (cmd.length > 0) fromConfig.push(cmd);
+    const entry = expand(vc?.command?.trim() ?? '');
+    if (entry !== undefined && entry.command.length > 0) fromConfig.push(entry);
   }
-  if (fromConfig.length > 0) return dedupe(fromConfig);
+  if (fromConfig.length > 0) return finish(fromConfig);
 
-  return dedupe(
-    (options.knowledgeDefaults ?? []).map((c) => substitutePmPlaceholders(c, ws)),
+  // Tier 3: the caller's defaults (gate tokens, `shrk` verbs, or knowledge action hints).
+  return finish(
+    (options.knowledgeDefaults ?? [])
+      .map((c) => expand(c))
+      .filter((e): e is IVerificationCommandEntry => e !== undefined),
   );
 }
 
-/**
- * Replace package-manager placeholders in a single command with the project's
- * detected toolchain. `<pm-run>` → the run-prefix (`bun run`, `npm run`,
- * `pnpm`, `yarn`); `<pm>` → the bare manager name (`bun`, `npm`, `pnpm`,
- * `yarn`). A no-op (and zero workspace access) when the command carries no
- * `<pm` token, so non-templated callers and stubbed inspections are unaffected.
- */
-function substitutePmPlaceholders(
-  command: string,
-  ws: IWorkspaceSummary | undefined,
-): string {
-  if (!command.includes('<pm')) return command;
-  const manager = effectivePackageManager(ws);
-  return command
-    .replaceAll('<pm-run>', packageManagerRunPrefix(manager))
-    .replaceAll('<pm>', bareManager(manager));
-}
-
-function effectivePackageManager(ws: IWorkspaceSummary | undefined): PackageManager {
-  const detected = ws?.packageManager?.manager;
-  if (detected && detected !== PackageManager.Unknown) return detected;
-  if (ws?.profiles?.includes(WorkspaceProfile.HasBun)) return PackageManager.Bun;
-  return PackageManager.Npm;
-}
-
-function packageManagerRunPrefix(manager: PackageManager): string {
-  switch (manager) {
-    case PackageManager.Bun:
-      return 'bun run';
-    case PackageManager.Pnpm:
-      return 'pnpm';
-    case PackageManager.Yarn:
-      return 'yarn';
-    case PackageManager.Npm:
-      return 'npm run';
-    default:
-      return 'npm run';
-  }
-}
-
-function bareManager(manager: PackageManager): string {
-  return manager === PackageManager.Unknown ? 'npm' : manager;
-}
-
-function dedupe(items: readonly string[]): string[] {
-  return [...new Set(items)];
+/** The commands of {@link resolveVerificationCommandSet}, for callers that print no "nothing to run" line. */
+export function resolveVerificationCommands(
+  inspection: ISharkcraftInspection,
+  options: {
+    readonly pipelineIds?: readonly string[];
+    readonly knowledgeDefaults?: readonly string[];
+  } = {},
+): string[] {
+  return [...resolveVerificationCommandSet(inspection, options).commands];
 }

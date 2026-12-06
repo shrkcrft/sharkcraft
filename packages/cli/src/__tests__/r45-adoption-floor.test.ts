@@ -122,6 +122,8 @@ describe('adoption floor', () => {
   test('shrk ci scaffold github-actions --quickstart emits doctor + changed-only boundaries', async () => {
     const dir = makeProject('empty-fixture', {
       'package.json': JSON.stringify({ name: 'empty', version: '0.1.0' }),
+      'node_modules/.bin/shrk': '#!/bin/sh\nexit 0\n',
+      'package-lock.json': '{}',
     });
 
     const result = await captureStdout(() =>
@@ -147,6 +149,8 @@ describe('adoption floor', () => {
   test('shrk ci scaffold --quickstart conditionally includes knowledge gate when sharkcraft/knowledge.ts exists', async () => {
     const dir = makeProject('with-knowledge-fixture', {
       'package.json': JSON.stringify({ name: 'wk', version: '0.1.0' }),
+      'node_modules/.bin/shrk': '#!/bin/sh\nexit 0\n',
+      'package-lock.json': '{}',
       'sharkcraft/sharkcraft.config.ts': 'export {};',
       'sharkcraft/knowledge.ts': 'export const KNOWLEDGE = [];',
     });

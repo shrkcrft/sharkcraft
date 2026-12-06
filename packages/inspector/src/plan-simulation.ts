@@ -24,7 +24,7 @@ import {
   type ISavedPlan,
 } from '@shrkcrft/generator';
 import { reviewSavedPlan, type IPlanReviewReport } from './plan-review.ts';
-import { resolveVerificationCommands } from './resolve-verification-commands.ts';
+import { resolveVerificationCommandSet } from './resolve-verification-commands.ts';
 import { loadOwnershipRules, impactFor as ownershipImpactFor } from './ownership.ts';
 import { listConstructs, loadConstructs } from './construct-registry.ts';
 import { listPlaybooks, recommendPlaybooks } from './playbook-registry.ts';
@@ -110,6 +110,8 @@ export interface IPlanSimulationReport {
   ownershipReviewFiles: readonly string[];
   likelyTests: readonly string[];
   requiredValidations: readonly string[];
+  /** Gates this repository has no command for, and why. */
+  requiredValidationsNothingToRun?: readonly string[];
   affectedConstructs: readonly string[];
   affectedPlaybooks: readonly string[];
   potentialBoundaryConcerns: readonly IPlanSimulationBoundaryHit[];
@@ -611,18 +613,18 @@ export async function simulatePlan(
     const cmd = v.trim();
     if (cmd.length > 0) requiredValidations.add(cmd);
   }
-  const resolvedValidations = resolveVerificationCommands(inspection, {
+  const resolvedSet = resolveVerificationCommandSet(inspection, {
     knowledgeDefaults:
       templateRequiredValidations.length > 0
         ? []
         : [
-            'bun x tsc -p tsconfig.base.json --noEmit',
-            'bun test',
+            '<gate:typecheck>',
+            '<gate:test>',
             'shrk doctor',
             'shrk check boundaries',
           ],
   });
-  for (const cmd of resolvedValidations) requiredValidations.add(cmd);
+  for (const cmd of resolvedSet.commands) requiredValidations.add(cmd);
   if (publicApiTouched || barrelExportTouched) requiredValidations.add('shrk api-diff .sharkcraft/api-baseline.json --fail-on-breaking');
   if (pluginKeysTouched) requiredValidations.add('shrk packs doctor --release');
   if (adapterBoundaryTouched) requiredValidations.add('shrk architecture violations');
@@ -708,6 +710,7 @@ export async function simulatePlan(
     ownershipReviewFiles,
     likelyTests,
     requiredValidations: [...requiredValidations],
+    ...(resolvedSet.nothingToRun.length > 0 ? { requiredValidationsNothingToRun: resolvedSet.nothingToRun } : {}),
     affectedConstructs,
     affectedPlaybooks: playbookHints,
     potentialBoundaryConcerns,
@@ -777,7 +780,9 @@ export function renderPlanSimulationText(r: IPlanSimulationReport): string {
   }
   if (r.ownershipReviewFiles.length) out += listLines('Ownership review files', r.ownershipReviewFiles);
   if (r.likelyTests.length) out += listLines('Likely tests', r.likelyTests);
-  if (r.requiredValidations.length) out += listLines('Required validations', r.requiredValidations);
+  if (r.requiredValidations.length || r.requiredValidationsNothingToRun?.length) {
+    out += listLines('Required validations', [...r.requiredValidations, ...(r.requiredValidationsNothingToRun ?? [])]);
+  }
   if (r.affectedConstructs.length) out += listLines('Affected constructs', r.affectedConstructs);
   if (r.affectedPlaybooks.length) out += listLines('Recommended playbooks', r.affectedPlaybooks);
   if (r.policyConcerns.length) out += listLines('Policy concerns', r.policyConcerns);
@@ -834,7 +839,7 @@ export function renderPlanSimulationMarkdown(r: IPlanSimulationReport): string {
   out += mdList('Plan-introduced boundary concerns', r.planIntroducedBoundaryConcerns.map((v) => `${v.severity.toUpperCase()} ${v.file}:${v.line} ${v.importSpecifier} (${v.ruleId})`));
   out += mdList('Ownership review files', r.ownershipReviewFiles);
   out += mdList('Likely tests', r.likelyTests);
-  out += mdList('Required validations', r.requiredValidations);
+  out += mdList('Required validations', [...r.requiredValidations, ...(r.requiredValidationsNothingToRun ?? [])]);
   out += mdList('Affected constructs', r.affectedConstructs);
   out += mdList('Recommended playbooks', r.affectedPlaybooks);
   out += mdList('Policy concerns', r.policyConcerns);

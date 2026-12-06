@@ -35,6 +35,14 @@ export interface IAnalyzeOptions {
    * loaded again — so the verdict and the analysis describe one generation.
    */
   api?: GraphQueryApi;
+  /**
+   * The repository's own command for a gate (its `test` / `typecheck` script),
+   * or `undefined` when it has none. Injected by the caller: the impact engine
+   * sits below the package that builds workspace commands, so it never
+   * prints a `test` / typecheck command of its own. Without it, `validationScope`
+   * holds the `shrk` commands only.
+   */
+  gateCommand?: (gate: 'test' | 'typecheck') => string | undefined;
 }
 
 /**
@@ -264,6 +272,7 @@ export function analyzeGraphImpact(
     affectedTemplates: affectedTemplates.length,
     likelyTests: allLikelyTests.length,
     affectedPackages,
+    gateCommand: options.gateCommand,
   });
 
   return {
@@ -339,14 +348,17 @@ function deriveValidationScope(input: {
   affectedTemplates: number;
   likelyTests: number;
   affectedPackages: readonly string[];
+  gateCommand: IAnalyzeOptions['gateCommand'];
 }): readonly string[] {
   const out: string[] = [];
   if (input.affectedRules > 0) out.push('shrk check boundaries');
   if (input.affectedTemplates > 0) out.push('shrk drift --json');
-  if (input.likelyTests > 0) out.push('bun test');
+  const test = input.likelyTests > 0 ? input.gateCommand?.('test') : undefined;
+  if (test !== undefined) out.push(test);
   if (input.risk === 'high' || input.risk === 'critical') {
     out.push('shrk doctor');
-    out.push('bun x tsc -p tsconfig.base.json --noEmit');
+    const typecheck = input.gateCommand?.('typecheck');
+    if (typecheck !== undefined) out.push(typecheck);
   }
   return out;
 }

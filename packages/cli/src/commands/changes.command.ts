@@ -133,6 +133,7 @@ async function runChangesAcceptanceReplay(args: ParsedArgs): Promise<number> {
   const summary = await buildChangesSummary(inspection, summaryOpts);
   const replay = buildAcceptanceReplay({
     summary,
+    workspace: inspection.workspace,
     profile,
     ...(roundLabel ? { roundLabel } : {}),
   });

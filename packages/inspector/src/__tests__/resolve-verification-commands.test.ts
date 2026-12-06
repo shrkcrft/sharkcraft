@@ -1,3 +1,4 @@
+import { NOT_CHECKED_MARK } from '../not-checked-mark.ts';
 import { describe, expect, test } from 'bun:test';
 import { PipelineStepType, type IPipelineStep } from '@shrkcrft/pipelines';
 import { resolveVerificationCommands } from '../resolve-verification-commands.ts';
@@ -43,21 +44,21 @@ describe('resolveVerificationCommands', () => {
         pipelineIds: ['engine.feature-dev'],
         knowledgeDefaults: ['git status --short'],
       }),
-    ).toEqual(['bun x tsc --noEmit', 'bun test']);
+    ).toEqual([`bun x tsc --noEmit${NOT_CHECKED_MARK}`, `bun test${NOT_CHECKED_MARK}`]);
   });
 
   test('falls back to config verificationCommands when no pipeline gates', () => {
     const inspection = stub({ verificationCommands: [{ id: 'v', command: 'make verify' }] });
     expect(
       resolveVerificationCommands(inspection, { pipelineIds: [], knowledgeDefaults: ['git status'] }),
-    ).toEqual(['make verify']);
+    ).toEqual([`make verify${NOT_CHECKED_MARK}`]);
   });
 
   test('falls back to knowledge defaults when neither pipeline nor config declares gates', () => {
     const inspection = stub({});
     expect(
       resolveVerificationCommands(inspection, { knowledgeDefaults: ['echo hi', 'echo hi'] }),
-    ).toEqual(['echo hi']);
+    ).toEqual([`echo hi${NOT_CHECKED_MARK}`]);
   });
 
   test('returns empty when nothing is available', () => {

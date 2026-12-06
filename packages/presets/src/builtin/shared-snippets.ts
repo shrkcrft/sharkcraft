@@ -26,7 +26,7 @@ context. Do not write files through MCP — use shrk apply on the CLI.\`,
         'Do not write files through MCP.',
         'Do not skip dry-run when generating new files.',
       ],
-      verificationCommands: ['shrk doctor', 'bun x tsc --noEmit'],
+      verificationCommands: ['shrk doctor', '<gate:typecheck>'],
       writePolicy: 'cli-only',
     },
   })`;
@@ -96,7 +96,7 @@ export const COMMON_PIPELINE_FEATURE_DEV = `definePipeline({
         id: 'verify',
         type: 'command',
         description: 'Run verification commands.',
-        cliCommands: ['shrk doctor', 'bun x tsc --noEmit'],
+        cliCommands: ['shrk doctor', '<gate:typecheck>'],
       },
     ],
   })`;
@@ -142,7 +142,7 @@ export const COMMON_PIPELINE_UNIT_TEST = `definePipeline({
         id: 'test',
         type: 'command',
         description: 'Run unit tests.',
-        cliCommands: ['bun test'],
+        cliCommands: ['<gate:test>'],
       },
     ],
   })`;
@@ -172,7 +172,7 @@ export const COMMON_TEMPLATE_SERVICE = `defineTemplate({
       '3. tsconfig.base.json — add a compilerOptions.paths entry: "@scope/<pkg>": ["packages/<pkg>/src/index.ts"]',
       '4. packages/<pkg>/src/index.ts — barrel that re-exports this module',
       '5. Register the package in the workspace root (root package.json "workspaces" or pnpm-workspace.yaml) and in your bootstrap/composition root',
-      '6. Verify: run bun install, then bun x tsc -p tsconfig.base.json --noEmit, then your project build command',
+      '6. Verify: install dependencies with your package manager, run the type check, then your project build command',
     ],
   })`;
 
@@ -200,7 +200,7 @@ export const COMMON_TEMPLATE_UTILITY = `defineTemplate({
       '3. tsconfig.base.json — add a compilerOptions.paths entry: "@scope/<pkg>": ["packages/<pkg>/src/index.ts"]',
       '4. packages/<pkg>/src/index.ts — barrel that re-exports this module',
       '5. Register the package in the workspace root (root package.json "workspaces" or pnpm-workspace.yaml)',
-      '6. Verify: run bun install, then bun x tsc -p tsconfig.base.json --noEmit, then your project build command',
+      '6. Verify: install dependencies with your package manager, run the type check, then your project build command',
     ],
   })`;
 

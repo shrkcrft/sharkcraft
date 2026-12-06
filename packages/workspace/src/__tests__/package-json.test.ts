@@ -55,6 +55,34 @@ describe('detectPackageManager', () => {
     expect(info.manager).toBe(PackageManager.Bun);
   });
 
+  test('two managers\' lockfiles and no packageManager field are ambiguous (V3.4)', () => {
+    const root = makeTmp();
+    writeFileSync(join(root, 'package-lock.json'), '{}');
+    writeFileSync(join(root, 'bun.lock'), '');
+    const info = detectPackageManager(root, null);
+    expect(info.manager).toBe(PackageManager.Unknown);
+    expect(info.ambiguous).toEqual([PackageManager.Bun, PackageManager.Npm]);
+    expect(info.evidence).toEqual(['bun.lock present', 'package-lock.json present']);
+  });
+
+  test('the packageManager field settles a lockfile conflict', () => {
+    const root = makeTmp();
+    writeFileSync(join(root, 'package-lock.json'), '{}');
+    writeFileSync(join(root, 'bun.lock'), '');
+    const info = detectPackageManager(root, { packageManager: 'npm@10.9.0' });
+    expect(info.manager).toBe(PackageManager.Npm);
+    expect(info.ambiguous).toBeUndefined();
+  });
+
+  test('bun.lock and bun.lockb together are one manager, not a conflict', () => {
+    const root = makeTmp();
+    writeFileSync(join(root, 'bun.lock'), '');
+    writeFileSync(join(root, 'bun.lockb'), '');
+    const info = detectPackageManager(root, null);
+    expect(info.manager).toBe(PackageManager.Bun);
+    expect(info.ambiguous).toBeUndefined();
+  });
+
   test('returns Unknown when nothing matches', () => {
     const root = makeTmp();
     const info = detectPackageManager(root, null);

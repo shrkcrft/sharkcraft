@@ -20,6 +20,7 @@ import {
   type IConstruct,
   type IImportGraphAnalysis,
   type IRepositoryKnowledgeModel,
+  expandGatePlaceholders,
 } from '@shrkcrft/inspector';
 import {
   flagBool,
@@ -152,17 +153,18 @@ export const validateChangeCommand: ICommandHandler = {
     const docHits = changed.filter((f) => f.endsWith('.md'));
     const docContradictions = contradictions.findings.filter((c) => docHits.includes(c.source));
 
+    const validation = expandGatePlaceholders(
+      ['<gate:typecheck>', '<gate:test>', 'shrk check boundaries'],
+      inspection.workspace,
+    );
     const result = {
       changedFiles: changed,
       boundaryHits,
       generatedHits,
       missingTests,
       docContradictions: docContradictions.map((c) => ({ source: c.source, line: c.line, message: c.message })),
-      requiredValidations: [
-        'bun x tsc -p tsconfig.base.json --noEmit',
-        'bun test',
-        'shrk check boundaries',
-      ],
+      requiredValidations: validation.entries,
+      ...(validation.nothingToRun.length > 0 ? { requiredValidationsNothingToRun: validation.nothingToRun } : {}),
       verdict: boundaryHits.length === 0 && generatedHits.length === 0 ? 'pass' : 'review',
     };
 

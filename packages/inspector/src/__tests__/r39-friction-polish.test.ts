@@ -10,6 +10,8 @@
  *   6. ChangesSummary respects --round label via options.
  *   7. Schema inventory references actually exist as engine schemas.
  */
+import { inspectWorkspaceSync } from '@shrkcrft/workspace';
+import { makeRepoFixture } from './ci-toolchain-fixture.ts';
 import { describe, expect, it } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import * as nodePath from 'node:path';
@@ -205,12 +207,17 @@ describe('acceptance replay', () => {
 
   it('always emits baseline gates', () => {
     const summary = summaryFixture();
-    const report = buildAcceptanceReplay({ summary });
+    const root = makeRepoFixture('npm', { scripts: { test: 'true', typecheck: 'true' } });
+    const report = buildAcceptanceReplay({ summary, workspace: inspectWorkspaceSync({ startDir: root }) });
     expect(report.schema).toBe(ACCEPTANCE_REPLAY_SCHEMA);
     const cmds = report.commands.map((c) => c.command);
-    expect(cmds).toContain('bun x tsc -p tsconfig.base.json --noEmit');
-    expect(cmds).toContain('bun test');
+    expect(cmds).toContain(`cd ${root} && npm run typecheck`);
+    expect(cmds).toContain(`cd ${root} && npm run test`);
     expect(cmds).toContain('shrk doctor');
+    // Without a workspace the two gates are reported as skipped, with the reason.
+    const bare = buildAcceptanceReplay({ summary });
+    expect(bare.commands.map((c) => c.command)).toEqual(['shrk doctor']);
+    expect(bare.skipped.some((s) => s.reason.includes('nothing to run'))).toBe(true);
   });
 
   it('fires safety audit on MCP-tool touches', () => {

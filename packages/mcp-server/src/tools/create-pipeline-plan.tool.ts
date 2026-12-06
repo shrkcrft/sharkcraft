@@ -1,3 +1,4 @@
+import { expandPipelineCommands } from '@shrkcrft/inspector';
 import type { IToolDefinition } from '../server/tool-definition.ts';
 import { interpolatePipeline, renderPipelineScript } from '@shrkcrft/pipelines';
 
@@ -22,7 +23,8 @@ export const createPipelinePlanTool: IToolDefinition = {
     const pipeline = ctx.inspection.pipelineRegistry.get(id);
     if (!pipeline) return { isError: true, text: `No pipeline with id "${id}".` };
 
-    const interp = interpolatePipeline(pipeline, {
+    const shown = expandPipelineCommands(pipeline, ctx.inspection.workspace);
+    const interp = interpolatePipeline(shown.pipeline, {
       task: String(input.task),
       projectRoot: ctx.inspection.projectRoot,
       inputs: (input.inputs as Record<string, string> | undefined) ?? {},
@@ -35,6 +37,7 @@ export const createPipelinePlanTool: IToolDefinition = {
       task: interp.task,
       inputs: interp.inputs,
       steps: interp.steps,
+      ...(shown.nothingToRun.length > 0 ? { nothingToRun: shown.nothingToRun } : {}),
     };
     if (input.includeScript === true) {
       data.script = renderPipelineScript(interp);

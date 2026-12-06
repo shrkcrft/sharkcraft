@@ -112,7 +112,8 @@ describe('shrk impact --plan-format', () => {
     expect(parsed.codemodStarterMetadata.dialect).toBe('codemod');
     expect(parsed.codemodStarterMetadata.starterPath).toBeNull();
     expect(parsed.suggestedOperationCategories).toContain('rename');
-    expect(parsed.testRecommendations).toContain('bun test');
+    // Built for the repository's own manager (SharkCraft's `test` script, run by Bun).
+    expect(parsed.testRecommendations.some((c: string) => c.endsWith('&& bun run test'))).toBe(true);
   });
 
   test('rejects an unknown plan-format', async () => {

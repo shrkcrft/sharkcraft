@@ -102,9 +102,9 @@ export const suggestDiagnosticTool: IToolDefinition = {
     required: ['input'],
     additionalProperties: false,
   },
-  async handler(input) {
+  async handler(input, ctx) {
     const s = typeof input['input'] === 'string' ? (input['input'] as string) : '';
-    return { data: suggestDiagnostic(s) };
+    return { data: suggestDiagnostic(s, ctx.inspection.workspace) };
   },
 };
 
