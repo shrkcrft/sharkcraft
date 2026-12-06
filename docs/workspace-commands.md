@@ -96,7 +96,15 @@ than pass for it.
   plain words: single spaces, no quote, `$`, backtick, `;`, `&`, `|`,
   redirection, glob, tab or newline. A checked-looking prefix with anything
   after it (`<pm-run> test && …`, `shrk doctor; …`, `<gate:test> | …`) is
-  configured text and is marked as below.
+  configured text and is marked as below. One exception: when that text starts
+  with `<pm-run> <script>` / `<pm> run <script>` and the repository has no such
+  script, it is dropped with the same `nothing to run` line, tail or not.
+- **Pack text in a generated script:** a `nothing to run` line names the raw
+  text it could not build; a text with a control character or line break is
+  shown JSON-quoted, and every script printer (`playbooks script`,
+  `pipelines script`) writes each line of a comment with its own `# `, so pack
+  text can never start a live script line. A playbook's title and description
+  are printed as single-quoted `echo` words, never expanded by the shell.
 - **Configured text, passed through and marked:** any other command from
   `sharkcraft.config.ts` `verificationCommands[]`, a pack's pipeline steps or a
   knowledge entry's action hints (`make verify`, `nx build app`, `<pm> test`) is

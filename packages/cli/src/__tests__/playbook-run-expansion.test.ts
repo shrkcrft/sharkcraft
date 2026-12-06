@@ -112,8 +112,8 @@ describe('run-this playbook printers', () => {
   test('without a test script: a nothing-to-run line, never a command', async () => {
     const rb = await run(playbooksRunbookCommand, withoutTest);
     expect(rb).toContain('nothing to run');
-    // the bare `<pm-run> test` is dropped from both lists (the tailed text keeps its marked, not-built tail)
-    expect(rb).not.toMatch(/[$?] npm run test\s*$/m);
+    // the bare and the tailed `<pm-run> test` are dropped from both lists: a tail never hides a missing script
+    expect(rb).not.toMatch(/[$?] npm run test/);
     expect(commandLines(rb)).not.toContain('<pm');
     expect(await run(playbooksPreviewCommand, withoutTest)).toContain('nothing to run');
     const script = await run(playbooksScriptCommand, withoutTest);
@@ -126,7 +126,7 @@ describe('run-this playbook printers', () => {
       script: { script: string };
       preview: { steps: { commands: string[]; verificationCommands: string[] }[] };
     };
-    expect(mcp.nothingToRun.length).toBe(2);
+    expect(mcp.nothingToRun.length).toBe(3);
     expect(commandLines(mcp.script.script)).not.toContain('<pm');
     expect(JSON.stringify(mcp.preview)).not.toContain('<pm');
   });
