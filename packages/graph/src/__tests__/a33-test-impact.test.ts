@@ -757,6 +757,44 @@ describe('alpha.33 WP4 correctness-review fixes', () => {
     expect(t.specs[0]!.reasons).toEqual([{ kind: 'imports-changed', via: 'src/d.ts', distance: 2, viaCount: 2 }]);
   });
 
+  test('F1: two deleted inputs tie at a downstream spec: viaCount 2 (one per root), via the smaller, historical', async () => {
+    const root = project({
+      'src/d1.ts': 'export const d1 = 1;\n',
+      'src/d2.ts': 'export const d2 = 2;\n',
+      'src/m.ts': "import { d1 } from './d1';\nimport { d2 } from './d2';\nexport const m = d1 + d2;\n",
+      'src/n.spec.ts': "import { m } from './m';\nvoid m;\n",
+    });
+    try {
+      buildFullIndex({ projectRoot: root });
+      await new Promise((r) => setTimeout(r, 30));
+      write(root, 'src/m.ts', 'export const m = 3;\n');
+      unlinkSync(join(root, 'src/d1.ts'));
+      unlinkSync(join(root, 'src/d2.ts'));
+      const r = await analyze(root, ['src/d1.ts', 'src/d2.ts'], refreshedSource(root));
+      expect(r.specs.map((x) => [x.path, x.reasons])).toEqual([
+        ['src/n.spec.ts', [{ kind: 'imports-changed', via: 'src/d1.ts', distance: 2, viaCount: 2, historicalEdges: true }]],
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('a file reached by both the non-spec walk and the spec walk at one distance sums the two roots', async () => {
+    const root = project({
+      'src/x.ts': 'export const x = 1;\n',
+      'src/s.spec.ts': 'export const s = 1;\n',
+      'src/f.spec.ts': "import { x } from './x';\nimport { s } from './s.spec';\nvoid x; void s;\n",
+    });
+    try {
+      buildFullIndex({ projectRoot: root });
+      const r = await analyze(root, ['src/x.ts', 'src/s.spec.ts'], sourceOf(root));
+      const f = r.specs.find((x) => x.path === 'src/f.spec.ts')!;
+      expect(f.reasons).toEqual([{ kind: 'imports-changed', via: 'src/s.spec.ts', distance: 1, viaCount: 2 }]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   test('F2: an input that looks like a test but is not tagged one is an unclassified candidate: partial, not a pass', async () => {
     const root = project({ 'src/t.unit-spec.ts': 'export {};\n' });
     try {
