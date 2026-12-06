@@ -273,6 +273,7 @@ export function applyIncrementalUpdate(
   // direct importers are re-stitched; every other dependent edge is
   // re-targeted below without re-reading its file.
   const restitched: string[] = [];
+  let defaultImporterCount = 0;
   const seeds = new Set<string>();
   const compared = new Set<string>();
   for (;;) {
@@ -289,7 +290,10 @@ export function applyIncrementalUpdate(
     if (more.size === 0) break;
     for (const g of [...more].sort()) {
       extract(g);
-      if (contributions.has(g)) restitched.push(g);
+      if (contributions.has(g)) {
+        restitched.push(g);
+        defaultImporterCount += 1;
+      }
     }
   }
   // Which (file, name) resolutions a change can move: each seed's changed names
@@ -522,7 +526,7 @@ export function applyIncrementalUpdate(
       deleted: deletedSet.size,
       changed: updated.filter((p) => !deletedSet.has(p)).length,
       reresolved: reresolved.length,
-      defaultImporters: restitched.length - splitOwnerCount,
+      defaultImporters: defaultImporterCount,
       seeds: seeds.size,
       chainAffected: chainAffectedCount,
       retargetedEdges,
