@@ -186,8 +186,8 @@ Analysis runs the model **on the CLI only**. There is no MCP tool that runs a
 model (the MCP read-only + never-runs-a-model invariant holds).
 
 Grounding sources (`groundedOn`): `task-risk` (a task's deterministic risk report),
-`agent-brief` (the pre-work brief for a task), `test-impact` (likely + missing tests
-for a task/files), `plan-simulation` (a saved plan, via `--plan <path>` — see
+`agent-brief` (the pre-work brief for a task), `test-impact` (the specs and impacted
+projects of the files given with `--files`, as a v2 test-impact result), `plan-simulation` (a saved plan, via `--plan <path>` — see
 plan-critique below), and `delegate-failure` (a failed patch attempt — see assisted
 retry below).
 

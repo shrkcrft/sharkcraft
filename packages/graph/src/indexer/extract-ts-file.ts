@@ -664,7 +664,8 @@ function buildEdge(
   };
 }
 
-function isTestPath(rel: string): boolean {
+/** THE test classification: a file is tagged `test` by this rule. Test impact reads the tag, and applies this rule to a file not yet indexed. */
+export function isTestPath(rel: string): boolean {
   return /(?:^|\/)(?:__tests__|__mocks__)\//.test(rel) || /\.(?:test|spec)\.[tj]sx?$/.test(rel);
 }
 

@@ -919,12 +919,176 @@ export const TestImpactSchema = {
   $id: 'urn:sharkcraft:schemas:test-impact',
   title: 'SharkCraft Test Impact',
   type: 'object',
-  required: ['schema'],
+  required: [
+    'schema',
+    'inputs',
+    'index',
+    'analysis',
+    'completeness',
+    'verdict',
+    'coverage',
+    'specs',
+    'impactedProjects',
+    'testProjects',
+    'unclassifiedTestCandidates',
+    'totals',
+  ],
   properties: {
-    schema: { const: 'sharkcraft.test-impact/v1' },
-    likelyTestFiles: { type: 'array' },
-    missingTestFiles: { type: 'array' },
-    confidence: { type: 'integer' },
+    schema: { const: 'sharkcraft.test-impact/v2' },
+    inputs: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['path', 'state', 'inGraph'],
+        properties: {
+          path: { type: 'string' },
+          state: { enum: ['modified', 'added', 'deleted'] },
+          inGraph: { type: 'boolean' },
+        },
+      },
+    },
+    index: {
+      type: 'object',
+      required: ['state', 'behind', 'lastIndexedAt'],
+      properties: {
+        state: { enum: ['current', 'refreshed', 'stale', 'missing', 'corrupt', 'refresh-timed-out', 'lock-timeout'] },
+        behind: { type: 'integer' },
+        lastIndexedAt: { type: ['string', 'null'] },
+        reason: { type: 'string' },
+      },
+    },
+    analysis: {
+      type: 'object',
+      required: ['method', 'edgeKinds', 'followsTypeOnly', 'followsDynamic', 'maxDepth', 'blindTo'],
+      properties: {
+        method: { enum: ['import-graph', 'file-name'] },
+        edgeKinds: { type: 'array', items: { type: 'string' } },
+        followsTypeOnly: { type: 'boolean' },
+        followsDynamic: { type: 'boolean' },
+        maxDepth: { type: ['integer', 'null'] },
+        blindTo: { type: 'array', items: { type: 'string' } },
+      },
+    },
+    completeness: {
+      type: 'object',
+      required: ['status', 'reasons'],
+      properties: {
+        status: { enum: ['complete', 'partial', 'none'] },
+        reasons: {
+          type: 'array',
+          items: {
+            type: 'object',
+            required: ['code', 'detail'],
+            properties: {
+              code: {
+                enum: [
+                  'depth-limit',
+                  'unresolved-input',
+                  'input-not-in-graph',
+                  'deleted-file-history-unavailable',
+                  'changed-during-analysis',
+                  'method-file-name',
+                  'index-not-current',
+                  'graph-inputs-changed',
+                  'unclassified-test-candidates',
+                  'no-inputs',
+                  'input-outside-workspace',
+                  'analysis-timed-out',
+                  'spec-outside-workspace',
+                ],
+              },
+              detail: { type: 'string' },
+            },
+          },
+        },
+      },
+    },
+    verdict: { enum: ['pass', 'not-verified'] },
+    coverage: {
+      type: 'object',
+      required: ['unit', 'expected', 'examined'],
+      properties: {
+        unit: { type: 'string' },
+        expected: { type: 'integer' },
+        examined: { type: 'integer' },
+        unexamined: { type: 'array', items: { type: 'string' } },
+        unexaminedTotal: { type: 'integer' },
+        reason: { type: 'string' },
+      },
+    },
+    specs: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['path', 'project', 'reasons'],
+        properties: {
+          path: { type: 'string' },
+          project: { type: 'string' },
+          reasons: {
+            type: 'array',
+            items: {
+              type: 'object',
+              required: ['kind'],
+              properties: {
+                kind: { enum: ['changed', 'sibling', 'imports-changed'] },
+                via: { type: 'string' },
+                distance: { type: 'integer' },
+                viaCount: { type: 'integer' },
+                historicalEdges: { type: 'boolean' },
+              },
+            },
+          },
+        },
+      },
+    },
+    impactedProjects: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['name', 'root', 'minDistance', 'files', 'selectedSpecs'],
+        properties: {
+          name: { type: 'string' },
+          root: { type: 'string' },
+          minDistance: { type: 'integer' },
+          files: { type: 'integer' },
+          selectedSpecs: { type: 'integer' },
+        },
+      },
+    },
+    testProjects: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['name', 'root', 'selectedSpecs'],
+        properties: {
+          name: { type: 'string' },
+          root: { type: 'string' },
+          selectedSpecs: { type: 'integer' },
+        },
+      },
+    },
+    unclassifiedTestCandidates: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['path', 'project', 'distance', 'via'],
+        properties: {
+          path: { type: 'string' },
+          project: { type: 'string' },
+          distance: { type: 'integer' },
+          via: { type: 'string' },
+        },
+      },
+    },
+    totals: {
+      type: 'object',
+      required: ['specs', 'impactedProjects', 'testProjects'],
+      properties: {
+        specs: { type: 'integer' },
+        impactedProjects: { type: 'integer' },
+        testProjects: { type: 'integer' },
+      },
+    },
   },
 } as const;
 

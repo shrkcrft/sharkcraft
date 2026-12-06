@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import * as nodePath from 'node:path';
+import { testImpactInjectionReadOnly } from '@shrkcrft/graph';
 import {
   buildCiToolchain,
   buildReviewPacket,
@@ -432,6 +433,7 @@ async function runPacket(args: ParsedArgs): Promise<number> {
       ...(files.length ? { files } : {}),
       ...(baselineFile ? { qualityBaselineFile: baselineFile } : {}),
       ...(bundleId ? { bundleId } : {}),
+      testImpact: testImpactInjectionReadOnly(inspection.projectRoot),
     });
     if (fmt === 'markdown') {
       process.stdout.write(renderReviewCommentV3(packet, { format: 'markdown' }));
@@ -448,6 +450,7 @@ async function runPacket(args: ParsedArgs): Promise<number> {
       ...(flagBool(args, 'staged') ? { staged: true } : {}),
       ...(files.length ? { files } : {}),
       ...(baselineFile ? { qualityBaselineFile: baselineFile } : {}),
+      testImpact: testImpactInjectionReadOnly(inspection.projectRoot),
     });
     if (fmt === 'markdown') {
       process.stdout.write(renderReviewCommentV2(packet, { format: 'markdown' }));

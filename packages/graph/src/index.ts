@@ -52,6 +52,7 @@ export * from './indexer/graph-source-path.ts';
 export * from './query/query-api.ts';
 export * from './query/reverse-closure-model.ts';
 export * from './query/graph-impact-payload.ts';
+export * from './query/test-impact-graph-source.ts';
 export * from './query/enumerate-public-surface.ts';
 export * from './query/module-export-walk.ts';
 export * from './query/graph-api-cache.ts';

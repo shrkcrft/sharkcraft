@@ -1,4 +1,4 @@
-import { type BigIntStats, type Dirent, readdirSync, statSync } from 'node:fs';
+import { type BigIntStats, type Dirent, readdirSync, realpathSync, statSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import { checkGraphDeadline, type GraphDeadline } from './graph-deadline.ts';
 import { isGraphSourcePath, isGraphWalkSkipped } from './graph-source-path.ts';
@@ -16,11 +16,15 @@ export function walkGraphSources(
   options: { extraIgnore?: ReadonlySet<string>; deadline?: GraphDeadline; limit?: number },
   onFile: (abs: string, rel: string, st: BigIntStats) => void,
 ): boolean {
-  const stack: string[] = [projectRoot];
+  // Each frame carries the real path of its directory.
+  const stack: IWalkFrame[] = [{ dir: projectRoot, real: realOrSelf(projectRoot) }];
+  // Real paths of every directory pushed so far: a link into one of them is not followed again.
+  const visited = new Set<string>([stack[0]!.real]);
   let count = 0;
   while (stack.length > 0) {
     checkGraphDeadline(options.deadline, 'freshness walk');
-    const dir = stack.pop()!;
+    const frame = stack.pop()!;
+    const dir = frame.dir;
     let entries: Dirent[];
     try {
       entries = readdirSync(dir, { withFileTypes: true });
@@ -45,7 +49,14 @@ export function walkGraphSources(
         isFile = st.isFile();
       }
       if (isDir) {
-        stack.push(full);
+        // A symbolic link into a directory already walked (by real path) is not followed:
+        // links into each other would otherwise multiply into phantom files without end.
+        const linked = !ent.isDirectory();
+        const real = linked ? realOrNull(full) : nodePath.join(frame.real, name);
+        if (real === null) continue;
+        if (linked && visited.has(real)) continue;
+        visited.add(real);
+        stack.push({ dir: full, real });
         continue;
       }
       if (!isFile || !isGraphSourcePath(name)) continue;
@@ -63,4 +74,21 @@ export function walkGraphSources(
     }
   }
   return true;
+}
+
+interface IWalkFrame {
+  readonly dir: string;
+  readonly real: string;
+}
+
+function realOrSelf(p: string): string {
+  return realOrNull(p) ?? p;
+}
+
+function realOrNull(p: string): string | null {
+  try {
+    return realpathSync(p);
+  } catch {
+    return null;
+  }
 }

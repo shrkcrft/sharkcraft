@@ -55,6 +55,17 @@ export interface ISchemaInventoryReport {
 
 const SCHEMA_ENTRIES: ReadonlyArray<ISchemaInventoryEntry> = [
   {
+    id: 'sharkcraft.test-impact',
+    versions: [
+      { version: 'v1', status: SchemaStatus.Deprecated, note: 'file-name guesses with a percentage confidence; no verdict, no walk' },
+      { version: 'v2', status: SchemaStatus.Current, note: 'specs from the import graph with reasons, a verdict, completeness and coverage' },
+    ],
+    currentVersion: 'v2',
+    summary: 'Which specs follow from changed files, by what reasons, and how much of that the analysis can vouch for',
+    emittedBy: 'shrk tests impact --json',
+    docs: 'test-impact.md',
+  },
+  {
     id: 'sharkcraft.graph-impact',
     versions: [
       { version: 'v1', status: SchemaStatus.Deprecated, note: 'walk cut at the display limit; MCP package anchors stopped at depth 1' },

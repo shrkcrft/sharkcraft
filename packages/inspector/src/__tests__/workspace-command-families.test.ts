@@ -30,6 +30,7 @@ import {
   planChangedPreflight,
   PreflightAction,
   analyzeTestImpact,
+  wholeSuiteTestCommand,
   renderBundleReplayWorkflow,
   renderGitlabCiWorkflow,
   renderQualityCiWorkflow,
@@ -109,16 +110,20 @@ describe('V3.10 impact', () => {
     const all = [...impact.suggestedTestCommands, ...impact.suggestedValidationCommands, ...impact.suggestedFullTestCommands].join('\n');
     noBun(all, 'impact');
     expect(all).toContain('npm run test -- ');
+    // `tests impact` names the repository's whole-suite command, never a targeted one (WP5 adds those).
     const t = analyzeTestImpact(inspection, { files: ['src/a.ts'] });
-    noBun([...t.testCommands, ...t.verificationCommands].join('\n'), 'tests impact');
-    expect(t.minimalCommands[0]).toContain('npm run test -- src/a.test.ts');
+    const whole = wholeSuiteTestCommand(inspection);
+    noBun(whole.display ?? '', 'tests impact');
+    expect(whole.display).toContain('npm run test');
+    expect(whole.display).not.toContain(' -- ');
+    expect(t.specs.map((s) => s.path)).toContain('src/a.test.ts');
   });
   test('a repository without a test script prints nothing to run', async () => {
     const root = npmRepo({});
     const inspection = await inspectSharkcraft({ cwd: root });
-    const t = analyzeTestImpact(inspection, { files: ['src/a.ts'] });
-    expect(t.testCommands.filter((c) => /npm|bun/.test(c))).toEqual([]);
-    expect(t.nothingToRun?.join('\n')).toContain('nothing to run');
+    const whole = wholeSuiteTestCommand(inspection);
+    expect(whole.display).toBeUndefined();
+    expect(whole.nothingToRun).toContain('nothing to run');
   });
 });
 
@@ -269,9 +274,9 @@ describe('N10 tests impact names the builder\'s reason', () => {
     const root = npmRepo();
     writeFileSync(join(root, 'bun.lock'), '');
     const inspection = await inspectSharkcraft({ cwd: root });
-    const t = analyzeTestImpact(inspection, { files: ['src/a.ts'] });
-    expect(t.nothingToRun?.join('\n')).toContain('packageManager');
-    expect(t.nothingToRun?.join('\n')).not.toContain('has no "test" script');
+    const whole = wholeSuiteTestCommand(inspection);
+    expect(whole.nothingToRun).toContain('packageManager');
+    expect(whole.nothingToRun).not.toContain('has no "test" script');
   });
 });
 

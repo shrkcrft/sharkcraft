@@ -1,25 +1,37 @@
-import { analyzeTestImpact } from '@shrkcrft/inspector';
+import { analyzeTestImpactReadOnly } from '@shrkcrft/graph';
 import type { IToolDefinition } from '../server/tool-definition.ts';
 
 export const getTestImpactTool: IToolDefinition = {
   name: 'get_test_impact',
-  description: 'Test impact analysis for changed files. Read-only.',
+  description:
+    'Test impact for changed files: the specs the import graph reaches, the impacted and test projects, a verdict (pass | not-verified) and the coverage behind it. Answers from the cached generation and never refreshes or writes: a tree that is behind the index is NOT VERIFIED, with the command that fixes it. An empty selection with `complete` is a graph observation, not permission to skip verification. Read-only.',
   inputSchema: {
     type: 'object',
     properties: {
-      task: { type: 'string' },
       files: { type: 'array', items: { type: 'string' } },
+      maxDepth: { type: 'number' },
     },
     additionalProperties: false,
   },
   handler(input, ctx) {
-    const task = typeof input['task'] === 'string' ? (input['task'] as string) : undefined;
-    const files = Array.isArray(input['files']) ? (input['files'] as string[]) : [];
+    const files = Array.isArray(input['files'])
+      ? (input['files'] as unknown[]).filter((f): f is string => typeof f === 'string')
+      : [];
+    const maxDepth =
+      typeof input['maxDepth'] === 'number' && Number.isFinite(input['maxDepth']) ? (input['maxDepth'] as number) : undefined;
+    const result = analyzeTestImpactReadOnly(ctx.inspection, {
+      files,
+      ...(maxDepth !== undefined ? { maxDepth } : {}),
+    });
     return {
-      data: analyzeTestImpact(ctx.inspection, {
-        ...(task ? { task } : {}),
-        files,
-      }),
+      data: {
+        ...result,
+        // The index command is the remedy only when the index is the reason; a current index that gave a
+        // not-verified answer (an input outside the graph, a depth limit, unclassified candidates) needs none.
+        ...(result.index.state === 'current' || result.index.state === 'refreshed'
+          ? {}
+          : { nextCommand: result.index.state === 'stale' ? 'shrk graph index --changed' : 'shrk graph index' }),
+      },
     };
   },
 };

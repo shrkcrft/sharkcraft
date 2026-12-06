@@ -1,4 +1,5 @@
 import type { IReviewPacketV2 } from './review-packet-v2.ts';
+import { testImpactSummaryLines } from './test-impact.ts';
 
 export interface IRenderReviewCommentV2Options {
   format?: 'github' | 'gitlab' | 'markdown' | 'html';
@@ -88,13 +89,9 @@ export function renderReviewCommentV2Html(
   }
 
   parts.push(`<h2>Test impact</h2>`);
-  parts.push(`<p>Likely tests: ${packet.testImpact.likelyTestFiles.length}</p>`);
-  if (packet.testImpact.missingTestFiles.length > 0) {
-    parts.push(`<p>Missing tests:</p><ul>`);
-    for (const m of packet.testImpact.missingTestFiles.slice(0, maxItems))
-      parts.push(`<li>${esc(m)}</li>`);
-    parts.push(`</ul>`);
-  }
+  parts.push(`<ul>`);
+  for (const l of testImpactSummaryLines(packet.testImpact, maxItems)) parts.push(`<li>${esc(l)}</li>`);
+  parts.push(`</ul>`);
 
   if (packet.qualityComparison && packet.qualityComparison.regressions.length > 0) {
     parts.push(`<h2>Quality regressions</h2><ul>`);
@@ -107,8 +104,6 @@ export function renderReviewCommentV2Html(
   }
 
   parts.push(`<h2>Suggested commands</h2><ul>`);
-  for (const c of packet.testImpact.testCommands.slice(0, maxItems))
-    parts.push(`<li><code>${esc(c)}</code></li>`);
   for (const c of packet.impact.suggestedValidationCommands.slice(0, maxItems))
     parts.push(`<li><code>${esc(c)}</code></li>`);
   parts.push(`</ul>`);
@@ -186,11 +181,7 @@ export function renderReviewCommentV2(
 
   // Test impact
   lines.push(`${heading} Test impact`);
-  lines.push(`Likely tests: ${packet.testImpact.likelyTestFiles.length}`);
-  if (packet.testImpact.missingTestFiles.length > 0) {
-    lines.push('Missing tests:');
-    for (const m of packet.testImpact.missingTestFiles.slice(0, maxItems)) lines.push(`- ${m}`);
-  }
+  for (const l of testImpactSummaryLines(packet.testImpact, maxItems)) lines.push(`- ${l}`);
   lines.push('');
 
   // Quality regressions
@@ -204,7 +195,6 @@ export function renderReviewCommentV2(
 
   // Commands
   lines.push(`${heading} Suggested commands`);
-  for (const c of packet.testImpact.testCommands.slice(0, maxItems)) lines.push(`- \`${c}\``);
   for (const c of packet.impact.suggestedValidationCommands.slice(0, maxItems)) lines.push(`- \`${c}\``);
   lines.push('');
 

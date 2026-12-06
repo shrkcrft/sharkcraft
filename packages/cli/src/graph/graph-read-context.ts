@@ -75,11 +75,15 @@ export function openGraphForRead(
   cwd: string,
   wantJson: boolean,
   verb: string,
+  onUnusable?: UnusableSink,
 ): IGraphReadContext | undefined {
+  // A caller that renders its own answer for a missing or corrupt index
+  // (`tests impact`) takes the state instead of the printed message.
+  const out: boolean | UnusableSink = onUnusable ?? wantJson;
   const noRefresh =
     flagBool(args, 'no-refresh') || (process.env['SHRK_GRAPH_NO_REFRESH'] ?? '').trim().length > 0;
   try {
-    if (noRefresh) return openWithoutRefresh(cwd, wantJson);
+    if (noRefresh) return openWithoutRefresh(cwd, out);
     const r = refreshGraphIndex({
       projectRoot: cwd,
       mode: GraphRefreshMode.Read,
@@ -87,17 +91,17 @@ export function openGraphForRead(
       deadline: readDeadline(),
       keepSnapshot: true,
     });
-    return fromRefresh(r, cwd, wantJson);
+    return fromRefresh(r, cwd, out);
   } catch (err) {
     if (isGraphStoreCorruptError(err)) {
-      emitUnusable(wantJson, 'corrupt', CORRUPT_HINT);
+      emitUnusable(out, 'corrupt', CORRUPT_HINT);
       return undefined;
     }
     throw err;
   }
 }
 
-function fromRefresh(r: IGraphRefreshResult, cwd: string, wantJson: boolean): IGraphReadContext | undefined {
+function fromRefresh(r: IGraphRefreshResult, cwd: string, wantJson: boolean | UnusableSink): IGraphReadContext | undefined {
   if (r.state === GraphIndexState.Corrupt) {
     emitUnusable(wantJson, 'corrupt', r.reason ? `${CORRUPT_HINT} (${r.reason})` : CORRUPT_HINT);
     return undefined;
@@ -129,7 +133,7 @@ function fromRefresh(r: IGraphRefreshResult, cwd: string, wantJson: boolean): IG
   return context(api, answeredCurrent, index);
 }
 
-function openWithoutRefresh(cwd: string, wantJson: boolean): IGraphReadContext | undefined {
+function openWithoutRefresh(cwd: string, wantJson: boolean | UnusableSink): IGraphReadContext | undefined {
   const store = new GraphStore(cwd);
   const ref = store.current();
   if (!ref || !store.exists()) {
@@ -174,7 +178,7 @@ function openWithoutRefresh(cwd: string, wantJson: boolean): IGraphReadContext |
  * is part of T1); from this call in a long-lived process (watch mode, an
  * embedding caller, a test runner).
  */
-function readDeadline(): number {
+export function readDeadline(): number {
   const budget = Number(process.env['SHRK_GRAPH_READ_BUDGET_MS'] ?? '') || READ_BUDGET_MS;
   const now = Date.now();
   const origin = performance.timeOrigin;
@@ -186,7 +190,7 @@ function readDeadline(): number {
  * Load the pinned generation. One pruned while it is read (three newer ones
  * were published meanwhile) is not answered from at all.
  */
-function loadPinned(store: GraphStore, ref: IGenerationRef, wantJson: boolean): IGraphSnapshot | undefined {
+function loadPinned(store: GraphStore, ref: IGenerationRef, wantJson: boolean | UnusableSink): IGraphSnapshot | undefined {
   try {
     return store.loadGeneration(ref);
   } catch (err) {
@@ -214,8 +218,13 @@ function noticeNotVerified(index: IGraphIndexReport): void {
   );
 }
 
-function emitUnusable(wantJson: boolean, state: 'missing' | 'corrupt', message: string): void {
-  if (wantJson) {
+/** Receives the state of an index that cannot be read, instead of the printed message. */
+export type UnusableSink = (state: 'missing' | 'corrupt', message: string) => void;
+
+function emitUnusable(wantJson: boolean | UnusableSink, state: 'missing' | 'corrupt', message: string): void {
+  if (typeof wantJson === 'function') {
+    wantJson(state, message);
+  } else if (wantJson) {
     process.stdout.write(asJson({ ok: false, state, nextCommand: 'shrk graph index', message }) + '\n');
   } else {
     process.stderr.write(message + '\n');

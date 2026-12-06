@@ -1,3 +1,4 @@
+import { testImpactInjectionReadOnly } from '@shrkcrft/graph';
 import { buildReviewPacketV2 } from '@shrkcrft/inspector';
 import type { IToolDefinition } from '../server/tool-definition.ts';
 
@@ -21,6 +22,7 @@ export const getReviewPacketV2Tool: IToolDefinition = {
     if (Array.isArray(input['files'])) opts['files'] = input['files'];
     if (typeof input['qualityBaselineFile'] === 'string')
       opts['qualityBaselineFile'] = input['qualityBaselineFile'];
+    opts['testImpact'] = testImpactInjectionReadOnly(ctx.inspection.projectRoot);
     return { data: await buildReviewPacketV2(ctx.inspection, opts) };
   },
 };

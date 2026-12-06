@@ -1,5 +1,6 @@
 import { compressMarkdown } from '@shrkcrft/compress';
 import { loadProjectConfig } from '@shrkcrft/config';
+import { testImpactInjectionReadOnly } from '@shrkcrft/graph';
 import { resolveDelegateCatalogForProject, runGroundingReport } from '@shrkcrft/inspector';
 import type { IToolDefinition } from '../server/tool-definition.ts';
 
@@ -11,6 +12,8 @@ interface IDelegateAnalyzeInput {
   recipe?: string;
   /** Path to a saved plan (required for a `plan-simulation`-grounded recipe). */
   plan?: string;
+  /** The changed files a `test-impact`-grounded recipe analyzes. */
+  files?: string[];
 }
 
 export const delegateAnalyzeTool: IToolDefinition = {
@@ -24,6 +27,7 @@ export const delegateAnalyzeTool: IToolDefinition = {
       task: { type: 'string' },
       recipe: { type: 'string' },
       plan: { type: 'string' },
+      files: { type: 'array', items: { type: 'string' } },
     },
     required: ['task', 'recipe'],
     additionalProperties: false,
@@ -103,7 +107,10 @@ export const delegateAnalyzeTool: IToolDefinition = {
     }
 
     // Run ONLY the deterministic grounding report (no model, no write).
-    const facts = await runGroundingReport(recipe.groundedOn, task, ctx.inspection, { ...(plan ? { planPath: plan } : {}) });
+    const facts = await runGroundingReport(recipe.groundedOn, task, ctx.inspection, {
+      ...(plan ? { planPath: plan } : {}),
+      ...(recipe.groundedOn === 'test-impact' ? { testImpact: { ...testImpactInjectionReadOnly(ctx.inspection.projectRoot), files: Array.isArray(args.files) ? args.files.filter((f): f is string => typeof f === 'string') : [] } } : {}),
+    });
     const groundingMarkdown = [
       `# Delegate analysis grounding: ${recipe.title ?? recipe.id}`,
       '',

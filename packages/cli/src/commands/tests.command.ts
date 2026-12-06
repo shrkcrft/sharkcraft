@@ -1,11 +1,12 @@
 import { existsSync, readFileSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import {
-  analyzeTestImpact,
   getChangedFiles,
   inspectSharkcraft,
   readFeatureBundle,
+  renderTestImpactText,
   suggestTestPathFor,
+  type ITestImpact,
 } from '@shrkcrft/inspector';
 import {
   emptySelectionExit,
@@ -17,7 +18,8 @@ import {
   type ICommandHandler,
   type ParsedArgs,
 } from '../command-registry.ts';
-import { asJson, header } from '../output/format-output.ts';
+import { runTestImpact } from '../graph/run-test-impact.ts';
+import { asJson } from '../output/format-output.ts';
 
 function collectFiles(cwd: string, args: ParsedArgs): string[] {
   const files = flagList(args, 'files');
@@ -59,42 +61,35 @@ function collectFiles(cwd: string, args: ParsedArgs): string[] {
 /** The input selectors `tests impact` / `tests missing` accept — at least one is required. */
 const TEST_SELECTORS: readonly string[] = ['files', 'since', 'staged', 'plan', 'bundle'];
 const TESTS_IMPACT_USAGE =
-  'shrk tests impact [--files a,b] [--since <ref>] [--staged] [--plan <plan>] [--bundle <id>] "<task>"';
+  'shrk tests impact [--files a,b] [--since <ref>] [--staged] [--plan <plan>] [--bundle <id>] [--limit <n>] [--no-refresh]';
 const TESTS_MISSING_USAGE =
-  'shrk tests missing --files a,b | --since <ref> | --staged | --plan <plan> | --bundle <id>';
+  'shrk tests missing --files a,b | --since <ref> | --staged | --plan <plan> | --bundle <id> [--no-refresh]';
 
 export const testsImpactCommand: ICommandHandler = {
   name: 'impact',
   description: 'Test impact analysis for changed files / plan / bundle.',
   usage: TESTS_IMPACT_USAGE,
-  booleanFlags: new Set(['json', 'staged']),
+  booleanFlags: new Set(['json', 'staged', 'no-refresh']),
   async run(args: ParsedArgs): Promise<number> {
     const noSelector = requireInputSelector(args, {
       flags: TEST_SELECTORS,
-      positional: true,
       usage: TESTS_IMPACT_USAGE,
     });
     if (noSelector !== null) return noSelector;
     const cwd = resolveCwd(args);
     const inspection = await inspectSharkcraft({ cwd });
-    const task = args.positional.join(' ').trim() || undefined;
     const files = collectFiles(cwd, args);
-    if (files.length === 0 && !task) return emptySelectionExit(flagBool(args, 'json'));
-    const result = analyzeTestImpact(inspection, {
-      ...(task ? { task } : {}),
-      files,
-    });
+    if (files.length === 0) return emptySelectionExit(flagBool(args, 'json'));
+    const result = runTestImpact(args, cwd, inspection, files, { verb: 'tests impact' });
+    const limitRaw = Number(flagString(args, 'limit') ?? '');
+    const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.floor(limitRaw) : undefined;
     if (flagBool(args, 'json')) {
       process.stdout.write(asJson(result) + '\n');
-      return 0;
+    } else {
+      process.stdout.write(renderTestImpactText(result, inspection, limit !== undefined ? { limit } : {}));
     }
-    process.stdout.write(header(`Test impact (${files.length} files)`));
-    process.stdout.write(`Likely tests: ${result.likelyTestFiles.length}\n`);
-    for (const f of result.likelyTestFiles.slice(0, 10)) process.stdout.write(`  + ${f}\n`);
-    process.stdout.write(`Missing tests: ${result.missingTestFiles.length}\n`);
-    for (const f of result.missingTestFiles.slice(0, 10)) process.stdout.write(`  - ${f}\n`);
-    process.stdout.write(`Confidence: ${result.confidence}%\n`);
-    return 0;
+    // A result that is not verified ran and proved nothing: exit 2, never 0.
+    return result.verdict === 'pass' ? 0 : 2;
   },
 };
 
@@ -113,11 +108,22 @@ export const testsSuggestCommand: ICommandHandler = {
   },
 };
 
+/** Where a spec is expected for each input that is not itself a spec and has no spec named after it. */
+function missingSpecsOf(r: ITestImpact): string[] {
+  const named = new Set<string>();
+  for (const s of r.specs) for (const x of s.reasons) if (x.kind === 'sibling' && x.via) named.add(x.via);
+  const changedSpecs = new Set(r.specs.filter((s) => s.reasons.some((x) => x.kind === 'changed')).map((s) => s.path));
+  return r.inputs
+    .filter((i) => i.state !== 'deleted' && !changedSpecs.has(i.path) && !named.has(i.path))
+    .map((i) => suggestTestPathFor(i.path))
+    .sort();
+}
+
 export const testsMissingCommand: ICommandHandler = {
   name: 'missing',
   description: 'Show missing test files for the given inputs.',
   usage: TESTS_MISSING_USAGE,
-  booleanFlags: new Set(['json', 'staged']),
+  booleanFlags: new Set(['json', 'staged', 'no-refresh']),
   async run(args: ParsedArgs): Promise<number> {
     // The selector is REQUIRED: without one this printed zero bytes and exit 0
     // — "you gave me nothing" rendered as "I found nothing".
@@ -127,16 +133,18 @@ export const testsMissingCommand: ICommandHandler = {
     const inspection = await inspectSharkcraft({ cwd });
     const files = collectFiles(cwd, args);
     if (files.length === 0) return emptySelectionExit(flagBool(args, 'json'));
-    const r = analyzeTestImpact(inspection, { files });
+    const r = runTestImpact(args, cwd, inspection, files, { verb: 'tests missing' });
+    const missing = missingSpecsOf(r);
     if (flagBool(args, 'json')) {
-      process.stdout.write(asJson({ missing: r.missingTestFiles }) + '\n');
-      return 0;
+      process.stdout.write(asJson({ missing, verdict: r.verdict, completeness: r.completeness }) + '\n');
+      return r.verdict === 'pass' ? 0 : 2;
     }
-    if (r.missingTestFiles.length === 0) {
+    if (missing.length === 0) {
       // Never zero bytes on a verified run.
       process.stdout.write(`No missing tests for ${files.length} file(s).\n`);
     }
-    for (const f of r.missingTestFiles) process.stdout.write(f + '\n');
-    return 0;
+    for (const f of missing) process.stdout.write(f + '\n');
+    if (r.verdict !== 'pass') process.stdout.write(`NOT VERIFIED: ${r.completeness.reasons.map((c) => c.code).join(', ') || 'incomplete analysis'}.\n`);
+    return r.verdict === 'pass' ? 0 : 2;
   },
 };
