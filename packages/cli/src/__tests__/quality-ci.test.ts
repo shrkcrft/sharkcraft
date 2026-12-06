@@ -44,6 +44,9 @@ function makeFixture(): string {
     spawnSync('ln', ['-s', join(REPO_ROOT, relTarget), linkPath]);
   }
   writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'q', version: '0.0.0' }));
+  // The scaffold runs `shrk` from the repository's own node_modules/.bin.
+  mkdirSync(join(root, 'node_modules', '.bin'), { recursive: true });
+  writeFileSync(join(root, 'node_modules', '.bin', 'shrk'), '#!/bin/sh\nexit 0\n');
   writeFileSync(
     join(root, 'sharkcraft', 'sharkcraft.config.ts'),
     `export default { projectName: 'q', knowledgeFiles: [], ruleFiles: [], pathFiles: [], templateFiles: [], docsFiles: [] };\n`,

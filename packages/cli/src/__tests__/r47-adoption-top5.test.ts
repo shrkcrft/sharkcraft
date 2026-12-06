@@ -522,6 +522,8 @@ describe('adoption top-5', () => {
     test('quickstart dry-run prints exact path, next command, and gates block', async () => {
       const dir = makeFixture('ci-quickstart', {
         'package.json': JSON.stringify({ name: 'q', version: '0.1.0' }),
+        // The scaffold runs `shrk` from the repository's own node_modules/.bin.
+        'node_modules/.bin/shrk': '#!/bin/sh\nexit 0\n',
       });
       const result = await captureStdout(() =>
         ciCommand.run({

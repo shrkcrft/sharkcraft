@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import {
   buildBundleDiffFromIds,
+  buildCiToolchain,
   buildPlanDependencyGraph,
   buildTaskPacket,
   createFeatureBundleState,
@@ -34,6 +35,7 @@ import {
   type IFeatureBundle,
   type IFeatureBundlePlan,
 } from '@shrkcrft/inspector';
+import { inspectWorkspace } from '@shrkcrft/workspace';
 import {
   buildSavedPlan,
   generate,
@@ -1247,7 +1249,13 @@ async function bundleReplayScaffold(args: ParsedArgs): Promise<number> {
     return 2;
   }
   const schedule = scheduleRaw as BundleReplaySchedule;
+  const toolchain = buildCiToolchain(await inspectWorkspace({ startDir: cwd }));
+  if (!toolchain.ok) {
+    process.stderr.write(`Nothing to scaffold: ${toolchain.reason}.\n`);
+    return 1;
+  }
   const body = renderBundleReplayWorkflow({
+    toolchain: toolchain.toolchain,
     schedule,
     ...(flagBool(args, 'with-report-site') ? { withReportSite: true } : {}),
   });

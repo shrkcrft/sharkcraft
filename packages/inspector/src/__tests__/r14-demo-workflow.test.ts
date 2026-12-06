@@ -1,9 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 import { defaultDemoWorkflowOutputPath, renderDemoWorkflow } from '../index.ts';
+import { fixtureToolchain } from './ci-toolchain-fixture.ts';
+
+const toolchain = fixtureToolchain();
 
 describe('r14 PR-review demo workflow', () => {
   test('GitHub Actions output references the review surface and uploads artifacts', () => {
-    const w = renderDemoWorkflow('github-actions');
+    const w = renderDemoWorkflow('github-actions', { toolchain });
     expect(w.body).toContain('SharkCraft PR review');
     expect(w.body).toContain('shrk review packet --v3');
     expect(w.body).toContain('shrk impact --since origin/main');
@@ -13,14 +16,14 @@ describe('r14 PR-review demo workflow', () => {
   });
 
   test('GitLab output uses the merge_request rule', () => {
-    const w = renderDemoWorkflow('gitlab');
+    const w = renderDemoWorkflow('gitlab', { toolchain });
     expect(w.body).toContain('CI_PIPELINE_SOURCE == "merge_request_event"');
     expect(w.body).toContain('shrk review packet --v3');
     expect(w.body).toContain('artifacts:');
   });
 
   test('Bitbucket output declares pull-requests pipelines', () => {
-    const w = renderDemoWorkflow('bitbucket');
+    const w = renderDemoWorkflow('bitbucket', { toolchain });
     expect(w.body).toContain('pull-requests:');
     expect(w.body).toContain('shrk impact --since origin/$BITBUCKET_PR_DESTINATION_BRANCH');
   });
@@ -33,7 +36,7 @@ describe('r14 PR-review demo workflow', () => {
 
   test('PR comment posting is commented out by default for every provider', () => {
     for (const p of ['github-actions', 'gitlab', 'bitbucket'] as const) {
-      const body = renderDemoWorkflow(p).body;
+      const body = renderDemoWorkflow(p, { toolchain }).body;
       // The script never has an active "post to PR" step — only commented-out hints.
       const live = body.split('\n').filter((l) => /gh pr comment|sharkcraft:pr-comment:|BITBUCKET_TOKEN/.test(l)
         && !l.trimStart().startsWith('#')

@@ -5,10 +5,13 @@ import {
   renderCiWorkflow,
   renderGitlabCiWorkflow,
 } from '../index.ts';
+import { fixtureToolchain } from './ci-toolchain-fixture.ts';
+
+const toolchain = fixtureToolchain();
 
 describe('r14 GitLab CI scaffold', () => {
   test('contains the three required stages', () => {
-    const yaml = renderGitlabCiWorkflow({ withQuality: true });
+    const yaml = renderGitlabCiWorkflow({ toolchain, withQuality: true });
     expect(yaml).toContain('stages:');
     expect(yaml).toContain('- sharkcraft_quality');
     expect(yaml).toContain('- sharkcraft_review');
@@ -18,20 +21,20 @@ describe('r14 GitLab CI scaffold', () => {
   });
 
   test('skipping a flag omits the corresponding job', () => {
-    const yaml = renderGitlabCiWorkflow({ withQuality: false, withPolicy: true });
+    const yaml = renderGitlabCiWorkflow({ toolchain, withQuality: false, withPolicy: true });
     expect(yaml.includes('sharkcraft:quality:')).toBe(false);
     expect(yaml.includes('sharkcraft:policy:')).toBe(true);
   });
 
   test('policy-snapshot-gate produces the snapshot script line', () => {
-    const yaml = renderGitlabCiWorkflow({ withPolicy: true, withPolicySnapshotGate: true });
+    const yaml = renderGitlabCiWorkflow({ toolchain, withPolicy: true, withPolicySnapshotGate: true });
     expect(yaml).toContain('shrk policy snapshot --all --gate');
   });
 });
 
 describe('r14 Bitbucket CI scaffold', () => {
   test('declares pull-requests and a custom sharkcraft-governance pipeline', () => {
-    const yaml = renderBitbucketCiWorkflow({ withQuality: true, withBundleReplay: true });
+    const yaml = renderBitbucketCiWorkflow({ toolchain, withQuality: true, withBundleReplay: true });
     expect(yaml).toContain('pull-requests:');
     expect(yaml).toContain('custom:');
     expect(yaml).toContain('sharkcraft-governance:');
@@ -40,7 +43,7 @@ describe('r14 Bitbucket CI scaffold', () => {
   });
 
   test('skipping a flag omits the corresponding step reference', () => {
-    const yaml = renderBitbucketCiWorkflow({ withPolicy: false, withImpact: true });
+    const yaml = renderBitbucketCiWorkflow({ toolchain, withPolicy: false, withImpact: true });
     expect(yaml.includes('&sharkcraft-policy')).toBe(false);
     expect(yaml).toContain('&sharkcraft-impact');
   });
@@ -54,8 +57,8 @@ describe('r14 CI helpers', () => {
   });
 
   test('renderCiWorkflow dispatches by provider', () => {
-    expect(renderCiWorkflow('gitlab', { withQuality: true })).toContain('stages:');
-    expect(renderCiWorkflow('bitbucket', { withQuality: true })).toContain('pull-requests:');
-    expect(renderCiWorkflow('github-actions', { withQuality: true })).toContain('jobs:');
+    expect(renderCiWorkflow('gitlab', { toolchain, withQuality: true })).toContain('stages:');
+    expect(renderCiWorkflow('bitbucket', { toolchain, withQuality: true })).toContain('pull-requests:');
+    expect(renderCiWorkflow('github-actions', { toolchain, withQuality: true })).toContain('jobs:');
   });
 });

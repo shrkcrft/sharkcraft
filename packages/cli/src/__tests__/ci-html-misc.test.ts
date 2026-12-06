@@ -32,6 +32,9 @@ function makeFixture(): string {
     spawnSync('ln', ['-s', join(REPO_ROOT, t), join(root, 'sharkcraft', 'node_modules', '@shrkcrft', n)]);
   }
   writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'h', version: '0.0.0' }));
+  // The scaffold runs `shrk` from the repository's own node_modules/.bin.
+  mkdirSync(join(root, 'node_modules', '.bin'), { recursive: true });
+  writeFileSync(join(root, 'node_modules', '.bin', 'shrk'), '#!/bin/sh\nexit 0\n');
   writeFileSync(
     join(root, 'sharkcraft', 'sharkcraft.config.ts'),
     `export default { projectName: 'h', knowledgeFiles: [], ruleFiles: [], pathFiles: [], templateFiles: [], docsFiles: [] };\n`,
@@ -50,14 +53,26 @@ describe('shrk ci scaffold new flags', () => {
     expect(r.stdout).toContain('require-drift-clean');
   });
 
-  test('--with-node-compat adds the compat:node step', () => {
+  test('--with-node-compat adds the repository\'s own compat:node step', () => {
     const root = makeFixture();
+    writeFileSync(
+      join(root, 'package.json'),
+      JSON.stringify({ name: 'h', version: '0.0.0', scripts: { 'compat:node': 'true' } }),
+    );
     const r = shrk(
       ['ci', 'scaffold', 'github-actions', '--with-node-compat'],
       root,
     );
     expect(r.status).toBe(0);
-    expect(r.stdout).toContain('compat:node');
+    expect(r.stdout).toContain('npm run compat:node > node-compat.json');
+  });
+
+  test('--with-node-compat leaves the step out, and says why, when the repository has no compat:node script', () => {
+    const root = makeFixture();
+    const r = shrk(['ci', 'scaffold', 'github-actions', '--with-node-compat'], root);
+    expect(r.status).toBe(0);
+    expect(r.stdout).not.toContain('compat:node');
+    expect(r.stderr).toContain('compat:node: nothing to run');
   });
 
   test('--with-safety-audit adds the safety audit step', () => {

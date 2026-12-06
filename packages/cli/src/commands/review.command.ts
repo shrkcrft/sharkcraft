@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import {
+  buildCiToolchain,
   buildReviewPacket,
   buildReviewPacketV2,
   buildReviewPacketV3,
@@ -10,10 +11,12 @@ import {
   renderReviewCommentV3,
   REVIEW_PACKET_V2_SCHEMA,
   REVIEW_PACKET_V3_SCHEMA,
+  type ICiToolchain,
   type IReviewPacket,
   type IReviewPacketV2,
   type IReviewPacketV3,
 } from '@shrkcrft/inspector';
+import { inspectWorkspace } from '@shrkcrft/workspace';
 import {
   flagBool,
   flagNumber,
@@ -34,33 +37,33 @@ interface IScaffoldGithubActionOptions {
   commentPlaceholder: boolean;
 }
 
-function renderGithubActionYaml(options: IScaffoldGithubActionOptions): string {
+function renderGithubActionYaml(options: IScaffoldGithubActionOptions, t: ICiToolchain): string {
   const steps: string[] = [];
   const artifacts: { name: string; path: string }[] = [
     { name: 'sharkcraft-review-packet', path: 'review-packet.json' },
   ];
   steps.push(
     '      - name: Build review packet',
-    '        run: bun run shrk review --since origin/main --json > review-packet.json',
+    `        run: ${t.shrk('review --since origin/main --json > review-packet.json')}`,
   );
   if (options.withBoundaries) {
     steps.push(
       '      - name: Check boundaries',
-      '        run: bun run shrk check boundaries --json > boundaries.json',
+      `        run: ${t.shrk('check boundaries --json > boundaries.json')}`,
     );
     artifacts.push({ name: 'sharkcraft-boundaries', path: 'boundaries.json' });
   }
   if (options.withCoverage) {
     steps.push(
       '      - name: Coverage report',
-      '        run: bun run shrk coverage --json > coverage.json',
+      `        run: ${t.shrk('coverage --json > coverage.json')}`,
     );
     artifacts.push({ name: 'sharkcraft-coverage', path: 'coverage.json' });
   }
   if (options.withDrift) {
     steps.push(
       '      - name: Drift report',
-      '        run: bun run shrk drift --json > drift.json',
+      `        run: ${t.shrk('drift --json > drift.json')}`,
     );
     artifacts.push({ name: 'sharkcraft-drift', path: 'drift.json' });
   }
@@ -75,7 +78,7 @@ function renderGithubActionYaml(options: IScaffoldGithubActionOptions): string {
   if (options.commentPlaceholder && !options.artifactOnly) {
     steps.push(
       '      - name: Render PR comment markdown',
-      '        run: bun run shrk review render-comment review-packet.json --output review-comment.md',
+      `        run: ${t.shrk('review render-comment review-packet.json --output review-comment.md')}`,
       '      - name: PR comment placeholder',
       '        run: |',
       '          echo "Generated review-comment.md from review-packet.json."',
@@ -90,7 +93,7 @@ function renderGithubActionYaml(options: IScaffoldGithubActionOptions): string {
     '#',
     '# On every pull request:',
     '#   1. Check out the PR (with origin/main available so `shrk review --since` can diff).',
-    '#   2. Install Bun and workspace deps.',
+    '#   2. Install the runtime and the repository\'s dependencies.',
     '#   3. Run the selected SharkCraft checks and upload their JSON artifacts.',
     '#',
     commentNoteIncluded
@@ -112,10 +115,8 @@ function renderGithubActionYaml(options: IScaffoldGithubActionOptions): string {
     '      - uses: actions/checkout@v4',
     '        with:',
     '          fetch-depth: 0',
-    "      - uses: oven-sh/setup-bun@v1",
-    '        with:',
-    "          bun-version: '1.1'",
-    '      - run: bun install',
+    ...t.githubSetup,
+    ...[...t.prepare, t.install].map((c) => `      - run: ${c}`),
     ...steps,
     '',
   ];
@@ -194,7 +195,12 @@ export const reviewCommand: ICommandHandler = {
         );
         return 2;
       }
-      const body = renderGithubActionYaml(scaffoldOptionsFromArgs(args));
+      const toolchain = buildCiToolchain(await inspectWorkspace({ startDir: resolveCwd(args) }));
+      if (!toolchain.ok) {
+        process.stderr.write(`Nothing to scaffold: ${toolchain.reason}.\n`);
+        return 1;
+      }
+      const body = renderGithubActionYaml(scaffoldOptionsFromArgs(args), toolchain.toolchain);
       process.stdout.write(body);
       return 0;
     }
@@ -256,9 +262,10 @@ export const reviewCommand: ICommandHandler = {
       process.stdout.write('\nMissing tests heuristic:\n');
       for (const m of packet.missingTestsHeuristic) process.stdout.write(`  • ${m}\n`);
     }
-    if (packet.verificationCommands.length) {
+    if (packet.verificationCommands.length || packet.verificationNothingToRun?.length) {
       process.stdout.write('\nVerification commands:\n');
       for (const c of packet.verificationCommands) process.stdout.write(`  $ ${c}\n`);
+      for (const n of packet.verificationNothingToRun ?? []) process.stdout.write(`  ${n}\n`);
     }
     process.stdout.write('\n' + packet.reviewerInstructions + '\n');
     return 0;
