@@ -5,7 +5,7 @@
  * "nothing to run" instead of inventing one.
  */
 import { describe, expect, test } from 'bun:test';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { inspectWorkspaceSync } from '@shrkcrft/workspace';
 import {
@@ -17,6 +17,7 @@ import {
   buildTaskPacket,
   inspectSharkcraft,
   planChangedPreflight,
+  PreflightAction,
   analyzeTestImpact,
   renderBundleReplayWorkflow,
   renderGitlabCiWorkflow,
@@ -152,7 +153,9 @@ describe('V3.10 preflight and contract templates', () => {
     const plan2 = planChangedPreflight({ projectRoot: root, changedFiles: ['packages/x/src/a.ts'], workspace: bare });
     const t2 = plan2.gates.find((g) => g.id === 'tests');
     expect(t2?.command).toBe('');
+    expect(t2?.action).toBe(PreflightAction.NotRunnable);
     expect(t2?.reason).toContain('nothing to run');
+    expect(plan2.verdict.action).toBe('not-verified');
   });
   test('contract templates carry gate tokens, expanded per repository', () => {
     const ws = inspectWorkspaceSync({ startDir: npmRepo() });
@@ -194,5 +197,27 @@ describe('V3.10 CI scaffold', () => {
     const r = buildCiToolchain(inspectWorkspaceSync({ startDir: root }));
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.reason).toContain('packageManager');
+  });
+});
+
+describe('N4 impact review commands quote the file argument', () => {
+  test('a file with a space and a semicolon is one shell word', async () => {
+    const root = npmRepo();
+    writeFileSync(join(root, 'src', 'we ird;x.ts'), 'export {};\n');
+    const inspection = await inspectSharkcraft({ cwd: root });
+    const impact = await analyzeImpact(inspection, { files: ['src/we ird;x.ts'] } as never);
+    const review = impact.suggestedReviewCommands.join('\n');
+    expect(review).toContain("shrk impact 'src/we ird;x.ts'");
+    expect(review).toContain("shrk owners impact --files 'src/we ird;x.ts'");
+  });
+});
+
+describe('N3 CI scaffold without a manager', () => {
+  test('no lockfile and no packageManager field: no scaffold, with the reason', () => {
+    const root = makeRepoFixture('npm', { files: {} });
+    rmSync(join(root, 'package-lock.json'));
+    const r = buildCiToolchain(inspectWorkspaceSync({ startDir: root }));
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.reason).toContain('no lockfile or packageManager field');
   });
 });

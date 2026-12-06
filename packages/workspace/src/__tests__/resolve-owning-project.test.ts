@@ -1,11 +1,15 @@
 import { afterAll, describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { OwningProjectSource, resolveOwningProject } from '../index.ts';
 
-const root = mkdtempSync(join(tmpdir(), 'shrk-owner-'));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+const root = realpathSync(mkdtempSync(join(tmpdir(), 'shrk-owner-')));
+const outside = realpathSync(mkdtempSync(join(tmpdir(), 'shrk-owner-outside-')));
+afterAll(() => {
+  rmSync(root, { recursive: true, force: true });
+  rmSync(outside, { recursive: true, force: true });
+});
 
 function put(rel: string, content = ''): void {
   const abs = join(root, rel);
@@ -70,6 +74,18 @@ describe('resolveOwningProject (V3.6)', () => {
   test('an unreadable project.json names the project by its directory', () => {
     expect(resolveOwningProject(root, 'libs/anon/f.ts')?.name).toBe('anon');
   });
+  test('a symlinked directory that leaves the root is not read through (N5)', () => {
+    writeFileSync(join(outside, 'package.json'), JSON.stringify({ name: 'elsewhere' }));
+    symlinkSync(outside, join(root, 'linked-out'));
+    expect(resolveOwningProject(root, 'linked-out/x.ts')).toBeNull();
+    expect(resolveOwningProject(root, 'linked-out')).toBeNull();
+  });
+
+  test('a symlink that stays inside the root resolves to the project it points into', () => {
+    symlinkSync(join(root, 'packages/core'), join(root, 'alias-core'));
+    expect(resolveOwningProject(root, 'alias-core/src/c.ts')?.name).toBe('@x/core');
+  });
+
   test('a path outside the workspace has no owner', () => {
     expect(resolveOwningProject(root, '../elsewhere/x.ts')).toBeNull();
   });

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import type { IOwningProject } from './i-owning-project.ts';
 import { OwningProjectSource } from './owning-project-source.ts';
@@ -32,11 +32,14 @@ function projectName(dir: string): string {
  *
  * `path` may be absolute or relative to `workspaceRoot`, a file or a
  * directory, and need not exist. Returns `null` for a path outside the
- * workspace root.
+ * workspace root, decided on real paths (a symlink that leaves the root is
+ * outside it).
  */
 export function resolveOwningProject(workspaceRoot: string, path: string): IOwningProject | null {
-  const root = nodePath.resolve(workspaceRoot);
-  const target = nodePath.resolve(root, path);
+  // Containment is decided on REAL paths: a symlinked directory that leaves the
+  // root must not be read through, and a path outside the workspace has no owner.
+  const root = realpathOrSelf(nodePath.resolve(workspaceRoot));
+  const target = realpathOfExistingPrefix(nodePath.resolve(workspaceRoot, path));
   const rel = nodePath.relative(root, target);
   if (rel === '..' || rel.startsWith(`..${nodePath.sep}`) || nodePath.isAbsolute(rel)) return null;
 
@@ -64,6 +67,27 @@ export function resolveOwningProject(workspaceRoot: string, path: string): IOwni
     root: '.',
     source: OwningProjectSource.WorkspaceRoot,
   };
+}
+
+function realpathOrSelf(p: string): string {
+  try {
+    return realpathSync(p);
+  } catch {
+    return p;
+  }
+}
+
+/** The real path of the longest existing prefix of `p`, with the not-yet-existing rest appended. */
+function realpathOfExistingPrefix(p: string): string {
+  let existing = p;
+  const rest: string[] = [];
+  while (!existsSync(existing)) {
+    const parent = nodePath.dirname(existing);
+    if (parent === existing) return p;
+    rest.unshift(nodePath.basename(existing));
+    existing = parent;
+  }
+  return nodePath.join(realpathOrSelf(existing), ...rest);
 }
 
 function isFile(p: string): boolean {

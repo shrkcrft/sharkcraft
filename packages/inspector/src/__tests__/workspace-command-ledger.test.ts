@@ -6,8 +6,14 @@ import { OWN_MAINTENANCE_COMMAND_LEDGER } from './own-maintenance-command-ledger
 const ROOT = resolve(import.meta.dir, '../../../..');
 const PACKAGES = join(ROOT, 'packages');
 
-/** A literal `bun …` command: `bun x|run|test|install|build|add|pm|--…`, or `bunx`. */
-const BUN_COMMAND = /\bbun (?:x |run |test|install|build|add|pm|--)|\bbunx\b/;
+/**
+ * A literal `bun …` command: the word `bun` followed by a space or a backtick,
+ * or `bunx`. The word may follow an ESCAPED newline or tab inside a string
+ * (`'a\nbun test'`): in source text the character before `bun` is then the
+ * `n` of `\n`, so a plain word boundary would not see it. A path or an
+ * identifier (`./bun`, `my-bun `, `x.bun `) is not a command.
+ */
+const BUN_COMMAND = /(?:(?<![A-Za-z0-9_\-./:])|(?<=\\[nt]))bun(?:x\b|[ `])/;
 
 function sourceFiles(): string[] {
   const out: string[] = [];
@@ -74,6 +80,17 @@ describe('literal bun command ledger (V3.7)', () => {
 
   test('every entry carries its reason', () => {
     for (const e of OWN_MAINTENANCE_COMMAND_LEDGER) expect(e.why.length).toBeGreaterThan(10);
+  });
+
+  test('the scan catches a literal after an escaped newline inside a string (B3)', () => {
+    const src = String.raw`process.stdout.write('shrk check boundaries\nbun test\n');`;
+    expect(BUN_COMMAND.test(src)).toBe(true);
+    expect(BUN_COMMAND.test(String.raw`'a\tbunx shrk'`)).toBe(true);
+    expect(BUN_COMMAND.test('run `bun test` first')).toBe(true);
+    // Not commands: a path, an identifier, a word that merely contains `bun`.
+    expect(BUN_COMMAND.test("import x from './bun/x.ts'")).toBe(false);
+    expect(BUN_COMMAND.test('const bunVersion = 1;')).toBe(false);
+    expect(BUN_COMMAND.test("describe('bundle')")).toBe(false);
   });
 
   test('the scan pattern matches a literal outside the ledger and misses a ledger entry that has no string', () => {

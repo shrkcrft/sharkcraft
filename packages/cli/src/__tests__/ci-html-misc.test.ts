@@ -32,7 +32,8 @@ function makeFixture(): string {
     spawnSync('ln', ['-s', join(REPO_ROOT, t), join(root, 'sharkcraft', 'node_modules', '@shrkcrft', n)]);
   }
   writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'h', version: '0.0.0' }));
-  // The scaffold runs `shrk` from the repository's own node_modules/.bin.
+  // A lockfile (the manager's evidence) and `shrk` in the repository's own node_modules/.bin.
+  writeFileSync(join(root, 'package-lock.json'), '{}');
   mkdirSync(join(root, 'node_modules', '.bin'), { recursive: true });
   writeFileSync(join(root, 'node_modules', '.bin', 'shrk'), '#!/bin/sh\nexit 0\n');
   writeFileSync(
@@ -97,6 +98,17 @@ describe('shrk ci scaffold new flags', () => {
     expect(consumer.status).toBe(2);
     expect(consumer.stderr).toContain('does not apply to this repository');
     expect(consumer.stdout).not.toContain('shrk commands doctor');
+  });
+
+  test('a --pack-paths value is quoted for the shell in the generated line (N4)', () => {
+    const root = makeFixture();
+    const r = shrk(
+      ['ci', 'scaffold', 'github-actions', '--with-pack-tests', '--pack-paths', 'packs/a b;rm -rf x,packs/ok'],
+      root,
+    );
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain("packs test 'packs/a b;rm -rf x' --load");
+    expect(r.stdout).toContain('packs test packs/ok --load');
   });
 
   test('--with-pack-tests --pack-paths inserts a pack-test step per path', () => {

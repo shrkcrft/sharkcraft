@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import { boundaryRuleSeverity, scanImports, loadTsconfigPaths } from '@shrkcrft/boundaries';
+import { quotePosixArg } from '@shrkcrft/shared';
 import { buildWorkspaceCommand } from './build-workspace-command.ts';
 import { resolveWorkspaceGates } from './resolve-workspace-gates.ts';
 import type { ISharkcraftInspection } from './sharkcraft-inspector.ts';
@@ -853,8 +854,8 @@ export async function analyzeImpact(
 
   const suggestedReviewCommands = unique([
     'shrk review packet --v3',
-    'shrk impact ' + files.slice(0, 3).join(','),
-    'shrk owners impact --files ' + files.slice(0, 3).join(','),
+    'shrk impact ' + quotePosixArg(files.slice(0, 3).join(',')),
+    'shrk owners impact --files ' + quotePosixArg(files.slice(0, 3).join(',')),
   ]);
 
   const ranking = rankAll(inspection, task || files.join(' '), 6);

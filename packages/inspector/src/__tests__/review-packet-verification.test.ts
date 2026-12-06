@@ -26,7 +26,7 @@ describe('review packet verification commands', () => {
       stub({ verificationCommands: [{ id: 'v', command: 'make verify' }] }),
       { files: ['src/foo.ts'] },
     );
-    expect(packet.verificationCommands).toContain('make verify');
+    expect(packet.verificationCommands.some((c) => c.startsWith('make verify') && c.includes('not checked'))).toBe(true);
     expect(packet.verificationCommands).not.toContain('<gate:typecheck>');
     // SharkCraft's own engine meta-checks stay as a generic prefix.
     expect(packet.verificationCommands).toContain('shrk doctor');

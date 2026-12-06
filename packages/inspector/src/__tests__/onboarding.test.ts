@@ -101,9 +101,9 @@ describe('buildOnboardingPlan', () => {
     expect(ids).toContain('lint');
     expect(ids).toContain('build');
     expect(ids).toContain('mutation-tests');
-    // bun was detected via @types/bun, so commands use `bun run`.
+    // @types/bun is not evidence of the manager (no lockfile / packageManager field): scripts run through npm.
     const test = plan.inferredVerificationCommands.find((v) => v.id === 'test')!;
-    expect(test.command).toBe('bun run test');
+    expect(test.command).toBe('npm run test');
   });
 
   test('infers template candidates from filename patterns', async () => {

@@ -18,6 +18,12 @@ export enum LedgerReason {
   TargetDeclaresBun = 'target-declares-bun',
   /** The string is history (the changelog): what a past release said. */
   History = 'history',
+  /** The string names a command the agent must NOT run. */
+  ForbiddenCommand = 'forbidden-command',
+  /** The string is the builder's own spelling of a manager (the one authority for it). */
+  BuilderSpelling = 'builder-spelling',
+  /** Prose that mentions `bun` (a runtime name in a sentence or evidence text), not a command anyone is told to run. */
+  Prose = 'prose',
   /** The preset is Bun-native by name: it is only chosen for Bun projects. */
   BunNativePreset = 'bun-native-preset',
 }
@@ -59,7 +65,15 @@ export const OWN_MAINTENANCE_COMMAND_LEDGER: readonly ILedgerEntry[] = [
   { file: 'packages/cli/src/bootstrap/unlinked-workspace-dependency.ts', needle: 'run \\`bun install\\` in ${toolRoot}', reason: LedgerReason.OwnMaintenance, why: "the tool's OWN install is broken (exit 70); toolRoot is SharkCraft's checkout" },
   { file: 'packages/mcp-server/src/bootstrap/unlinked-workspace-dependency.ts', needle: 'run \\`bun install\\` in ${toolRoot}', reason: LedgerReason.OwnMaintenance, why: "the tool's OWN install is broken; toolRoot is SharkCraft's checkout" },
 
+  { file: 'packages/inspector/src/agent-contract.ts', needle: "out.push('bun publish')", reason: LedgerReason.ForbiddenCommand, why: 'a release / migration contract lists publish commands the agent must not run' },
+  { file: 'packages/inspector/src/expand-package-manager-placeholders.ts', needle: "return 'bun run';", reason: LedgerReason.BuilderSpelling, why: 'the run-prefix table of the builder\'s placeholder expansion' },
+  { file: 'packages/inspector/src/demo-package.ts', needle: 'Replace `bun` with your runtime', reason: LedgerReason.Prose, why: 'a sentence in the demo package README' },
+  { file: 'packages/workspace/src/profile-detector.ts', needle: "'bun runtime detected via deps or framework signal'", reason: LedgerReason.Prose, why: 'evidence text of the HasBun profile' },
+
   // — patterns it recognises, never prints —
+  { file: 'packages/inspector/src/pack-doctor.ts', needle: "['bun ', PackageManager.Bun]", reason: LedgerReason.Recognition, why: 'maps a literal command prefix in a pack to its manager (pack lint)' },
+  { file: 'packages/inspector/src/rule-quality.ts', needle: "  'bun ',", reason: LedgerReason.Recognition, why: 'known-executable prefix list of the rule-quality lint' },
+  { file: 'packages/inspector/src/workflow-simulation.ts', needle: '[/^bun |^npm |^node |^git /i', reason: LedgerReason.Recognition, why: 'classifies a command head as runs-shell' },
   { file: 'packages/cli/src/init/detected-block.ts', needle: "['bun test', 'jest', 'vitest', 'mocha']", reason: LedgerReason.Recognition, why: 'matches a script body the target already wrote' },
   { file: 'packages/cli/src/surface/resolve-command-string.ts', needle: "['bunx', 'shrk']", reason: LedgerReason.Recognition, why: 'parses a command string for the `shrk` verb chain' },
   { file: 'packages/cli/src/surface/resolve-command-string.ts', needle: "  'bunx',", reason: LedgerReason.Recognition, why: 'known-executable list of the command-string resolver' },

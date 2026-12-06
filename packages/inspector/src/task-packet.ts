@@ -65,6 +65,8 @@ export interface ITaskPacket {
   verificationCommands: readonly string[];
   /** Gates this repository has no command for, and why: "nothing to run", never an invented command. */
   verificationNothingToRun?: readonly string[];
+  /** Commands the builder did not build or check (configured / pack text), with `not-checked`; they are also marked in `verificationCommands`. */
+  verificationNotChecked?: readonly { readonly command: string; readonly check: string }[];
   /** Step ids that require human review (sourced from recommended pipelines). */
   humanReviewPoints: readonly string[];
   /** Rough token estimate for the packet body. */
@@ -391,6 +393,8 @@ export function buildTaskPacket(
     tokenEstimate,
   };
   if (verificationSet.nothingToRun.length > 0) packet.verificationNothingToRun = verificationSet.nothingToRun;
+  const notChecked = verificationSet.entries.flatMap((e) => (e.check ? [{ command: e.command, check: e.check }] : []));
+  if (notChecked.length > 0) packet.verificationNotChecked = notChecked;
   if (rankingReasons) packet.rankingReasons = rankingReasons;
   if (suggestedGen) packet.suggestedGen = suggestedGen;
   return packet;

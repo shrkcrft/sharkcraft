@@ -24,6 +24,20 @@ What the builder guarantees:
   Two managers' lockfiles and no `packageManager` field is **ambiguous**: no
   command is printed, and the reason says to declare `packageManager`.
   Detection runs at the root SharkCraft was pointed at.
+- **No evidence, no install.** With neither a `packageManager` field nor a
+  lockfile, an install or frozen install is refused (`no lockfile or
+  packageManager field`), and a CI scaffold is refused with it. Running a
+  `package.json` script needs no lockfile, so scripts, binaries and members
+  fall back to **npm** (npm runs the repository's scripts as they are). A
+  profile signal such as `has-bun` (a dependency on `bun` or `@types/bun`) is
+  not evidence of the manager and changes nothing.
+- **Safe names.** A workspace member's name must be a valid package name (an
+  optional `@scope/`, then letters, digits, `-`, `.`, `_`, `~`, not starting
+  with `.`, `_` or `-`, not ending with `.`; legacy upper-case names are
+  admitted). Anything else (`--dir=x`, `...`, a newline) is refused. The member
+  is selected with `--filter=<name>` (pnpm) or `--workspace=<name>` (npm). A
+  script name never starts with `-`, and a newline or other control character
+  in ANY element of a command is refused.
 
 ## What each manager runs
 
@@ -31,13 +45,14 @@ What the builder guarantees:
 |---|---|---|---|---|
 | script `S` with arguments | `npm run S -- ARGS` | `pnpm run S ARGS` | `yarn run S ARGS` | `bun run S ARGS` |
 | package binary `B` | `npm exec --no -- B ARGS` | `pnpm exec B ARGS` | `yarn exec B ARGS` | `bun x B ARGS` |
-| script in workspace member `N` | `npm run S --workspace N -- ARGS` | `pnpm --filter N run S ARGS` | `yarn workspace N run S ARGS` | `bun run --filter N S ARGS` |
+| script in workspace member `N` | `npm run S --workspace=N -- ARGS` | `pnpm --filter=N run S ARGS` | `yarn workspace N run S ARGS` | `bun run --filter N S ARGS` |
 | install | `npm install` | `pnpm install` | `yarn install` | `bun install` |
 | frozen install | `npm ci` | `pnpm install --frozen-lockfile` | `yarn install --frozen-lockfile` (Berry: `--immutable`) | `bun install --frozen-lockfile` |
 
 A binary under Yarn Plug'n'Play (`.pnp.cjs`) cannot be looked up in
-`node_modules/.bin`: the command is printed with `binary: "unverified"`, never
-suppressed. A binary is searched from the command's `cwd` up to the workspace
+`node_modules/.bin`: the command is returned with `binary: "unverified"` and
+its `display` ends with the comment `# binary not verified: …`, so every
+printer shows the mark; it is never suppressed. A binary is searched from the command's `cwd` up to the workspace
 root.
 
 ## Support levels
@@ -53,6 +68,22 @@ pnpm and Yarn are **construction-tested only**: the strings follow each
 manager's documented syntax and are pinned by tests, but no suite run has
 executed them. The execution tests skip a manager that is not installed rather
 than pass for it.
+
+## What is built and checked, and what is passed through
+
+- **Built and checked by the builder:** commands for a script of
+  `package.json` (the script must exist), a binary in `node_modules/.bin`, a
+  workspace member's script, an install; every `<gate:…>` token; and a
+  `<pm-run> <script>` / `<pm> run <script>` template, whose script is looked up
+  in `package.json` (a missing one prints `nothing to run — package.json has no
+  "<script>" script`, never the command).
+- **Configured text, passed through and marked:** any other command from
+  `sharkcraft.config.ts` `verificationCommands[]`, a pack's pipeline steps or a
+  knowledge entry's action hints (`make verify`, `nx build app`, `<pm> test`) is
+  not built or checked by SharkCraft. It is printed with the comment
+  `# not checked: configured text, not built by shrk`, and where the data has a
+  field for it (the task packet's `verificationNotChecked`) it carries
+  `not-checked`. A `shrk …` verb is neither: it is not a workspace command.
 
 ## Who prints what
 
@@ -85,5 +116,6 @@ whose string is gone.
 project a path belongs to: the nearest ancestor directory with a
 `project.json`, else a `package.json` other than the root's. A directory with
 both is one project, named by `project.json`'s `name`, then `package.json`'s.
-A file under none belongs to the workspace root. Test impact and the command
-builder use it.
+A file under none belongs to the workspace root. A path that leaves the root,
+including through a symlink (decided on real paths), has no owner. No command
+calls it yet: test impact will use it in a later work package.

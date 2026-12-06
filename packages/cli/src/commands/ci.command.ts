@@ -16,6 +16,7 @@ import {
   type ICiToolchain,
   type ICiProviderScaffoldOptions,
 } from '@shrkcrft/inspector';
+import { quotePosixArg } from '@shrkcrft/shared';
 import { inspectWorkspace } from '@shrkcrft/workspace';
 import {
   flagBool,
@@ -189,7 +190,7 @@ function buildSteps(inputs: IScaffoldInputs, t: ICiToolchain): IStep[] {
   if (inputs.withPackTests && inputs.packPaths.length > 0) {
     for (const p of inputs.packPaths) {
       const slug = p.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').slice(0, 32) || 'pack';
-      steps.push({ name: `Pack test (${slug})`, command: t.shrk(`packs test ${p} --load --json > pack-test-${slug}.json`), artifact: `pack-test-${slug}.json` });
+      steps.push({ name: `Pack test (${slug})`, command: t.shrk(`packs test ${quotePosixArg(p)} --load --json > pack-test-${slug}.json`), artifact: `pack-test-${slug}.json` });
     }
   }
   // Integrity gates.

@@ -11,6 +11,10 @@ import {
   type IPreset,
   type IPresetRecommendation,
 } from '@shrkcrft/presets';
+import { renderPosixCommand } from '@shrkcrft/shared';
+import { buildWorkspaceCommand } from './build-workspace-command.ts';
+import { expandPackageManagerPlaceholders } from './expand-package-manager-placeholders.ts';
+import { WorkspaceCommandKind } from './workspace-command-kind.ts';
 import type { ISharkcraftInspection } from './sharkcraft-inspector.ts';
 import {
   buildAiReadinessReport,
@@ -391,7 +395,6 @@ const SCRIPT_KEYS: {
 export function inferVerificationCommands(
   ws: IWorkspaceSummary,
 ): IInferredVerificationCommand[] {
-  const runner = packageManagerRunPrefix(effectivePackageManager(ws));
   const out: IInferredVerificationCommand[] = [];
   for (const [name, value] of Object.entries(ws.scripts)) {
     if (typeof value !== 'string') continue;
@@ -402,39 +405,24 @@ export function inferVerificationCommands(
     );
     if (!match) continue;
     if (out.some((v) => v.id === match.id)) continue;
+    // The command is the manager's own spelling (the builder's); `override`
+    // wins, and an ambiguous repository gets none. It is a config-bound
+    // command run from the root, so it carries no `cd`.
+    let command = match.override;
+    if (command === undefined) {
+      const built = buildWorkspaceCommand(ws, { kind: WorkspaceCommandKind.Script, name });
+      if (!built.ok) continue;
+      command = renderPosixCommand(built.command.argv);
+    }
     out.push({
       id: match.id,
       label: match.label,
-      command: match.override ?? `${runner} ${name}`,
+      command,
       trusted: true,
       reason: `package.json scripts.${name}`,
     });
   }
   return out;
-}
-
-function effectivePackageManager(ws: IWorkspaceSummary): PackageManager {
-  if (ws.packageManager.manager !== PackageManager.Unknown) {
-    return ws.packageManager.manager;
-  }
-  // Fall back to profile signals when no lockfile / packageManager field is set.
-  if (ws.profiles.includes(WorkspaceProfile.HasBun)) return PackageManager.Bun;
-  return PackageManager.Npm;
-}
-
-function packageManagerRunPrefix(manager: PackageManager): string {
-  switch (manager) {
-    case PackageManager.Bun:
-      return 'bun run';
-    case PackageManager.Pnpm:
-      return 'pnpm';
-    case PackageManager.Yarn:
-      return 'yarn';
-    case PackageManager.Npm:
-      return 'npm run';
-    default:
-      return 'npm run';
-  }
 }
 
 // ─── Boundary rule candidates ────────────────────────────────────────────────
@@ -580,19 +568,17 @@ export function inferTemplateCandidates(
 export function inferRules(ws: IWorkspaceSummary): IInferredRule[] {
   const out: IInferredRule[] = [];
   // Package manager.
-  const manager = effectivePackageManager(ws);
-  if (manager !== PackageManager.Unknown) {
-    const evidence =
-      ws.packageManager.manager !== PackageManager.Unknown
-        ? `${ws.packageManager.manager} lockfile / manager field detected`
-        : `inferred from project signals (${ws.profiles.includes(WorkspaceProfile.HasBun) ? 'has-bun profile' : 'fallback'})`;
+  // Only a manager read from the `packageManager` field or a lockfile is a rule:
+  // a profile signal is not evidence of which manager the repository uses.
+  const manager = ws.packageManager.manager;
+  if (manager !== PackageManager.Unknown && !ws.packageManager.ambiguous) {
     out.push({
       id: 'project.package-manager',
       title: `Use ${manager} for install/run`,
-      content: `This repo uses ${manager}. Run scripts with \`${packageManagerRunPrefix(manager)} <script>\`.`,
+      content: `This repo uses ${manager}. Run scripts with \`${expandPackageManagerPlaceholders('<pm-run>', ws)} <script>\`.`,
       priority: 'medium',
       source: 'package-json',
-      reason: evidence,
+      reason: `${manager} lockfile / manager field detected`,
     });
   }
   // TypeScript. Resolve strict as a tri-state: confirmed-on, confirmed-off,

@@ -1000,7 +1000,7 @@ export function runDoctor(
       title: 'package.json present',
       severity: DoctorSeverity.Warning,
       message: 'No package.json detected — this may not be a Node-compatible project.',
-      fix: 'Run "bun init" or create a package.json.',
+      fix: 'Create a package.json (your package manager\'s init command does it).',
     });
   } else {
     checks.push({

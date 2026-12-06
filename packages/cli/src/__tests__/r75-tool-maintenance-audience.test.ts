@@ -91,6 +91,7 @@ function consumer(surface?: string): string {
     'package.json': JSON.stringify({ name: 'consumer-app', version: '0.0.0' }),
     // `ci scaffold` runs shrk from the repository's own node_modules/.bin.
     'node_modules/.bin/shrk': '#!/bin/sh\nexit 0\n',
+      'package-lock.json': '{}',
     'sharkcraft/sharkcraft.config.ts':
       `export default {\n  projectName: 'consumer-app',\n` + (surface ? `  surface: ${surface},\n` : '') + `};\n`,
     'src/index.ts': "export const hello = (): string => 'hi';\n",

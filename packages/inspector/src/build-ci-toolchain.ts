@@ -59,7 +59,7 @@ export function buildCiToolchain(
   const compat = buildWorkspaceCommand(ws, { kind: WorkspaceCommandKind.Script, name: 'compat:node' });
   if (!compat.ok) nothingToRun.push(`compat:node: nothing to run — ${compat.refusal.reason}`);
 
-  const bun = options.bunVersion ?? DEFAULT_BUN_VERSION;
+  const bunVersion = options.bunVersion ?? DEFAULT_BUN_VERSION;
   const node = options.nodeVersion ?? DEFAULT_NODE_VERSION;
   const pinned = ws.packageManager?.version !== undefined;
   const common = {
@@ -73,10 +73,10 @@ export function buildCiToolchain(
   if (manager === PackageManager.Bun) {
     const toolchain: ICiToolchain = {
       ...common,
-      image: `oven/bun:${bun}`,
-      githubSetup: ['      - uses: oven-sh/setup-bun@v1', `        with: { bun-version: '${bun}' }`],
+      image: `oven/bun:${bunVersion}`,
+      githubSetup: ['      - uses: oven-sh/setup-bun@v1', `        with: { bun-version: '${bunVersion}' }`],
       azureSetup: [
-        `          - script: curl -fsSL https://bun.sh/install | bash -s "bun-v${bun}"`,
+        `          - script: curl -fsSL https://bun.sh/install | bash -s "bun-v${bunVersion}"`,
         '            displayName: Install Bun',
         '          - script: echo "##vso[task.prependpath]$HOME/.bun/bin"',
         '            displayName: Put Bun on PATH',

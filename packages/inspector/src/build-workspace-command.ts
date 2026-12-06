@@ -3,10 +3,11 @@ import * as nodePath from 'node:path';
 import { PackageManager, readPackageJson } from '@shrkcrft/workspace';
 import { renderPosixCommand } from '@shrkcrft/shared';
 import { ambiguousPackageManagerReason } from './ambiguous-package-manager-reason.ts';
-import { effectivePackageManager } from './effective-package-manager.ts';
+import { effectivePackageManager, hasPackageManagerEvidence } from './effective-package-manager.ts';
 import type { IWorkspaceCommand } from './i-workspace-command.ts';
 import type { IWorkspaceCommandContext } from './i-workspace-command-context.ts';
 import type { IWorkspaceCommandRequest } from './i-workspace-command-request.ts';
+import { UNVERIFIED_BINARY_MARK } from './unverified-binary-mark.ts';
 import { WorkspaceBinaryCheck } from './workspace-binary-check.ts';
 import { WorkspaceCommandKind } from './workspace-command-kind.ts';
 import { WorkspaceCommandRefusalCode } from './workspace-command-refusal-code.ts';
@@ -36,8 +37,8 @@ function refuse(code: WorkspaceCommandRefusalCode, reason: string): WorkspaceCom
  *
  * | manager | script + args | binary | member script |
  * |---|---|---|---|
- * | npm  | `npm run S -- ARGS` | `npm exec --no -- B ARGS` | `npm run S --workspace N -- ARGS` |
- * | pnpm | `pnpm run S ARGS` | `pnpm exec B ARGS` | `pnpm --filter N run S ARGS` |
+ * | npm  | `npm run S -- ARGS` | `npm exec --no -- B ARGS` | `npm run S --workspace=N -- ARGS` |
+ * | pnpm | `pnpm run S ARGS` | `pnpm exec B ARGS` | `pnpm --filter=N run S ARGS` |
  * | yarn | `yarn run S ARGS` | `yarn exec B ARGS` | `yarn workspace N run S ARGS` |
  * | bun  | `bun run S ARGS` | `bun x B ARGS` | `bun run --filter N S ARGS` |
  *
@@ -72,6 +73,12 @@ export function buildWorkspaceCommand(
 
   switch (request.kind) {
     case WorkspaceCommandKind.Install:
+      if (!hasPackageManagerEvidence(ws)) {
+        return refuse(
+          WorkspaceCommandRefusalCode.NoPackageManagerEvidence,
+          'no lockfile or packageManager field: the repository does not say which package manager installs its dependencies',
+        );
+      }
       return finish(root, installArgv(manager, root, request.frozen === true, ws));
     case WorkspaceCommandKind.Script:
       return buildScript(ws, manager, root, request, rest);
@@ -82,17 +89,41 @@ export function buildWorkspaceCommand(
   }
 }
 
+// eslint-disable-next-line no-control-regex
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+
+/**
+ * A package name as npm writes it: an optional `@scope/`, then lower-case
+ * letters, digits, `-`, `.`, `_`, `~`, not starting with `.` or `_` (and, so
+ * that it can never read as an option, not with `-`). Legacy upper-case names
+ * are admitted: they add no character that means anything to a manager or a
+ * shell. A name ending in `.` is refused: pnpm reads `name...` as "and its
+ * dependencies" and would widen the selection.
+ */
+const PACKAGE_NAME = /^(?:@[A-Za-z0-9~][A-Za-z0-9._~-]*\/)?[A-Za-z0-9~][A-Za-z0-9._~-]*$/;
+
+function isSafePackageName(name: string): boolean {
+  return PACKAGE_NAME.test(name) && !name.endsWith('.') && !name.includes('..');
+}
+
 function finish(cwd: string, argv: readonly string[], binary?: WorkspaceBinaryCheck): WorkspaceCommandResult {
-  if (/[\r\n]/.test(cwd)) {
+  // EVERY element, not only paths: a name or argument read from the repository
+  // must not be able to start a second line in the printed text.
+  const bad = [cwd, ...argv].find((e) => CONTROL_CHARS.test(e));
+  if (bad !== undefined) {
     return refuse(
-      WorkspaceCommandRefusalCode.InvalidRequest,
-      `the working directory contains a newline (${JSON.stringify(cwd)})`,
+      WorkspaceCommandRefusalCode.PathHasNewline,
+      `an element of the command contains a newline or control character (${JSON.stringify(bad)})`,
     );
   }
   const command: IWorkspaceCommand = {
     cwd,
     argv,
-    display: `cd ${renderPosixCommand([cwd])} && ${renderPosixCommand(argv)}`,
+    // An unverified binary is printed marked, never suppressed (AD-10′). The mark is
+    // a shell comment, so the line still runs as printed.
+    display: `cd ${renderPosixCommand([cwd])} && ${renderPosixCommand(argv)}${
+      binary === WorkspaceBinaryCheck.Unverified ? UNVERIFIED_BINARY_MARK : ''
+    }`,
     displayShell: WorkspaceDisplayShell.Posix,
     ...(binary ? { binary } : {}),
   };
@@ -130,6 +161,9 @@ function buildScript(
 ): WorkspaceCommandResult {
   const script = request.name;
   if (!script) return refuse(WorkspaceCommandRefusalCode.InvalidRequest, 'a script request names no script');
+  if (script.startsWith('-')) {
+    return refuse(WorkspaceCommandRefusalCode.UnsafeName, `"${script}" starts with "-": a script name is never an option`);
+  }
 
   if (request.member === undefined) {
     if (!hasOwn(ws.scripts ?? {}, script)) {
@@ -154,6 +188,12 @@ function buildScript(
     return refuse(
       WorkspaceCommandRefusalCode.MemberUnusable,
       `workspace member "${request.member}" has no readable package.json with a "name": the manager cannot select it`,
+    );
+  }
+  if (!isSafePackageName(name)) {
+    return refuse(
+      WorkspaceCommandRefusalCode.UnsafeName,
+      `workspace member "${request.member}" is named ${JSON.stringify(name)}, which is not a valid package name: the manager cannot select it safely`,
     );
   }
   if (!hasOwn(pkg.value.scripts ?? {}, script)) {
@@ -186,13 +226,13 @@ function memberScriptArgv(
 ): string[] {
   switch (manager) {
     case PackageManager.Pnpm:
-      return ['pnpm', '--filter', name, 'run', script, ...rest];
+      return ['pnpm', `--filter=${name}`, 'run', script, ...rest];
     case PackageManager.Yarn:
       return ['yarn', 'workspace', name, 'run', script, ...rest];
     case PackageManager.Bun:
       return ['bun', 'run', '--filter', name, script, ...rest];
     default:
-      return ['npm', 'run', script, '--workspace', name, ...(rest.length > 0 ? ['--', ...rest] : [])];
+      return ['npm', 'run', script, `--workspace=${name}`, ...(rest.length > 0 ? ['--', ...rest] : [])];
   }
 }
 

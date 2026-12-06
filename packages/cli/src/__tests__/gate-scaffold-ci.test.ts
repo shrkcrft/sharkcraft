@@ -14,6 +14,7 @@ import { gateCommand } from '../commands/gate.command.ts';
 
 /** The scaffolds run `shrk` from the repository's own node_modules/.bin. */
 function installShrkBin(root: string): void {
+  writeFileSync(join(root, 'package-lock.json'), '{}');
   mkdirSync(join(root, 'node_modules', '.bin'), { recursive: true });
   writeFileSync(join(root, 'node_modules', '.bin', 'shrk'), '#!/bin/sh\nexit 0\n');
 }

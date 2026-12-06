@@ -3,10 +3,11 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:f
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { inspectWorkspace, PackageManager, type IWorkspaceSummary } from '@shrkcrft/workspace';
+import { inspectWorkspace, PackageManager, WorkspaceProfile, type IWorkspaceSummary } from '@shrkcrft/workspace';
 import {
   buildWorkspaceCommand,
   expandPackageManagerPlaceholders,
+  UNVERIFIED_BINARY_MARK,
   WorkspaceBinaryCheck,
   WorkspaceCommandKind,
   WorkspaceCommandRefusalCode,
@@ -88,7 +89,7 @@ const MANAGERS: ReadonlyArray<{
     script: ['npm', 'run', 'show', '--', 'a', '--flag', 'x y'],
     scriptNoArgs: ['npm', 'run', 'show'],
     bin: ['npm', 'exec', '--no', '--', 'mybin', 'a', '--flag'],
-    member: ['npm', 'run', 'show', '--workspace', '@s/a', '--', 'a', '--flag'],
+    member: ['npm', 'run', 'show', '--workspace=@s/a', '--', 'a', '--flag'],
     install: ['npm', 'install'],
     frozen: ['npm', 'ci'],
   },
@@ -98,7 +99,7 @@ const MANAGERS: ReadonlyArray<{
     script: ['pnpm', 'run', 'show', 'a', '--flag', 'x y'],
     scriptNoArgs: ['pnpm', 'run', 'show'],
     bin: ['pnpm', 'exec', 'mybin', 'a', '--flag'],
-    member: ['pnpm', '--filter', '@s/a', 'run', 'show', 'a', '--flag'],
+    member: ['pnpm', '--filter=@s/a', 'run', 'show', 'a', '--flag'],
     install: ['pnpm', 'install'],
     frozen: ['pnpm', 'install', '--frozen-lockfile'],
   },
@@ -237,6 +238,79 @@ describe('buildWorkspaceCommand: nothing to run, and why (V3.3, V3.4)', () => {
   });
 });
 
+describe('buildWorkspaceCommand: names read from the repository (N1)', () => {
+  async function withMember(name: string, manager: 'npm' | 'pnpm' = 'pnpm'): Promise<IWorkspaceSummary> {
+    const lock: Record<string, string> = manager === 'npm' ? { 'package-lock.json': '{}' } : { 'pnpm-lock.yaml': '' };
+    const root = fixture({
+      ...lock,
+      'packages/odd/package.json': JSON.stringify({ name, scripts: { show: SHOW } }),
+    });
+    return ctx(root);
+  }
+
+  test('a member name that would read as an option, a selector or a second line is refused', async () => {
+    for (const name of ['--dir=/tmp/evil', '...', 'a...', '...a', '-x', '.hidden', '_x', 'a b', 'a/b', '@s/', 'a\nb', 'a;b', 'a$b', 'a..b']) {
+      const r = buildWorkspaceCommand(await withMember(name), script('show', { member: 'packages/odd' }));
+      expect({ name, ok: r.ok }).toEqual({ name, ok: false });
+      if (!r.ok) expect(r.refusal.code).toBe(WorkspaceCommandRefusalCode.UnsafeName);
+    }
+  });
+
+  test('a valid scoped name, and a legacy upper-case one, are admitted and use the = form', async () => {
+    const scoped = built(buildWorkspaceCommand(await withMember('@my-scope/pkg.name_1~x'), script('show', { member: 'packages/odd' })));
+    expect(scoped.argv).toEqual(['pnpm', '--filter=@my-scope/pkg.name_1~x', 'run', 'show']);
+    const legacy = built(buildWorkspaceCommand(await withMember('Legacy_Name', 'npm'), script('show', { member: 'packages/odd' })));
+    expect(legacy.argv).toEqual(['npm', 'run', 'show', '--workspace=Legacy_Name']);
+  });
+
+  test('a script name never starts with "-"', async () => {
+    const ws = await ctx(fixture({ 'package-lock.json': '{}' }));
+    for (const name of ['--help', '-x']) {
+      const r = buildWorkspaceCommand(ws, script(name));
+      expect(r.ok).toBe(false);
+      if (!r.ok) expect(r.refusal.code).toBe(WorkspaceCommandRefusalCode.UnsafeName);
+    }
+  });
+
+  test('a control character in ANY argv element is refused, not only in paths', async () => {
+    const ws = await ctx(fixture({ 'package-lock.json': '{}' }));
+    for (const args of [['a\nb'], ['a\u0000b'], ['x\ry']]) {
+      const r = buildWorkspaceCommand(ws, script('show', { args }));
+      expect(r.ok).toBe(false);
+      if (!r.ok) expect(r.refusal.code).toBe(WorkspaceCommandRefusalCode.PathHasNewline);
+    }
+    expect(buildWorkspaceCommand(ws, script('show', { args: ['tab\tok'] })).ok).toBe(false);
+  });
+});
+
+describe('buildWorkspaceCommand: a manager without evidence (N3)', () => {
+  test('no packageManager field and no lockfile: install and frozen install are refused', async () => {
+    const ws = await ctx(fixture());
+    expect(ws.packageManager.manager).toBe(PackageManager.Unknown);
+    for (const frozen of [false, true]) {
+      const r = buildWorkspaceCommand(ws, { kind: WorkspaceCommandKind.Install, frozen });
+      expect(r.ok).toBe(false);
+      if (!r.ok) {
+        expect(r.refusal.code).toBe(WorkspaceCommandRefusalCode.NoPackageManagerEvidence);
+        expect(r.refusal.reason).toContain('no lockfile or packageManager field');
+      }
+    }
+  });
+
+  test('a script still runs, through npm (npm runs package.json scripts without a lockfile)', async () => {
+    const ws = await ctx(fixture());
+    expect(built(buildWorkspaceCommand(ws, script('test'))).argv).toEqual(['npm', 'run', 'test']);
+  });
+
+  test('a bun dependency (the has-bun profile) is not evidence of the manager', async () => {
+    const root = fixture({ 'package.json': JSON.stringify({ name: 'b', devDependencies: { '@types/bun': '1' }, scripts: { test: 'true' } }) });
+    const ws = await ctx(root);
+    expect(ws.profiles).toContain(WorkspaceProfile.HasBun);
+    expect(built(buildWorkspaceCommand(ws, script('test'))).argv).toEqual(['npm', 'run', 'test']);
+    expect(buildWorkspaceCommand(ws, { kind: WorkspaceCommandKind.Install }).ok).toBe(false);
+  });
+});
+
 describe('buildWorkspaceCommand: arguments and display (V3.5)', () => {
   test('a path starting with - is written ./-… and a newline is refused', async () => {
     const ws = await ctx(fixture({ 'package-lock.json': '{}' }));
@@ -249,7 +323,8 @@ describe('buildWorkspaceCommand: arguments and display (V3.5)', () => {
 
   test('display, re-parsed by /bin/sh, gives argv exactly', async () => {
     const ws = await ctx(fixture({ 'package-lock.json': '{}' }));
-    const awkward = ["it's", 'a b', '$HOME', 'a;b', '"q"', 'x\ny', '*', ''];
+    // (A newline is refused by the builder, see N1; the quoting helper's own test round-trips one.)
+    const awkward = ["it's", 'a b', '$HOME', 'a;b', '"q"', '*', ''];
     const c = built(buildWorkspaceCommand(ws, script('test', { args: awkward })));
     expect(c.argv.slice(4)).toEqual(awkward);
     // Replace the leading `cd <cwd> &&` program with printf so sh prints what it parsed.
@@ -346,4 +421,23 @@ describe('buildWorkspaceCommand: live execution (V3.2)', () => {
   }
   // pnpm and Yarn are not installed where this suite runs: their rows above are
   // construction-tested only (docs/workspace-commands.md, support levels).
+});
+
+describe('buildWorkspaceCommand: an unverified binary is printed marked (N2)', () => {
+  test('the display of a Yarn PnP binary command carries the mark; argv does not', async () => {
+    const root = fixture({ 'yarn.lock': '', '.pnp.cjs': '' });
+    const c = built(buildWorkspaceCommand(await ctx(root), binary('eslint', { args: ['.'] })));
+    expect(c.binary).toBe(WorkspaceBinaryCheck.Unverified);
+    expect(c.display.endsWith(UNVERIFIED_BINARY_MARK)).toBe(true);
+    expect(c.argv).toEqual(['yarn', 'exec', 'eslint', '.']);
+    // The mark is a comment: the shell still reads the same argv.
+    const parsed = spawnSync('/bin/sh', ['-c', `printf '%s\\0' ${c.display.slice(c.display.indexOf(' && ') + 4).replace('yarn', 'x')}`], { encoding: 'utf8' });
+    expect(parsed.stdout.split('\0').slice(0, -1)).toEqual(['x', 'exec', 'eslint', '.']);
+  });
+
+  test('a verified binary carries no mark', async () => {
+    const root = fixture({ 'yarn.lock': '' });
+    const c = built(buildWorkspaceCommand(await ctx(root), binary('mybin')));
+    expect(c.display).not.toContain('not verified');
+  });
 });

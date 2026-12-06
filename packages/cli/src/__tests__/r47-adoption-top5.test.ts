@@ -524,6 +524,7 @@ describe('adoption top-5', () => {
         'package.json': JSON.stringify({ name: 'q', version: '0.1.0' }),
         // The scaffold runs `shrk` from the repository's own node_modules/.bin.
         'node_modules/.bin/shrk': '#!/bin/sh\nexit 0\n',
+      'package-lock.json': '{}',
       });
       const result = await captureStdout(() =>
         ciCommand.run({

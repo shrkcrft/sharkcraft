@@ -54,6 +54,7 @@ function compactTaskPacket(p: ITaskPacket): Record<string, unknown> {
     forbiddenActions: p.forbiddenActions,
     verificationCommands: p.verificationCommands,
     ...(p.verificationNothingToRun ? { verificationNothingToRun: p.verificationNothingToRun } : {}),
+    ...(p.verificationNotChecked ? { verificationNotChecked: p.verificationNotChecked } : {}),
     humanReviewPoints: p.humanReviewPoints,
     tokenEstimate: p.tokenEstimate,
     contextTokens: p.context.totalTokens,

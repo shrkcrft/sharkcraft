@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import { PackageManager } from '@shrkcrft/workspace';
 import { PipelineStepType } from '@shrkcrft/pipelines';
-import { resolveVerificationCommands } from '../resolve-verification-commands.ts';
+import { NOT_CHECKED_MARK } from '../not-checked-mark.ts';
+import { WorkspaceBinaryCheck } from '../workspace-binary-check.ts';
+import { resolveVerificationCommands, resolveVerificationCommandSet } from '../resolve-verification-commands.ts';
 import { buildPackDoctorReport } from '../pack-doctor.ts';
 import type { ISharkcraftInspection } from '../sharkcraft-inspector.ts';
 
@@ -18,6 +20,8 @@ function resolveStub(opts: {
       opts.manager === undefined && !opts.hasBunProfile
         ? undefined
         : {
+            projectRoot: '/repo',
+            scripts: { test: 'x', lint: 'x' },
             packageManager: { manager: opts.manager ?? PackageManager.Unknown },
             profiles: opts.hasBunProfile ? ['has-bun'] : [],
           },
@@ -48,7 +52,8 @@ describe('resolveVerificationCommands — <pm> templating', () => {
       manager: PackageManager.Pnpm,
       verificationCommands: [{ id: 'v', command: '<pm> test' }],
     });
-    expect(resolveVerificationCommands(inspection, {})).toEqual(['pnpm test']);
+    // `<pm> <word>` names no script the builder can check: marked.
+    expect(resolveVerificationCommands(inspection, {})).toEqual([`pnpm test${NOT_CHECKED_MARK}`]);
   });
 
   test('a templated pipeline gate survives the placeholder-exclusion check', () => {
@@ -69,24 +74,58 @@ describe('resolveVerificationCommands — <pm> templating', () => {
     ]);
   });
 
-  test('falls back to the HasBun profile when no lockfile / packageManager field', () => {
+  test('the HasBun profile is not evidence of the manager: with no lockfile / packageManager field a script runs through npm (N3)', () => {
     const inspection = resolveStub({
       hasBunProfile: true,
       verificationCommands: [{ id: 'v', command: '<pm-run> test' }],
     });
-    expect(resolveVerificationCommands(inspection, {})).toEqual(['bun run test']);
+    expect(resolveVerificationCommands(inspection, {})).toEqual(['npm run test']);
   });
 
   test('substitution is applied to knowledge defaults too', () => {
     const inspection = resolveStub({ manager: PackageManager.Yarn });
     expect(
       resolveVerificationCommands(inspection, { knowledgeDefaults: ['<pm> lint'] }),
-    ).toEqual(['yarn lint']);
+    ).toEqual([`yarn lint${NOT_CHECKED_MARK}`]);
   });
 
-  test('non-templated commands are unchanged even without a workspace (backward compat)', () => {
+  test('configured text the builder cannot check is printed marked, with NotChecked on its entry (B2b)', () => {
     const inspection = resolveStub({ verificationCommands: [{ id: 'v', command: 'make verify' }] });
-    expect(resolveVerificationCommands(inspection, {})).toEqual(['make verify']);
+    expect(resolveVerificationCommands(inspection, {})).toEqual([`make verify${NOT_CHECKED_MARK}`]);
+    const set = resolveVerificationCommandSet(inspection, {});
+    expect(set.entries).toEqual([{ command: `make verify${NOT_CHECKED_MARK}`, check: WorkspaceBinaryCheck.NotChecked }]);
+  });
+
+  test('a pack pipeline command is marked the same way; a `shrk` verb is not', () => {
+    const inspection = resolveStub({
+      manager: PackageManager.Npm,
+      pipelines: {
+        'pack.ci': {
+          steps: [
+            { id: 'a', type: PipelineStepType.Command, required: true, cliCommands: ['make ci', 'shrk doctor'] },
+          ],
+        },
+      },
+    });
+    expect(resolveVerificationCommands(inspection, { pipelineIds: ['pack.ci'] })).toEqual([
+      `make ci${NOT_CHECKED_MARK}`,
+      'shrk doctor',
+    ]);
+  });
+
+  test('a <pm-run> template for a script the repository does not have is "nothing to run", never the command (B2a)', () => {
+    const inspection = resolveStub({
+      manager: PackageManager.Npm,
+      verificationCommands: [
+        { id: 'a', command: '<pm-run> nosuchscript' },
+        { id: 'b', command: '<pm> run alsomissing -- --x' },
+        { id: 'c', command: '<pm-run> test' },
+      ],
+    });
+    const set = resolveVerificationCommandSet(inspection, {});
+    expect(set.commands).toEqual(['npm run test']);
+    expect(set.nothingToRun.join('\n')).toContain('<pm-run> nosuchscript: nothing to run — package.json has no "nosuchscript" script');
+    expect(set.nothingToRun.join('\n')).toContain('alsomissing');
   });
 });
 
