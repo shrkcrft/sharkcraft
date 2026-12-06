@@ -148,21 +148,12 @@ export function buildContradictionReport(
         // Strip a trailing source-location suffix (`:91`, `:91-125`, `#L91`,
         // `#L91-L99`) — a `file.ts:91` reference is about file.ts, not a path
         // literally named "file.ts:91".
-        const bare = (cleaned.startsWith('./') ? cleaned.slice(2) : cleaned).replace(
-          /[:#]L?\d+(?:[-:]L?\d+)?$/i,
-          '',
-        );
+        const pathRef = cleaned.replace(/[:#]L?\d+(?:[-:]L?\d+)?$/i, '');
+        const bare = pathRef.startsWith('./') ? pathRef.slice(2) : pathRef;
         if (!bare) continue;
         if (seenOnLine.has(bare)) continue;
         seenOnLine.add(bare);
-        // Resolve against the project root OR — for bare sibling links that
-        // aren't source-tree-prefixed (e.g. a `./a.md` link inside docs/) —
-        // relative to the referencing doc's directory.
-        const resolvesAtRoot = existsSync(nodePath.join(projectRoot, bare));
-        const resolvesDocRelative =
-          !SOURCE_PREFIX_RE.test(bare) &&
-          existsSync(nodePath.resolve(nodePath.dirname(doc.abs), bare));
-        if (!resolvesAtRoot && !resolvesDocRelative) {
+        if (!docPathReferenceResolves(pathRef, doc.abs, projectRoot)) {
           findings.push({
             id: `missing-path:${doc.rel}:${i + 1}:${bare}`,
             kind: ContradictionKind.MissingPath,
@@ -325,6 +316,35 @@ function collectDocs(projectRoot: string, limit: number): IDocFile[] {
   };
   visit(projectRoot);
   return found;
+}
+
+/**
+ * THE precedence for a path a document names (AD-8):
+ *  - `./…` or `../…` — beside the document only;
+ *  - otherwise, when the path's first segment exists at the repository root —
+ *    the root only (a local file never hides a missing root reference);
+ *  - otherwise — beside the document.
+ * A path that normalizes outside the repository, or an absolute path, never
+ * resolves.
+ */
+export function docPathReferenceResolves(ref: string, docAbs: string, projectRoot: string): boolean {
+  if (ref.length === 0 || nodePath.isAbsolute(ref)) return false;
+  const root = nodePath.resolve(projectRoot);
+  const inside = (abs: string): boolean => {
+    const rel = nodePath.relative(root, abs);
+    return rel === '' || (!rel.startsWith('..') && !nodePath.isAbsolute(rel));
+  };
+  let candidate: string;
+  if (ref.startsWith('./') || ref.startsWith('../')) {
+    candidate = nodePath.resolve(nodePath.dirname(docAbs), ref);
+  } else {
+    const first = ref.split('/')[0]!;
+    candidate =
+      first !== '' && first !== '.' && first !== '..' && existsSync(nodePath.join(root, first))
+        ? nodePath.resolve(root, ref)
+        : nodePath.resolve(nodePath.dirname(docAbs), ref);
+  }
+  return inside(candidate) && existsSync(candidate);
 }
 
 function extractPathReferences(line: string): string[] {
