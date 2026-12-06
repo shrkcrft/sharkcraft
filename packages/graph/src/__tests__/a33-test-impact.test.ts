@@ -873,6 +873,23 @@ describe('alpha.33 WP4 correctness-review fixes', () => {
   });
 });
 
+describe('alpha.33 test impact: touched files', () => {
+  test('a file touched before the analysis (equal bytes, new times) is no change; one changed during it is', () => {
+    const root = project(chain());
+    try {
+      buildFullIndex({ projectRoot: root });
+      const p = join(root, 'src/c.ts');
+      utimesSync(p, new Date(), new Date(Date.now() + 5000));
+      const obs = sourceOf(root).observe(['src/a.ts']);
+      expect(obs.finish({ projectDirs: ['src'] }).changes).toEqual([]);
+      write(root, 'src/c.ts', 'export const c = 99;\n');
+      expect(obs.finish({ projectDirs: ['src'] }).changes.map((c) => [c.path, c.state])).toEqual([['src/c.ts', 'modified']]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('alpha.33 test impact: the read-only (MCP) path', () => {
   function treeOf(dir: string): string[] {
     const out: string[] = [];

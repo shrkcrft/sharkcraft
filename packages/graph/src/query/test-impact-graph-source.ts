@@ -283,9 +283,17 @@ function observation(
         walkGraphSources(projectRoot, { deadline }, (_abs, rel, st) => {
           seen.add(rel);
           const sig = statSignature(st);
-          const was = firstSource.get(rel) ?? sigOfFingerprint(fingerprints.get(rel));
+          const known = firstSource.get(rel);
+          const fp = fingerprints.get(rel);
+          const was = known ?? sigOfFingerprint(fp);
           if (was === undefined) changes.push({ path: rel, state: 'added' });
-          else if (was !== sig) changes.push({ path: rel, state: 'modified' });
+          else if (was !== sig) {
+            // A file whose stat differs from the generation's fingerprint but not from what the read saw
+            // (a touch, a checkout that rewrote equal bytes) is the freshness walk's `touched`: the
+            // content hash, WP1's rule on doubt, tells it from a change. Only such a file is hashed.
+            if (known === undefined && fp !== undefined && sha1OfFile(_abs) === fp.sha1) return;
+            changes.push({ path: rel, state: 'modified' });
+          }
         });
       } catch (err) {
         if (!isGraphDeadlineExceeded(err)) throw err;

@@ -47,7 +47,8 @@ configuration and generated files, files the graph does not index, non-literal d
 ### The analysis context
 
 The analysis is tied to the generation the read verified (one load, never a second). After the walk it takes a
-stat-only observation and compares it with the first one:
+stat-only observation (mtime, ctime, size and inode of every file the freshness walk lists; a file whose stat differs from
+the generation's fingerprint is hashed once, WP1's rule, to tell a touch from a change) and compares it with the first one:
 
 - nothing changed: the result stands;
 - a configuration input changed (the tsconfig file, `package.json`, `project.json`): NOT VERIFIED,
