@@ -1,4 +1,4 @@
-import { GraphQueryApi, GraphStore, loadGraphApiCached, type INode } from '@shrkcrft/graph';
+import { buildGraphImpactPayload, GraphQueryApi, GraphStore, loadGraphApiCached, type INode } from '@shrkcrft/graph';
 import type { IToolDefinition } from '../server/tool-definition.ts';
 import { FORMAT_INPUT_PROPERTY, formatObjectArrays } from '../server/columnar-format.ts';
 import { dropDeleted, graphResultStaleness } from './graph-staleness.ts';
@@ -14,7 +14,7 @@ interface IImpactInput {
 export const getGraphImpactTool: IToolDefinition = {
   name: 'get_graph_impact',
   description:
-    'Compute reverse closure (importers + transitive) for a file or symbol. Returns direct and transitive dependents capped by limit. Read-only.',
+    'Compute the reverse closure (importers + transitive) for a file, symbol or package — the same walk as `shrk graph impact`. Returns direct and transitive dependents; each list display-capped by limit with the true totals. Read-only.',
   cliCommand: 'graph impact',
   inputSchema: {
     type: 'object',
@@ -61,28 +61,21 @@ export const getGraphImpactTool: IToolDefinition = {
         },
       };
     }
-    const closure = reverseClosure(api, anchor, maxDepth, limit);
-    const direct = closure.layer[1] ?? [];
-    const transitive = closure.all.filter((id) => id !== anchor.id && !direct.includes(id));
-    const directNodes = direct.map((id) => summarise(api.neighbours(id)!.node));
-    const transitiveNodes = transitive.slice(0, limit).map((id) => summarise(api.neighbours(id)!.node));
+    // THE reverse closure (graph query API), shared with the CLI: a package
+    // anchor now reaches every dependent package, not only the direct ones.
+    const { payload: impact } = buildGraphImpactPayload(api, anchor, { maxDepth, limit });
     // Targeted staleness over the blast-radius files: drop dependents whose
     // file was deleted (they can't break), flag those whose content changed —
     // so a stale index never misroutes which tests/files the agent trusts.
     const fresh = graphResultStaleness(api, ctx.inspection.projectRoot, [
       anchor.path,
-      ...directNodes.map((n) => n.path),
-      ...transitiveNodes.map((n) => n.path),
+      ...impact.directDependents.map((n) => n.path),
+      ...impact.transitiveDependents.map((n) => n.path),
     ]);
     const data = {
-      schema: 'sharkcraft.graph-impact/v1',
-      anchor: summarise(anchor),
-      maxDepth,
-      limit,
-      truncated: closure.truncated,
-      directDependents: dropDeleted(directNodes, fresh.deletedSet),
-      transitiveDependents: dropDeleted(transitiveNodes, fresh.deletedSet),
-      totalReached: closure.all.length - 1,
+      ...impact,
+      directDependents: dropDeleted(impact.directDependents, fresh.deletedSet),
+      transitiveDependents: dropDeleted(impact.transitiveDependents, fresh.deletedSet),
       ...(fresh.field ?? {}),
     };
     return { data: formatObjectArrays(data, input) };
@@ -102,66 +95,8 @@ function resolveAnchor(api: GraphQueryApi, target: string): INode | undefined {
   return undefined;
 }
 
-function reverseClosure(
-  api: GraphQueryApi,
-  anchor: INode,
-  maxDepth: number,
-  limit: number,
-): { all: string[]; layer: Record<number, string[]>; truncated: boolean } {
-  const seen = new Set<string>([anchor.id]);
-  const layer: Record<number, string[]> = {};
-  let truncated = false;
-  // Layer 1 uses the anchor-kind-aware direct dependents (importersOf alone
-  // returns NOTHING for a symbol anchor — symbols have no import edges).
-  let frontier = directDependents(api, anchor).filter((id) => !seen.has(id));
-  if (frontier.length > limit) {
-    frontier = frontier.slice(0, limit);
-    truncated = true;
-  }
-  for (const id of frontier) seen.add(id);
-  if (frontier.length > 0) layer[1] = frontier;
-  let depth = 2;
-  while (depth <= maxDepth && frontier.length > 0 && !truncated) {
-    const next: string[] = [];
-    for (const id of frontier) {
-      for (const imp of api.importersOf(id)) {
-        if (seen.has(imp.id)) continue;
-        seen.add(imp.id);
-        next.push(imp.id);
-        if (seen.size - 1 >= limit) {
-          truncated = true;
-          break;
-        }
-      }
-      if (truncated) break;
-    }
-    if (next.length > 0) layer[depth] = next;
-    frontier = next;
-    depth += 1;
-  }
-  return { all: [...seen], layer, truncated };
-}
 
-/** Kind-aware direct dependents — the shared `GraphQueryApi` implementation. */
-function directDependents(api: GraphQueryApi, anchor: INode): string[] {
-  return api.directDependentsOf(anchor).map((n) => n.id);
-}
 
-function summarise(n: INode): {
-  id: string;
-  kind: string;
-  label: string;
-  path?: string;
-  line?: number;
-} {
-  return {
-    id: n.id,
-    kind: n.kind,
-    label: n.label,
-    ...(n.path ? { path: n.path } : {}),
-    ...(n.line ? { line: n.line } : {}),
-  };
-}
 
 function clamp(n: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, n));

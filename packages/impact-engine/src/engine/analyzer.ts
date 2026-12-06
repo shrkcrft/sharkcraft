@@ -25,14 +25,21 @@ export type IGraphImpactInput =
 
 export interface IAnalyzeOptions {
   projectRoot: string;
-  /** Cap on each list. Default 200. */
+  /** Display cap on each list (the walk is never cut). Default 200. */
   limit?: number;
   /** Cap on reverse-closure depth. Default 5. */
   maxDepth?: number;
+  /**
+   * The graph to analyse, when the caller already holds it (a CLI read that
+   * refreshed and verified one generation): it is analysed as given, never
+   * loaded again — so the verdict and the analysis describe one generation.
+   */
+  api?: GraphQueryApi;
 }
 
 /**
- * Compute a v3 graph-backed impact analysis.
+ * Compute a v4 graph-backed impact analysis (v4: the reverse closure is
+ * never cut; `truncations` count the entries a display cap left out).
  *
  * Failure modes are non-fatal:
  *   - missing code graph → diagnostic + minimal payload
@@ -46,12 +53,15 @@ export function analyzeGraphImpact(
 ): IGraphImpactAnalysis {
   const limit = options.limit ?? 200;
   const maxDepth = Math.max(1, Math.min(10, options.maxDepth ?? 5));
-  const graphStore = new GraphStore(options.projectRoot);
   const diagnostics: string[] = [];
-  if (!graphStore.exists()) {
-    return missingGraphPayload(input, ['code-graph store missing — run `shrk graph index`']);
+  let api = options.api;
+  if (!api) {
+    const graphStore = new GraphStore(options.projectRoot);
+    if (!graphStore.exists()) {
+      return missingGraphPayload(input, ['code-graph store missing — run `shrk graph index`']);
+    }
+    api = GraphQueryApi.fromStore(options.projectRoot);
   }
-  const api = GraphQueryApi.fromStore(options.projectRoot);
 
   let bridgeApi: RuleGraphQueryApi | undefined;
   const bridgeStore = new BridgeStore(options.projectRoot);
@@ -98,53 +108,29 @@ export function analyzeGraphImpact(
     for (const f of files) addFileTarget(f);
   }
 
-  // Reverse closure over imports-file edges.
+  // THE reverse closure (graph query API): files reach their importers, a
+  // symbol the files that reference, call or subtype it. The walk is never cut;
+  // `truncations` report display caps only.
   const truncations: Record<string, number> = {};
-  const reachable = new Set<string>();
-  for (const t of targets) reachable.add(t.nodeId);
-  const directIds = new Set<string>();
-  {
-    let frontier: string[] = [...reachable];
-    let depth = 1;
-    while (depth <= maxDepth && frontier.length > 0) {
-      const next: string[] = [];
-      let truncated = false;
-      for (const id of frontier) {
-        for (const imp of api.importersOf(id)) {
-          if (reachable.has(imp.id)) continue;
-          reachable.add(imp.id);
-          next.push(imp.id);
-          if (depth === 1) directIds.add(imp.id);
-          if (reachable.size - targets.length >= limit) {
-            truncated = true;
-            break;
-          }
-        }
-        if (truncated) break;
-      }
-      if (truncated) {
-        truncations['dependents'] = (truncations['dependents'] ?? 0) + 1;
-        break;
-      }
-      frontier = next;
-      depth += 1;
-    }
-  }
-  const direct = [...directIds]
-    .map((id) => toRef(api, id))
+  const targetNodes = targets
+    .map((t) => api!.neighbours(t.nodeId)?.node)
+    .filter((n): n is INode => n !== undefined);
+  const closure = api.reverseClosure(targetNodes, { maxDepth });
+  const reachable = new Set<string>([...targets.map((t) => t.nodeId), ...closure.reached.keys()]);
+  const directIds = new Set<string>(closure.layers[0] ?? []);
+  const allDirect = [...directIds]
+    .map((id) => toRef(api!, id))
     .filter((r): r is IAffectedNodeRef => r !== undefined);
-  const transitive: IAffectedNodeRef[] = [];
-  for (const id of reachable) {
-    if (id === targets.find((t) => t.nodeId === id)?.nodeId) continue;
-    if (directIds.has(id)) continue;
-    if (targets.some((t) => t.nodeId === id)) continue;
+  const direct = allDirect.slice(0, limit);
+  if (allDirect.length > limit) truncations['dependents'] = allDirect.length - limit;
+  const allTransitive: IAffectedNodeRef[] = [];
+  for (const id of closure.layers.slice(1).flat()) {
     const ref = toRef(api, id);
-    if (ref) transitive.push(ref);
-    if (transitive.length >= limit) {
-      truncations['transitive'] = (truncations['transitive'] ?? 0) + 1;
-      break;
-    }
+    if (ref) allTransitive.push(ref);
   }
+  const transitive = allTransitive.slice(0, limit);
+  if (allTransitive.length > limit) truncations['transitive'] = allTransitive.length - limit;
+  if (closure.depthLimited) diagnostics.push(`dependents beyond maxDepth ${maxDepth} were not walked`);
 
   // Symbols declared by target files.
   const affectedSymbols: IAffectedNodeRef[] = [];
@@ -216,18 +202,17 @@ export function analyzeGraphImpact(
   }
 
   // Likely tests: reachable files tagged `test`.
-  const likelyTests: IAffectedNodeRef[] = [];
+  const allLikelyTests: IAffectedNodeRef[] = [];
   for (const id of reachable) {
     const node = api.neighbours(id)?.node;
     if (!node) continue;
     if (!(node.tags ?? []).includes('test')) continue;
     const ref = toRef(api, id);
-    if (ref) likelyTests.push(ref);
-    if (likelyTests.length >= limit) {
-      truncations['likelyTests'] = (truncations['likelyTests'] ?? 0) + 1;
-      break;
-    }
+    if (ref) allLikelyTests.push(ref);
   }
+  allLikelyTests.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const likelyTests = allLikelyTests.slice(0, limit);
+  if (allLikelyTests.length > limit) truncations['likelyTests'] = allLikelyTests.length - limit;
 
   // publicApiTouched: any target is an index file or declares an exported symbol.
   let publicApiTouched = false;
@@ -253,8 +238,8 @@ export function analyzeGraphImpact(
 
   // Risk + validation scope.
   const { risk, reasons } = classifyRisk({
-    directCount: direct.length,
-    transitiveCount: transitive.length,
+    directCount: allDirect.length,
+    transitiveCount: allTransitive.length,
     packagesTouched: affectedPackages.length,
     rulesTouched: affectedRules.length,
     templatesTouched: affectedTemplates.length,
@@ -265,7 +250,7 @@ export function analyzeGraphImpact(
     risk,
     affectedRules: affectedRules.length,
     affectedTemplates: affectedTemplates.length,
-    likelyTests: likelyTests.length,
+    likelyTests: allLikelyTests.length,
     affectedPackages,
   });
 

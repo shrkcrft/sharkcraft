@@ -562,7 +562,7 @@ export const impactCommand: ICommandHandler = {
       return runImpactBaseline({ ...args, positional: args.positional.slice(1) });
     }
     // --via-graph: route through @shrkcrft/impact-engine for the v3
-    // graph-backed payload (sharkcraft.graph-impact-analysis/v3). Keeps
+    // graph-backed payload (sharkcraft.graph-impact-analysis/v4). Keeps
     // the legacy v2 inspector path as the default so existing
     // consumers don't shift.
     if (args.flags.has('via-graph')) {

@@ -6,6 +6,7 @@
  * first positional matches the subverb name.
  */
 import {
+  buildGraphImpactPayload,
   changedFilesSince,
   detectGraphFreshness,
   EdgeKind,
@@ -1036,7 +1037,9 @@ export async function runGraphImpact(args: ParsedArgs): Promise<number> {
     const input = isSymbol && !target.includes('/')
       ? { kind: 'symbol' as const, symbolId: target }
       : { kind: 'files' as const, files: [target] };
-    const raw = analyzeGraphImpact(input, { projectRoot: cwd, limit, maxDepth });
+    // The generation the read verified, analysed as given: no second load, and
+    // the verdict describes what is analysed.
+    const raw = analyzeGraphImpact(input, { projectRoot: cwd, limit, maxDepth, api: read.api });
     // Drop dependents/tests whose file was deleted on disk so a stale index
     // never tells the agent a dead file is in the blast radius or routes it to
     // run a test that no longer exists.
@@ -1050,7 +1053,7 @@ export async function runGraphImpact(args: ParsedArgs): Promise<number> {
     // Pre-merge blast radius drives which tests an agent runs — so it must also
     // say when the index is behind the working tree (repo-level: a stale --full
     // analysis can still MISS new dependents the prune can't see).
-    const behind = (read.verified ? null : indexBehindHint(cwd));
+    const behind = read.verified ? null : indexBehindHint(cwd);
     if (wantJson) {
       process.stdout.write(asJson({ ...(behind ? { ...analysis, staleHint: behind } : analysis), ...read.json() }) + '\n');
       return read.settle(0);
@@ -1091,29 +1094,21 @@ export async function runGraphImpact(args: ParsedArgs): Promise<number> {
     process.stderr.write(`No graph node matched "${target}".${hint ? ' ' + hint : ''}\n`);
     return 1;
   }
-  const closure = reverseClosure(api, anchor, maxDepth, limit);
-  const direct = closure.layer[1] ?? [];
-  const transitive = closure.all.filter((id) => id !== anchor.id && !direct.includes(id));
-  const directNodes = direct.map((id) => nodeSummary(api.neighbours(id)!.node));
-  const transitiveNodes = transitive.slice(0, limit).map((id) => nodeSummary(api.neighbours(id)!.node));
+  // THE reverse closure (graph query API); the walk is never cut, the lists
+  // are display-capped with their true totals.
+  const { payload: impact } = buildGraphImpactPayload(api, anchor, { maxDepth, limit });
   // Drop dependents whose file was deleted (they can't break); flag modified.
   const fresh = resultStaleness(api, cwd, [
     anchor.path,
-    ...directNodes.map((n) => n.path),
-    ...transitiveNodes.map((n) => n.path),
+    ...impact.directDependents.map((n) => n.path),
+    ...impact.transitiveDependents.map((n) => n.path),
   ]);
-  const liveDirect = directNodes.filter((n) => !n.path || !fresh.deletedSet.has(n.path));
-  const liveTransitive = transitiveNodes.filter((n) => !n.path || !fresh.deletedSet.has(n.path));
+  const liveDirect = impact.directDependents.filter((n) => !n.path || !fresh.deletedSet.has(n.path));
+  const liveTransitive = impact.transitiveDependents.filter((n) => !n.path || !fresh.deletedSet.has(n.path));
   const payload = {
-    schema: 'sharkcraft.graph-impact/v1',
-    anchor: nodeSummary(anchor),
-    maxDepth,
-    // 0 signals "unbounded" (`--limit 0`); JSON can't carry Infinity.
-    limit: Number.isFinite(limit) ? limit : 0,
-    truncated: closure.truncated,
+    ...impact,
     directDependents: liveDirect,
     transitiveDependents: liveTransitive,
-    totalReached: closure.all.length - 1,
     ...(fresh.field ?? {}),
   };
   if (wantJson) {
@@ -1124,15 +1119,16 @@ export async function runGraphImpact(args: ParsedArgs): Promise<number> {
   process.stdout.write(kv('direct', String(liveDirect.length)) + '\n');
   process.stdout.write(kv('transitive', String(liveTransitive.length)) + '\n');
   process.stdout.write(kv('max-depth', String(maxDepth)) + '\n');
-  if (closure.truncated) process.stdout.write(kv('truncated', 'yes') + '\n');
+  if (impact.truncated) process.stdout.write(kv('truncated', 'yes') + '\n');
+  if (impact.depthLimited) process.stdout.write(kv('depth-limited', `yes (dependents beyond --max-depth ${maxDepth})`) + '\n');
   for (const d of liveDirect.slice(0, 30)) {
     process.stdout.write(`  ${d.path ?? d.id}\n`);
   }
   // No silent caps: when the reverse closure hit the limit, say so explicitly so
   // the reader knows the blast radius is larger than what's shown.
-  if (closure.truncated) {
+  if (impact.truncated) {
     process.stdout.write(
-      `\n  ⓘ Showing ${liveDirect.length + liveTransitive.length} of ${payload.totalReached} dependents (capped at --limit ${limit}); raise --limit to see the full blast radius.\n`,
+      `\n  ⓘ Showing ${liveDirect.length + liveTransitive.length} of ${impact.totalReached} dependents (each list capped at --limit ${limit}); raise --limit to see the full blast radius.\n`,
     );
   }
   if (fresh.field) {
@@ -1691,60 +1687,8 @@ function collectSearchMatches(
   return api.searchNodes(query, { ...(kind ? { kind } : {}), limit });
 }
 
-function reverseClosure(
-  api: GraphQueryApi,
-  anchor: INode,
-  maxDepth: number,
-  limit: number,
-): { all: string[]; layer: Record<number, string[]>; truncated: boolean } {
-  const seen = new Set<string>([anchor.id]);
-  const layer: Record<number, string[]> = {};
-  let frontier = directDependentsForAnchor(api, anchor);
-  let truncated = false;
-  frontier = frontier.filter((id) => !seen.has(id));
-  if (frontier.length > limit) {
-    frontier = frontier.slice(0, limit);
-    truncated = true;
-  }
-  for (const id of frontier) seen.add(id);
-  if (frontier.length > 0) layer[1] = frontier;
-  let depth = 2;
-  while (depth <= maxDepth && frontier.length > 0 && !truncated) {
-    const next: string[] = [];
-    for (const id of frontier) {
-      for (const dep of nextDependents(api, anchor.kind, id)) {
-        if (seen.has(dep.id)) continue;
-        seen.add(dep.id);
-        next.push(dep.id);
-        if (seen.size - 1 >= limit) {
-          truncated = true;
-          break;
-        }
-      }
-      if (truncated) break;
-    }
-    if (next.length > 0) layer[depth] = next;
-    frontier = next;
-    depth += 1;
-  }
-  return { all: [...seen], layer, truncated };
-}
 
-function directDependentsForAnchor(api: GraphQueryApi, anchor: INode): string[] {
-  // Kind-aware direct dependents (symbol → refs/calls + subtype files, file →
-  // importers, package → dependents) — the ONE shared implementation in the
-  // graph query API, so the CLI + MCP impact closures never disagree.
-  return api.directDependentsOf(anchor).map((n) => n.id);
-}
 
-function nextDependents(api: GraphQueryApi, anchorKind: NodeKind, nodeId: string): readonly INode[] {
-  if (anchorKind === NodeKind.Package) {
-    const node = api.neighbours(nodeId)?.node;
-    if (!node) return [];
-    return api.packageDependents(packageNameFor(node));
-  }
-  return api.importersOf(nodeId);
-}
 
 /**
  * The node a code-path BFS should START from. Files carry their own outgoing

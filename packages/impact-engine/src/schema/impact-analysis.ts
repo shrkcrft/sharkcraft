@@ -1,5 +1,6 @@
 /**
- * v3 impact-analysis payload. Built from the persistent code graph and
+ * v4 impact-analysis payload (v4: the one reverse closure of the graph query
+ * API, never cut; `truncations` count entries a display cap left out). Built from the persistent code graph and
  * (when available) the rule-graph bridge. Intentionally compatible with
  * the existing v2 payload's *core shape* (input kind, normalised
  * targets, dependent files, packages, tests) while adding:
@@ -10,7 +11,7 @@
  *     entrypoint or declares an exported symbol.
  *   - validationScope — exact `shrk …` commands to run.
  */
-export const GRAPH_IMPACT_SCHEMA = 'sharkcraft.graph-impact-analysis/v3' as const;
+export const GRAPH_IMPACT_SCHEMA = 'sharkcraft.graph-impact-analysis/v4' as const;
 
 export type GraphImpactSchemaVersion = typeof GRAPH_IMPACT_SCHEMA;
 

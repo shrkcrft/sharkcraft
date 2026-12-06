@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import { rmSync } from 'node:fs';
-import { buildFullIndex } from '@shrkcrft/graph';
+import { buildFullIndex, GraphQueryApi } from '@shrkcrft/graph';
 import { analyzeGraphImpact } from '@shrkcrft/impact-engine';
 import { inspectSharkcraft } from '@shrkcrft/inspector';
-import { ALL_TOOLS } from '../../../mcp-server/src/tools/index.ts';
+import { ALL_TOOLS } from '@shrkcrft/mcp-server';
 import { runGraphImpact } from '../commands/graph-code-subverbs.ts';
 import { a33ImpactFixture } from './fixtures/a33-impact-fixture.ts';
 
@@ -31,7 +31,7 @@ async function captureJson(fn: () => Promise<number>): Promise<any> {
   return JSON.parse(buf);
 }
 
-const ids = (l: Array<{ id: string }>): string[] => l.map((n) => n.id).sort();
+const ids = (l: ReadonlyArray<{ id: string }>): string[] => l.map((n) => n.id).sort();
 
 async function answers(root: string, target: string) {
   const flags = new Map<string, unknown>([['json', true], ['cwd', root], ['no-refresh', true]]);
@@ -62,7 +62,7 @@ const SYMBOL_CLOSURE = {
   totalReached: 5,
 };
 
-describe('alpha.33 WP2: pinned closure answers (V2.2)', () => {
+describe('alpha.33 WP2: the closure answers, pinned before the move (V2.2)', () => {
   test('file, symbol and package anchors through the CLI and MCP', async () => {
     const root = a33ImpactFixture();
     try {
@@ -71,9 +71,10 @@ describe('alpha.33 WP2: pinned closure answers (V2.2)', () => {
       expect(await answers(root, 'symbol:packages/p1/src/index.ts#core')).toEqual({ cli: SYMBOL_CLOSURE, mcp: SYMBOL_CLOSURE });
       expect(await answers(root, 'package:@demo/p1')).toEqual({
         cli: { direct: ['package:@demo/p2'], transitive: ['package:@demo/p3'], totalReached: 2 },
-        // PINNED DEFECT (D9): the MCP copy follows importers past depth 1, so a
-        // package anchor stops at its direct dependents.
-        mcp: { direct: ['package:@demo/p2'], transitive: [], totalReached: 1 },
+        // CHANGED (D9, documented fix): the MCP copy followed importers past
+        // depth 1 and stopped a package anchor at its direct dependents
+        // (transitive [], totalReached 1); the one closure walks packages.
+        mcp: { direct: ['package:@demo/p2'], transitive: ['package:@demo/p3'], totalReached: 2 },
       });
     } finally {
       rmSync(root, { recursive: true, force: true });
@@ -84,7 +85,7 @@ describe('alpha.33 WP2: pinned closure answers (V2.2)', () => {
     const root = a33ImpactFixture();
     try {
       buildFullIndex({ projectRoot: root });
-      const ref = (l: Array<{ id: string }>): string[] => l.map((r) => r.id).sort();
+      const ref = (l: ReadonlyArray<{ id: string }>): string[] => l.map((r) => r.id).sort();
       const f = analyzeGraphImpact({ kind: 'files', files: [P1.slice(5)] }, { projectRoot: root });
       expect({ direct: ref(f.directDependents), transitive: ref(f.transitiveDependents), likelyTests: ref(f.likelyTests) }).toEqual({
         direct: FILE_CLOSURE.direct,
@@ -92,13 +93,30 @@ describe('alpha.33 WP2: pinned closure answers (V2.2)', () => {
         likelyTests: ['file:packages/p3/src/deep.spec.ts'],
       });
       const s = analyzeGraphImpact({ kind: 'symbol', symbolId: 'symbol:packages/p1/src/index.ts#core' }, { projectRoot: root });
-      // PINNED DEFECT: the engine walks importers from the symbol node itself,
-      // which has none, so a symbol input reaches no dependents.
+      // CHANGED (documented fix): the engine walked importers from the symbol
+      // node itself, which has none, so a symbol input reached nothing (all
+      // three lists were []); it now walks the one closure from the symbol.
       expect({ direct: ref(s.directDependents), transitive: ref(s.transitiveDependents), likelyTests: ref(s.likelyTests) }).toEqual({
-        direct: [],
-        transitive: [],
-        likelyTests: [],
+        direct: SYMBOL_CLOSURE.direct,
+        transitive: SYMBOL_CLOSURE.transitive,
+        likelyTests: ['file:packages/p3/src/deep.spec.ts'],
       });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+  test('V2.1: the CLI, MCP and impact-engine answers are the closure of the graph query API', () => {
+    const root = a33ImpactFixture();
+    try {
+      buildFullIndex({ projectRoot: root });
+      const api = GraphQueryApi.fromStore(root);
+      const layers = (id: string) => {
+        const c = api.reverseClosure([api.neighbours(id)!.node]);
+        return { direct: [...(c.layers[0] ?? [])], transitive: c.layers.slice(1).flat().sort(), totalReached: c.reached.size };
+      };
+      expect(layers(P1)).toEqual(FILE_CLOSURE);
+      expect(layers('symbol:packages/p1/src/index.ts#core')).toEqual(SYMBOL_CLOSURE);
+      expect(layers('package:@demo/p1')).toEqual({ direct: ['package:@demo/p2'], transitive: ['package:@demo/p3'], totalReached: 2 });
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

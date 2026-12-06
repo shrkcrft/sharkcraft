@@ -55,6 +55,28 @@ export interface ISchemaInventoryReport {
 
 const SCHEMA_ENTRIES: ReadonlyArray<ISchemaInventoryEntry> = [
   {
+    id: 'sharkcraft.graph-impact',
+    versions: [
+      { version: 'v1', status: SchemaStatus.Deprecated, note: 'walk cut at the display limit; MCP package anchors stopped at depth 1' },
+      { version: 'v2', status: SchemaStatus.Current, note: 'one reverse closure, never cut; lists display-capped with true totals' },
+    ],
+    currentVersion: 'v2',
+    summary: 'Reverse closure (blast radius) of a file, symbol or package',
+    emittedBy: 'shrk graph impact --json',
+    docs: 'code-intelligence-quick-ref.md',
+  },
+  {
+    id: 'sharkcraft.graph-impact-analysis',
+    versions: [
+      { version: 'v3', status: SchemaStatus.Deprecated, note: 'walk cut at the display limit; symbol inputs reached no dependents' },
+      { version: 'v4', status: SchemaStatus.Current, note: 'the same reverse closure as graph impact; truncations count entries left out' },
+    ],
+    currentVersion: 'v4',
+    summary: 'Graph-backed change analysis (dependents, callers, packages, rules, likely tests, risk)',
+    emittedBy: 'shrk graph impact --full --json',
+    docs: 'code-intelligence-quick-ref.md',
+  },
+  {
     id: 'sharkcraft.self-config-doctor',
     versions: [
       { version: 'v1', status: SchemaStatus.Backcompat, note: 'kept for downstream consumers; opt out via --schema v1' },

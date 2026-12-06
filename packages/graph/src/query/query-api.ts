@@ -8,6 +8,7 @@ import type { INode } from '../schema/node.ts';
 import { NodeKind } from '../schema/node-kind.ts';
 import { GraphStore } from '../store/graph-store.ts';
 import type { IGenerationRef } from '../store/generation-store.ts';
+import type { IReverseClosure, IReverseClosureEntry } from './reverse-closure-model.ts';
 import { isFingerprintStatTrusted, sha1OfFile } from '../store/file-fingerprint.ts';
 import { isContainedRelPath } from '../indexer/graph-source-path.ts';
 import { findFileCycles, type IFileCycle, type IFindFileCyclesOptions } from './cycle-detection.ts';
@@ -776,6 +777,75 @@ export class GraphQueryApi {
       return this.packageDependents(anchor.id.replace(/^package:/, ''));
     }
     return [...this.importersOf(anchor.id)];
+  }
+
+  /**
+   * THE reverse closure — the one walk behind `graph impact` (CLI and MCP),
+   * the impact engine and test impact (plan §14.1):
+   *
+   *  - a file reaches its importers (every import kind: value, type-only,
+   *    dynamic, `require`, side-effect, `export … from`), and so on from each;
+   *  - a symbol root reaches the files that reference, call or subtype it
+   *    (without its declaring file), else its declaring file's importers; from
+   *    there, as files;
+   *  - a package reaches the packages that depend on it, at every depth; package
+   *    walks never cross into files.
+   *
+   * Distance is the shortest number of edges from any root; `via` is the root
+   * at that distance (the smallest id among ties, `viaCount` tied roots). The
+   * seen set ends cycles; `maxDepth` is optional. There is no display limit:
+   * callers cap what they print and report the true totals.
+   */
+  reverseClosure(roots: readonly INode[], opts: { maxDepth?: number } = {}): IReverseClosure {
+    const maxDepth = opts.maxDepth !== undefined && opts.maxDepth > 0 ? Math.floor(opts.maxDepth) : Number.POSITIVE_INFINITY;
+    const rootIds = new Set(roots.map((r) => r.id));
+    const rootsOf = new Map<string, Set<string>>();
+    const distanceOf = new Map<string, number>();
+    const layers: string[][] = [];
+    const next = (node: INode, isRoot: boolean): readonly INode[] => {
+      if (node.kind === NodeKind.Package) return this.packageDependents(node.id.replace(/^package:/, ''));
+      if (isRoot && node.kind === NodeKind.Symbol) return this.directDependentsOf(node);
+      if (node.kind === NodeKind.File) return this.importersOf(node.id);
+      return [];
+    };
+    let frontier: Array<{ node: INode; roots: Set<string>; isRoot: boolean }> = roots.map((r) => ({
+      node: r,
+      roots: new Set([r.id]),
+      isRoot: true,
+    }));
+    let depth = 0;
+    let depthLimited = false;
+    while (frontier.length > 0) {
+      if (depth >= maxDepth) {
+        depthLimited = frontier.some(({ node, isRoot }) =>
+          next(node, isRoot).some((d) => !rootIds.has(d.id) && !distanceOf.has(d.id)),
+        );
+        break;
+      }
+      const layer = new Map<string, { node: INode; roots: Set<string> }>();
+      for (const { node, roots: from, isRoot } of frontier) {
+        for (const dep of next(node, isRoot)) {
+          if (rootIds.has(dep.id) || distanceOf.has(dep.id)) continue;
+          const cur = layer.get(dep.id);
+          if (cur) for (const r of from) cur.roots.add(r);
+          else layer.set(dep.id, { node: dep, roots: new Set(from) });
+        }
+      }
+      depth += 1;
+      const ids = [...layer.keys()].sort();
+      if (ids.length > 0) layers.push(ids);
+      for (const [id, { roots: rs }] of layer) {
+        distanceOf.set(id, depth);
+        rootsOf.set(id, rs);
+      }
+      frontier = [...layer.values()].map(({ node, roots: rs }) => ({ node, roots: rs, isRoot: false }));
+    }
+    const reached = new Map<string, IReverseClosureEntry>();
+    for (const [id, d] of distanceOf) {
+      const rs = [...rootsOf.get(id)!].sort();
+      reached.set(id, { id, distance: d, via: rs[0]!, viaCount: rs.length });
+    }
+    return { reached, layers, depthLimited };
   }
 
   /** The file that declares a symbol (the `declares-symbol` source), if known. */
