@@ -499,4 +499,119 @@ describe('alpha.33 incremental ≡ full build', () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+  describe('WP1b deletions', () => {
+    test('a file behind both a named and a star re-export deleted; consumers of both', () => {
+      const root = project({
+        'src/lib/a.ts': 'export function fa() { return 1; }\nexport function shared() { return 1; }\n',
+        'src/lib/b.ts': 'export function shared() { return 2; }\n',
+        'src/lib/index.ts': "export { fa } from './a';\nexport * from './a';\nexport * from './b';\n",
+        'src/app/one.ts': "import { fa, shared } from '../lib';\nexport const o = fa() + shared();\n",
+        'src/app/two.ts': "import { shared } from '../lib';\nexport const t = shared();\n",
+      });
+      try {
+        buildFullIndex({ projectRoot: root });
+        unlinkSync(join(root, 'src/lib/a.ts'));
+        expect(refresh(root).state).toBe(GraphIndexState.Refreshed);
+        expect(diffAgainstFull(root)).toEqual([]);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    });
+
+    test('several specifiers resolving to one deleted file', () => {
+      const root = project({
+        'src/d.ts': 'export const d = 1;\nexport const e = 2;\n',
+        'src/use.ts': "import { d } from './d';\nimport { e } from './d.js';\nexport const u = d + e;\n",
+      });
+      try {
+        buildFullIndex({ projectRoot: root });
+        unlinkSync(join(root, 'src/d.ts'));
+        expect(refresh(root).state).toBe(GraphIndexState.Refreshed);
+        expect(diffAgainstFull(root)).toEqual([]);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    });
+
+    test('a target removed and replaced in the same refresh (foo.ts deleted, foo/index.ts added)', () => {
+      const root = project({
+        'src/foo.ts': 'export function foo() { return 1; }\n',
+        'src/use.ts': "import { foo } from './foo';\nexport const u = foo();\n",
+      });
+      try {
+        buildFullIndex({ projectRoot: root });
+        unlinkSync(join(root, 'src/foo.ts'));
+        write(root, { 'src/foo/index.ts': 'export function foo() { return 2; }\n' });
+        expect(refresh(root).state).toBe(GraphIndexState.Refreshed);
+        const snap = new GraphStore(root).loadSnapshot();
+        expect(importEdge(snap, 'src/use.ts', 'file:src/foo/index.ts')).toBeDefined();
+        expect(diffAgainstFull(root)).toEqual([]);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    });
+
+    test('several deleted files sharing importers, and a high fan-in deletion', () => {
+      const files: Record<string, string> = {
+        'src/x.ts': 'export const x = 1;\n',
+        'src/y.ts': 'export const y = 2;\n',
+        'src/hub.ts': 'export function hub() { return 0; }\n',
+      };
+      for (let i = 0; i < 40; i += 1) {
+        files[`src/c${i}.ts`] = `import { x } from './x';\nimport { y } from './y';\nimport { hub } from './hub';\nexport const v${i} = x + y + hub();\n`;
+      }
+      const root = project(files);
+      try {
+        buildFullIndex({ projectRoot: root });
+        unlinkSync(join(root, 'src/x.ts'));
+        unlinkSync(join(root, 'src/y.ts'));
+        expect(refresh(root).state).toBe(GraphIndexState.Refreshed);
+        expect(diffAgainstFull(root)).toEqual([]);
+        unlinkSync(join(root, 'src/hub.ts'));
+        expect(refresh(root).state).toBe(GraphIndexState.Refreshed);
+        expect(diffAgainstFull(root)).toEqual([]);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    });
+
+    test('history: the generation before a deletion still holds the deleted file and its importers', () => {
+      const root = project({
+        'src/gone.ts': 'export const g = 1;\n',
+        'src/user.ts': "import { g } from './gone';\nexport const u = g;\n",
+      });
+      try {
+        buildFullIndex({ projectRoot: root });
+        unlinkSync(join(root, 'src/gone.ts'));
+        expect(refresh(root).state).toBe(GraphIndexState.Refreshed);
+        const store = new GraphStore(root);
+        const prev = store.generations.previous(store.current()!)!;
+        const old = store.loadGeneration(prev);
+        expect(old.files.has('src/gone.ts')).toBe(true);
+        expect(importEdge(old, 'src/user.ts', 'file:src/gone.ts')).toBeDefined();
+        expect(importEdge(store.loadSnapshot(), 'src/user.ts', 'unresolved:./gone')).toBeDefined();
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    });
+
+    test('a default export deleted behind `export { default as X }`, and a renamed default', () => {
+      const root = project({
+        'src/lib/d.ts': 'export default function first() { return 1; }\n',
+        'src/lib/index.ts': "export { default as Thing } from './d';\n",
+        'src/app/use.ts': "import { Thing } from '../lib';\nexport const u = Thing();\n",
+      });
+      try {
+        buildFullIndex({ projectRoot: root });
+        write(root, { 'src/lib/d.ts': 'export default function second() { return 2; }\n' });
+        expect(refresh(root).state).toBe(GraphIndexState.Refreshed);
+        expect(diffAgainstFull(root)).toEqual([]);
+        unlinkSync(join(root, 'src/lib/d.ts'));
+        expect(refresh(root).state).toBe(GraphIndexState.Refreshed);
+        expect(diffAgainstFull(root)).toEqual([]);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    });
+  });
 });

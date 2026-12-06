@@ -45,7 +45,25 @@ export interface IIncrementalDelta {
   touched?: readonly string[];
 }
 
+/** What an incremental update did, for measurement (WP1b): counts and per-step wall time. */
+export interface IIncrementalStats {
+  deleted: number;
+  changed: number;
+  /** Unchanged files re-read because an import of theirs now resolves differently. */
+  reresolved: number;
+  /** Unchanged files re-read because a file they import changed its default-export name. */
+  defaultImporters: number;
+  /** Files whose export surface changed. */
+  seeds: number;
+  /** Files with at least one (file, name) chain resolution the change can move. */
+  chainAffected: number;
+  retargetedEdges: number;
+  splitOwners: number;
+  timingsMs: Record<string, number>;
+}
+
 export interface IIncrementalOutcome {
+  stats: IIncrementalStats;
   graph: IInMemoryGraph;
   /** Files re-extracted because their content changed or they are new. */
   updated: string[];
@@ -89,11 +107,19 @@ export function applyIncrementalUpdate(
   inputs: IGraphBuildInputs,
   deadline: GraphDeadline,
 ): IIncrementalOutcome {
+  const timings: Record<string, number> = {};
+  let lap = Date.now();
+  const time = (name: string): void => {
+    const now = Date.now();
+    timings[name] = (timings[name] ?? 0) + (now - lap);
+    lap = now;
+  };
   const nodes = base.nodes as Map<string, INode>;
   const edges = base.edges as Map<string, IEdge>;
   const files = base.files as Map<string, IFileFingerprint>;
   const owned = OwnerIndex.build(nodes, edges);
   const importers = importersIndex(edges);
+  time('indexes');
 
   // ── classify ────────────────────────────────────────────────────────────
   const updated: string[] = [];
@@ -146,6 +172,7 @@ export function applyIncrementalUpdate(
   const reprocess = new Set<string>(updated);
   const reresolved: string[] = [];
 
+  time('classify');
   // ── imports an added or deleted file can re-resolve; unresolved/asset re-checks
   const addedOrDeleted = [...deleted, ...updated.filter((p) => !owned.hasFile(p))];
   const probeBases = new Set<string>();
@@ -161,6 +188,16 @@ export function applyIncrementalUpdate(
     }
     return b;
   };
+  // A relative specifier's base ends in the specifier's last segment, so one
+  // whose last segment names no probed base cannot reach an added or deleted
+  // file (a cheap exact pre-filter; `.` / `..` endings are always checked).
+  const probeNames = new Set<string>();
+  for (const b of probeBases) probeNames.add(nodePath.basename(b));
+  const mayReachProbe = (spec: string): boolean => {
+    if (!spec.startsWith('.')) return true;
+    const last = spec.replace(/\/+$/, '').split('/').pop() ?? '';
+    return last === '' || last === '.' || last === '..' || probeNames.has(last);
+  };
   for (const e of edges.values()) {
     if (e.kind !== EdgeKind.ImportsFile || !e.from.startsWith('file:')) continue;
     const owner = e.from.slice(5);
@@ -169,7 +206,7 @@ export function applyIncrementalUpdate(
     if (!recheck && probeBases.size === 0) continue;
     const ownerAbs = nodePath.resolve(projectRoot, owner);
     for (const spec of specifiersOf(e)) {
-      if (!recheck && !basesOf(spec, ownerAbs).some((b) => probeBases.has(b))) continue;
+      if (!recheck && (!mayReachProbe(spec) || !basesOf(spec, ownerAbs).some((b) => probeBases.has(b)))) continue;
       if (importTargetId(resolveImport(spec, ownerAbs, inputs.resolverCtx)) !== e.to) {
         if (!reprocess.has(owner)) reresolved.push(owner);
         reprocess.add(owner);
@@ -178,6 +215,7 @@ export function applyIncrementalUpdate(
     }
   }
 
+  time('reresolveScan');
   // ── extract every re-processed file; signatures before and after ───────
   const oldSignature = new Map<string, string>();
   const newSignature = new Map<string, string>();
@@ -214,6 +252,7 @@ export function applyIncrementalUpdate(
     }
   }
 
+  time('extract');
   // ── files whose export surface changed (seeds). A changed default-export
   // name changes what its importers' default imports were stitched to, so its
   // direct importers are re-stitched; every other dependent edge is
@@ -238,21 +277,75 @@ export function applyIncrementalUpdate(
       if (contributions.has(g)) restitched.push(g);
     }
   }
-  // The seeds and every file that re-exports from them, transitively (old or
-  // new re-export edges): a chain resolution that visits one of these can now
-  // end elsewhere.
-  const chainAffected = new Set<string>();
-  const queue = [...seeds];
-  for (const x of queue) chainAffected.add(x);
+  // Which (file, name) resolutions a change can move: each seed's changed names
+  // (symbols added or removed, the default-export name, every name when its
+  // re-exports changed), carried up through the files that re-export it (old
+  // or new re-export edges; a star keeps the name, a named re-export maps the
+  // original name to the exposed one). A chain walk that never meets one of
+  // these pairs resolves as before.
+  const affected = new Map<string, Set<string> | '*'>();
+  const queue: string[] = [];
+  const addNames = (file: string, names: Set<string> | '*'): void => {
+    const cur = affected.get(file);
+    if (cur === '*') return;
+    if (names === '*') {
+      affected.set(file, '*');
+      queue.push(file);
+      return;
+    }
+    let grew = false;
+    const set = cur ?? new Set<string>();
+    for (const n of names) {
+      if (!set.has(n)) {
+        set.add(n);
+        grew = true;
+      }
+    }
+    if (!cur) affected.set(file, set);
+    if (grew || !cur) queue.push(file);
+  };
+  for (const sd of seeds) {
+    addNames(sd, changedNames(owned.nodesOf(sd, nodes), owned.edgesOf(sd, edges), contributions.get(sd)));
+  }
+  const factsOfBoth = (g: string): ReturnType<typeof reExportFactsOfFile>[] => {
+    const out: ReturnType<typeof reExportFactsOfFile>[] = [reExportFactsOfFile(owned.edgesOf(g, edges))];
+    const c = contributions.get(g);
+    if (c) out.push(reExportFactsOfFile(c.edges));
+    return out;
+  };
   while (queue.length > 0) {
     const x = queue.pop()!;
-    for (const g of [...(oldReExporters.get(x) ?? []), ...(newReExporters.get(x) ?? [])]) {
-      if (deletedSet.has(g) || chainAffected.has(g)) continue;
-      chainAffected.add(g);
-      queue.push(g);
+    const names = affected.get(x)!;
+    for (const g of new Set([...(oldReExporters.get(x) ?? []), ...(newReExporters.get(x) ?? [])])) {
+      if (deletedSet.has(g)) continue;
+      const up = new Set<string>();
+      let all = false;
+      for (const facts of factsOfBoth(g)) {
+        if (!facts) continue;
+        for (const re of facts.reExports) {
+          if (re.namespace === true || facts.importTargets.get(re.specifier) !== x) continue;
+          if (re.star) {
+            if (names === '*') all = true;
+            else for (const n of names) up.add(n);
+          } else if (names === '*' || names.has(re.localName ?? re.name)) {
+            up.add(re.name);
+          }
+        }
+      }
+      if (all) addNames(g, '*');
+      else if (up.size > 0) addNames(g, up);
     }
   }
+  const chainAffectedCount = affected.size;
+  const isAffectedTarget = (t: string): boolean => {
+    if (!t.startsWith('symbol:')) return false;
+    const hash = t.lastIndexOf('#');
+    if (hash <= 7) return false;
+    const names = affected.get(t.slice(7, hash));
+    return names !== undefined && (names === '*' || names.has(t.slice(hash + 1)));
+  };
 
+  time('closure');
   // ── apply: drop old contributions, add the new ones ────────────────────
   checkGraphDeadline(deadline, 'apply');
   const applyContributions = (rels: Iterable<string>): void => {
@@ -274,6 +367,7 @@ export function applyIncrementalUpdate(
   };
   applyContributions([...deletedSet, ...contributions.keys()]);
 
+  time('apply');
   // ── stitch + rewrite the re-processed files against the new graph ──────
   const defaultExportNameByPath = new Map<string, string | undefined>();
   for (const n of nodes.values()) {
@@ -303,12 +397,15 @@ export function applyIncrementalUpdate(
   };
   stitch(contributions.keys());
 
+  time('stitch');
+  let retargetedEdges = 0;
+  let splitOwnerCount = 0;
   // ── re-target the edges of unchanged files whose barrel chain changed ───
   // Each reference edge keeps the targets it was stitched to (`via`); one whose
   // stitched target lies in a changed chain is resolved again through the same
   // rewrite rule. An edge whose stitched targets now resolve to different
   // symbols cannot be split without its file, so that file is re-stitched.
-  if (chainAffected.size > 0) {
+  if (affected.size > 0) {
     checkGraphDeadline(deadline, 'retarget');
     const changes: Array<{ old: IEdge; next: IEdge }> = [];
     const splitOwners = new Set<string>();
@@ -326,8 +423,9 @@ export function applyIncrementalUpdate(
       if (!SYMBOL_TARGET_KINDS.has(e.kind)) continue;
       const owner = ownerPathOf(e.from);
       if (owner === undefined || contributions.has(owner)) continue;
+      const via = e.data?.['via'];
+      if (Array.isArray(via) ? !via.some((t) => isAffectedTarget(String(t))) : !isAffectedTarget(e.to)) continue;
       const stitched = stitchedTargetsOf(e);
-      if (!stitched.some((t) => chainAffected.has(ownerPathOf(t) ?? ''))) continue;
       const finals = new Set(stitched.map(resolveOnce));
       if (finals.size === 1 && finals.has(e.to)) continue;
       if (finals.size > 1) {
@@ -347,6 +445,8 @@ export function applyIncrementalUpdate(
     // one would let a re-targeted edge merge into an edge a later change then
     // removes — two edges of one file swapping targets.
     const applied = changes.filter(({ old }) => !splitOwners.has(ownerPathOf(old.from)!));
+    retargetedEdges = applied.length;
+    splitOwnerCount = splitOwners.size;
     const left = new Map<string, Set<string>>();
     for (const { old } of applied) {
       edges.delete(old.id);
@@ -392,6 +492,7 @@ export function applyIncrementalUpdate(
     }
   }
 
+  time('retarget');
   // ── global, derived: package nodes and package dependencies ────────────
   for (const [id, e] of edges) if (e.kind === EdgeKind.PackageDependsOn) edges.delete(id);
   for (const [id, n] of nodes) if (n.kind === NodeKind.Package) nodes.delete(id);
@@ -401,7 +502,19 @@ export function applyIncrementalUpdate(
   }
   for (const e of packageDependsOnEdges(edges.values(), inputs.packageDirIndex)) edges.set(e.id, e);
 
+  time('derived');
   return {
+    stats: {
+      deleted: deletedSet.size,
+      changed: updated.filter((p) => !deletedSet.has(p)).length,
+      reresolved: reresolved.length,
+      defaultImporters: restitched.length - splitOwnerCount,
+      seeds: seeds.size,
+      chainAffected: chainAffectedCount,
+      retargetedEdges,
+      splitOwners: splitOwnerCount,
+      timingsMs: timings,
+    },
     graph: { nodes, edges, files, workspaces: inputs.workspaces, tsconfigPaths: inputs.tsconfigPaths },
     updated: updated.filter((p) => !deletedSet.has(p)),
     deleted,
@@ -416,6 +529,47 @@ export function applyIncrementalUpdate(
  * resolve to. Equal signatures mean no importer's stitched or rewritten edge
  * can differ.
  */
+/**
+ * The names whose chain resolution through a file can change: symbols added
+ * or removed, the old and new default-export names and `default` when the
+ * default changed or its symbol did, every name ('*') when the file's
+ * re-exports or their targets changed. A deleted file (`next` undefined)
+ * changes all its names.
+ */
+function changedNames(
+  oldNodes: readonly INode[],
+  oldEdges: readonly IEdge[],
+  next: IFileContribution | undefined,
+): Set<string> | '*' {
+  const reExportKey = (edges: readonly IEdge[]): string => {
+    const facts = reExportFactsOfFile(edges);
+    return JSON.stringify(
+      (facts?.reExports ?? []).map((re) => [re.name, re.localName ?? '', re.star, re.namespace === true, facts?.importTargets.get(re.specifier) ?? '']),
+    );
+  };
+  const newNodes = next?.nodes ?? [];
+  const newEdges = next?.edges ?? [];
+  if (reExportKey(oldEdges) !== reExportKey(newEdges)) return '*';
+  const names = (ns: readonly INode[]): Set<string> => {
+    const out = new Set<string>();
+    for (const n of ns) if (n.kind === NodeKind.Symbol) out.add(n.id.slice(n.id.indexOf('#') + 1));
+    return out;
+  };
+  const before = names(oldNodes);
+  const after = names(newNodes);
+  const changed = new Set<string>();
+  for (const n of before) if (!after.has(n)) changed.add(n);
+  for (const n of after) if (!before.has(n)) changed.add(n);
+  const oldDefault = defaultNameOf(oldNodes);
+  const newDefault = defaultNameOf(newNodes);
+  if (oldDefault !== newDefault || (oldDefault !== '' && changed.has(oldDefault)) || (newDefault !== '' && changed.has(newDefault))) {
+    changed.add('default');
+    if (oldDefault !== '') changed.add(oldDefault);
+    if (newDefault !== '') changed.add(newDefault);
+  }
+  return changed;
+}
+
 function defaultNameOf(nodes: Iterable<INode>): string {
   for (const n of nodes) if (n.kind === NodeKind.File) return String(n.data?.['defaultExportName'] ?? '');
   return '';

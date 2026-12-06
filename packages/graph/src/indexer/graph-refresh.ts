@@ -12,7 +12,7 @@ import {
   manifestFieldsOf,
   readGraphBuildInputs,
 } from './graph-build.ts';
-import { applyIncrementalUpdate, GraphInputsChangedDuringRefresh } from './graph-incremental.ts';
+import { applyIncrementalUpdate, GraphInputsChangedDuringRefresh, type IIncrementalStats } from './graph-incremental.ts';
 import { detectGraphFreshness, graphFreshnessBehind, type IGraphFreshness } from './incremental-updater.ts';
 
 /** What a reader or writer can say about the index it used. */
@@ -79,6 +79,8 @@ export interface IGraphRefreshResult {
   reason?: string;
   /** Wall time per phase (ms), for the deadline overshoot measurements. */
   phasesMs: Record<string, number>;
+  /** The incremental update's counts and step timings, when one ran. */
+  updateStats?: IIncrementalStats;
 }
 
 /**
@@ -297,6 +299,7 @@ export function refreshGraphIndex(req: IGraphRefreshRequest): IGraphRefreshResul
       deleted: out.deleted,
       skipped: out.skipped,
       restitched: out.restitched,
+      updateStats: out.stats,
       ...(req.keepSnapshot ? { snapshot: snapshotOf(out.graph, manifest, pub.ref!) } : {}),
     });
   } catch (err) {

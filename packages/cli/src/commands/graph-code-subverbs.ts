@@ -230,6 +230,7 @@ async function runGraphIndexOnce(args: ParsedArgs): Promise<number> {
         manifest,
         durationMs: result.durationMs,
         phasesMs: result.phasesMs,
+        ...(result.updateStats ? { updateStats: result.updateStats } : {}),
         ...(mode === 'incremental'
           ? { updated: result.updated, deleted: result.deleted, skipped: result.skipped, restitched: result.restitched }
           : {}),
