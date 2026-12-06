@@ -1,9 +1,10 @@
 import { PipelineStepType } from '@shrkcrft/pipelines';
-import {
-  PackageManager,
-  WorkspaceProfile,
-  type IWorkspaceSummary,
-} from '@shrkcrft/workspace';
+import { ambiguousPackageManagerReason } from './ambiguous-package-manager-reason.ts';
+import { expandPackageManagerPlaceholders } from './expand-package-manager-placeholders.ts';
+import type { IVerificationCommandSet } from './i-verification-command-set.ts';
+import type { IWorkspaceCommandContext } from './i-workspace-command-context.ts';
+import { resolveWorkspaceGates } from './resolve-workspace-gates.ts';
+import type { WorkspaceGate } from './workspace-gate.ts';
 import type { ISharkcraftInspection } from './sharkcraft-inspector.ts';
 
 /**
@@ -15,8 +16,13 @@ import type { ISharkcraftInspection } from './sharkcraft-inspector.ts';
  *      `feature-dev` pipeline's `bun x tsc … --noEmit` + `bun test`).
  *   2. The project's `sharkcraft.config.ts verificationCommands[]` — the
  *      trusted, repo-wide gate set (the same source `apply --validate` runs).
- *   3. The caller-supplied knowledge action-hint defaults — today's behaviour,
- *      used only when neither of the above declares anything.
+ *   3. The caller-supplied knowledge action-hint defaults — used only when
+ *      neither of the above declares anything.
+ *   4. The repository's own scripts for the `fallbackGates` the caller names
+ *      (its `test` script, its `typecheck` script …), built by
+ *      `buildWorkspaceCommand` — used only when nothing above produced a
+ *      command. A gate with no script yields no command and a line in
+ *      `nothingToRun`; no generic command is invented.
  *
  * A pipeline gate is a `command`-type step that is required and carries a
  * concrete command (no `<placeholder>` tokens) — this excludes optional review
@@ -27,20 +33,33 @@ import type { ISharkcraftInspection } from './sharkcraft-inspector.ts';
  * Package-manager templating: any command may use a `<pm-run>` or `<pm>`
  * placeholder that is substituted with the project's detected package manager
  * at consume time (e.g. a pack playbook ships `<pm-run> test` and it resolves
- * to `bun run test` / `npm run test` / `pnpm test` per the target repo). The
- * substitution runs before the placeholder-exclusion check, so a templated
- * gate survives while a truly generative `<task>` step is still dropped.
+ * to `bun run test` / `npm run test` / `pnpm test` per the target repo) by
+ * `expandPackageManagerPlaceholders`, the workspace-command builder's
+ * substitution. The substitution runs before the placeholder-exclusion check,
+ * so a templated gate survives while a truly generative `<task>` step is still
+ * dropped. In a repository whose manager is ambiguous a templated command is
+ * left out and `nothingToRun` says why.
  *
  * Deterministic, order-preserving, deduped. No commands are executed.
  */
-export function resolveVerificationCommands(
+export function resolveVerificationCommandSet(
   inspection: ISharkcraftInspection,
   options: {
     readonly pipelineIds?: readonly string[];
     readonly knowledgeDefaults?: readonly string[];
+    readonly fallbackGates?: readonly WorkspaceGate[];
   } = {},
-): string[] {
+): IVerificationCommandSet {
   const ws = inspection.workspace;
+  const nothingToRun: string[] = [];
+  const expand = (raw: string): string | undefined => {
+    const out = expandPackageManagerPlaceholders(raw, ws);
+    if (out === undefined) {
+      nothingToRun.push(`${raw}: nothing to run — ${ambiguousPackageManagerReason(ws)}`);
+    }
+    return out;
+  };
+
   const fromPipelines: string[] = [];
   for (const id of options.pipelineIds ?? []) {
     const pipeline = inspection.pipelineRegistry.get(id);
@@ -49,70 +68,50 @@ export function resolveVerificationCommands(
       if (step.type !== PipelineStepType.Command) continue;
       if (step.required === false) continue;
       for (const raw of step.cliCommands ?? []) {
-        const cmd = substitutePmPlaceholders(raw.trim(), ws);
-        if (cmd.length > 0 && !cmd.includes('<')) fromPipelines.push(cmd);
+        const cmd = expand(raw.trim());
+        if (cmd !== undefined && cmd.length > 0 && !cmd.includes('<')) fromPipelines.push(cmd);
       }
     }
   }
-  if (fromPipelines.length > 0) return dedupe(fromPipelines);
+  if (fromPipelines.length > 0) return { commands: dedupe(fromPipelines), nothingToRun };
 
   const cfg = inspection.config as
     | { verificationCommands?: ReadonlyArray<{ command?: string }> }
     | null;
   const fromConfig: string[] = [];
   for (const vc of cfg?.verificationCommands ?? []) {
-    const cmd = substitutePmPlaceholders(vc?.command?.trim() ?? '', ws);
-    if (cmd.length > 0) fromConfig.push(cmd);
+    const cmd = expand(vc?.command?.trim() ?? '');
+    if (cmd !== undefined && cmd.length > 0) fromConfig.push(cmd);
   }
-  if (fromConfig.length > 0) return dedupe(fromConfig);
+  if (fromConfig.length > 0) return { commands: dedupe(fromConfig), nothingToRun };
 
-  return dedupe(
-    (options.knowledgeDefaults ?? []).map((c) => substitutePmPlaceholders(c, ws)),
-  );
-}
-
-/**
- * Replace package-manager placeholders in a single command with the project's
- * detected toolchain. `<pm-run>` → the run-prefix (`bun run`, `npm run`,
- * `pnpm`, `yarn`); `<pm>` → the bare manager name (`bun`, `npm`, `pnpm`,
- * `yarn`). A no-op (and zero workspace access) when the command carries no
- * `<pm` token, so non-templated callers and stubbed inspections are unaffected.
- */
-function substitutePmPlaceholders(
-  command: string,
-  ws: IWorkspaceSummary | undefined,
-): string {
-  if (!command.includes('<pm')) return command;
-  const manager = effectivePackageManager(ws);
-  return command
-    .replaceAll('<pm-run>', packageManagerRunPrefix(manager))
-    .replaceAll('<pm>', bareManager(manager));
-}
-
-function effectivePackageManager(ws: IWorkspaceSummary | undefined): PackageManager {
-  const detected = ws?.packageManager?.manager;
-  if (detected && detected !== PackageManager.Unknown) return detected;
-  if (ws?.profiles?.includes(WorkspaceProfile.HasBun)) return PackageManager.Bun;
-  return PackageManager.Npm;
-}
-
-function packageManagerRunPrefix(manager: PackageManager): string {
-  switch (manager) {
-    case PackageManager.Bun:
-      return 'bun run';
-    case PackageManager.Pnpm:
-      return 'pnpm';
-    case PackageManager.Yarn:
-      return 'yarn';
-    case PackageManager.Npm:
-      return 'npm run';
-    default:
-      return 'npm run';
+  const fromDefaults = (options.knowledgeDefaults ?? [])
+    .map((c) => expand(c))
+    .filter((c): c is string => c !== undefined);
+  if (fromDefaults.length > 0 || (options.fallbackGates ?? []).length === 0) {
+    return { commands: dedupe(fromDefaults), nothingToRun };
   }
+
+  if (!ws?.projectRoot) {
+    return {
+      commands: [],
+      nothingToRun: [...nothingToRun, 'no workspace was inspected, so no gate command can be built'],
+    };
+  }
+  const gates = resolveWorkspaceGates(ws as IWorkspaceCommandContext, options.fallbackGates ?? []);
+  return { commands: dedupe(gates.displays), nothingToRun: [...nothingToRun, ...gates.nothingToRun] };
 }
 
-function bareManager(manager: PackageManager): string {
-  return manager === PackageManager.Unknown ? 'npm' : manager;
+/** The commands of {@link resolveVerificationCommandSet}, for callers that print no "nothing to run" line. */
+export function resolveVerificationCommands(
+  inspection: ISharkcraftInspection,
+  options: {
+    readonly pipelineIds?: readonly string[];
+    readonly knowledgeDefaults?: readonly string[];
+    readonly fallbackGates?: readonly WorkspaceGate[];
+  } = {},
+): string[] {
+  return [...resolveVerificationCommandSet(inspection, options).commands];
 }
 
 function dedupe(items: readonly string[]): string[] {

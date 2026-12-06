@@ -52,6 +52,9 @@
       ],
       "@shrkcrft/dashboard-api": [
         "../dashboard-api/dist/index.d.ts"
+      ],
+      "@shrkcrft/shared": [
+        "../shared/dist/index.d.ts"
       ]
     },
     "tsBuildInfoFile": "./dist/.tsbuildinfo"
