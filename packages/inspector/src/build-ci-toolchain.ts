@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { PackageManager } from '@shrkcrft/workspace';
 import { renderPosixCommand } from '@shrkcrft/shared';
 import { buildWorkspaceCommand } from './build-workspace-command.ts';
@@ -8,6 +10,8 @@ import type { IWorkspaceCommandContext } from './i-workspace-command-context.ts'
 import type { CiToolchainResult } from './ci-toolchain-result.ts';
 import { WorkspaceCommandKind } from './workspace-command-kind.ts';
 
+/** Bun reads a text `bun.lock` from 1.2 on; the older binary `bun.lockb` needs only 1.x. */
+const DEFAULT_BUN_VERSION_TEXT_LOCKFILE = '1.2.0';
 const DEFAULT_BUN_VERSION = '1.1.0';
 const DEFAULT_NODE_VERSION = '22';
 
@@ -59,7 +63,13 @@ export function buildCiToolchain(
   const compat = buildWorkspaceCommand(ws, { kind: WorkspaceCommandKind.Script, name: 'compat:node' });
   if (!compat.ok) nothingToRun.push(`compat:node: nothing to run — ${compat.refusal.reason}`);
 
-  const bunVersion = options.bunVersion ?? DEFAULT_BUN_VERSION;
+  // A pinned `packageManager: bun@x` wins; otherwise the default is read from the
+  // detected lockfile (a text `bun.lock` needs 1.2 or later).
+  const pinnedBun = manager === PackageManager.Bun ? ws.packageManager?.version : undefined;
+  const bunVersion =
+    options.bunVersion ??
+    pinnedBun ??
+    (existsSync(join(ws.projectRoot, 'bun.lock')) ? DEFAULT_BUN_VERSION_TEXT_LOCKFILE : DEFAULT_BUN_VERSION);
   const node = options.nodeVersion ?? DEFAULT_NODE_VERSION;
   const pinned = ws.packageManager?.version !== undefined;
   const common = {

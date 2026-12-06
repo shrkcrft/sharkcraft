@@ -1,18 +1,23 @@
 import * as nodePath from 'node:path';
 import {
   ContributionKind,
-  expandGatePlaceholdersInline,
+  expandGatePlaceholders,
   inspectSharkcraft,
   inspectionReferenceLookup,
   type ISharkcraftInspection,
 } from '@shrkcrft/inspector';
 
-/** A preset's next commands, with `<gate:…>` tokens replaced by this repository's own commands. */
+/**
+ * A preset's next commands, with `<gate:…>` tokens replaced by this repository's
+ * own commands; a gate it has no script for is a reason in `nothingToRun`, never
+ * a command.
+ */
 function nextCommandsFor(
   inspection: ISharkcraftInspection,
   commands: readonly string[] | undefined,
-): string[] {
-  return expandGatePlaceholdersInline(commands ?? [], inspection.workspace);
+): { commands: string[]; nothingToRun: string[] } {
+  const r = expandGatePlaceholders(commands ?? [], inspection.workspace);
+  return { commands: r.entries, nothingToRun: r.nothingToRun };
 }
 import {
   applyPresetPlan,
@@ -126,7 +131,8 @@ export const presetsGetCommand: ICommandHandler = {
           preset,
           composedFrom: resolved.composedFrom,
           includes: resolved.includes,
-          recommendedNextCommands: nextCommandsFor(inspection, resolved.recommendedNextCommands),
+          recommendedNextCommands: nextCommandsFor(inspection, resolved.recommendedNextCommands).commands,
+          ...(nextCommandsFor(inspection, resolved.recommendedNextCommands).nothingToRun.length > 0 ? { recommendedNextCommandsNothingToRun: nextCommandsFor(inspection, resolved.recommendedNextCommands).nothingToRun } : {}),
           postInstallNotes: resolved.postInstallNotes,
           safetyNotes: resolved.safetyNotes,
           references,
@@ -168,9 +174,10 @@ export const presetsGetCommand: ICommandHandler = {
     }
     if (resolved.recommendedNextCommands.length) {
       process.stdout.write('\nRecommended next commands:\n');
-      for (const cmd of nextCommandsFor(inspection, resolved.recommendedNextCommands)) {
+      for (const cmd of nextCommandsFor(inspection, resolved.recommendedNextCommands).commands) {
         process.stdout.write(`  $ ${cmd}\n`);
       }
+      for (const n of nextCommandsFor(inspection, resolved.recommendedNextCommands).nothingToRun) process.stdout.write(`  nothing to run — ${n}\n`);
     }
     if (resolved.postInstallNotes.length) {
       process.stdout.write('\nPost-install notes:\n');
@@ -224,7 +231,8 @@ export const presetsExplainCommand: ICommandHandler = {
           appliesTo: preset.appliesTo ?? [],
           appliesNatural,
           composedFrom,
-          recommendedNextCommands: nextCommandsFor(inspection, resolved.recommendedNextCommands),
+          recommendedNextCommands: nextCommandsFor(inspection, resolved.recommendedNextCommands).commands,
+          ...(nextCommandsFor(inspection, resolved.recommendedNextCommands).nothingToRun.length > 0 ? { recommendedNextCommandsNothingToRun: nextCommandsFor(inspection, resolved.recommendedNextCommands).nothingToRun } : {}),
           counts: {
             knowledge: resolved.includes.knowledge?.length ?? 0,
             rules: resolved.includes.rules?.length ?? 0,
@@ -260,7 +268,8 @@ export const presetsExplainCommand: ICommandHandler = {
     process.stdout.write(`  pipelines          ${resolved.includes.pipelines?.length ?? 0}\n`);
     if (resolved.recommendedNextCommands.length) {
       process.stdout.write('\nNext after applying:\n');
-      for (const c of nextCommandsFor(inspection, resolved.recommendedNextCommands)) process.stdout.write(`  $ ${c}\n`);
+      for (const c of nextCommandsFor(inspection, resolved.recommendedNextCommands).commands) process.stdout.write(`  $ ${c}\n`);
+      for (const n of nextCommandsFor(inspection, resolved.recommendedNextCommands).nothingToRun) process.stdout.write(`  nothing to run — ${n}\n`);
     }
     if (recRank >= 0) {
       process.stdout.write(
@@ -483,9 +492,10 @@ export const presetsApplyCommand: ICommandHandler = {
     }
     if (preset.recommendedNextCommands?.length) {
       process.stdout.write('\nNext:\n');
-      for (const cmd of nextCommandsFor(inspection, preset.recommendedNextCommands)) {
+      for (const cmd of nextCommandsFor(inspection, preset.recommendedNextCommands).commands) {
         process.stdout.write(`  $ ${cmd}\n`);
       }
+      for (const n of nextCommandsFor(inspection, preset.recommendedNextCommands).nothingToRun) process.stdout.write(`  nothing to run — ${n}\n`);
     }
     return 0;
   },

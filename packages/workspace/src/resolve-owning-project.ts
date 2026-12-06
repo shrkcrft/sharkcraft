@@ -23,10 +23,10 @@ function projectName(dir: string): string {
 /**
  * Which project owns `path`?
  *
- * Walks from the path's directory up to `workspaceRoot` and stops at the
- * nearest directory that holds a `project.json` or a `package.json`. A
- * directory holding both is ONE project, named by `project.json`'s `name`,
- * then `package.json`'s, then the directory name. The workspace root's own
+ * Two passes from the path's directory up to `workspaceRoot`: the nearest
+ * directory with a `project.json`; only when there is none, the nearest with a
+ * `package.json`. A directory holding both is ONE project, named by
+ * `project.json`'s `name`, then `package.json`'s, then the directory name. The workspace root's own
  * `package.json` / `project.json` never make a project: a file under no other
  * project belongs to the workspace root.
  *
@@ -45,21 +45,28 @@ export function resolveOwningProject(workspaceRoot: string, path: string): IOwni
 
   // A path that is itself a project directory is owned by that project; a file
   // starts from its parent directory.
-  let dir = existsSync(target) && !isFile(target) ? target : nodePath.dirname(target);
-  while (dir !== root) {
-    const hasProject = existsSync(nodePath.join(dir, 'project.json'));
-    const hasPackage = existsSync(nodePath.join(dir, 'package.json'));
-    if (hasProject || hasPackage) {
-      return {
-        name: projectName(dir),
-        absoluteRoot: dir,
-        root: nodePath.relative(root, dir).split(nodePath.sep).join('/'),
-        source: hasProject ? OwningProjectSource.ProjectJson : OwningProjectSource.PackageJson,
-      };
+  const start = existsSync(target) && !isFile(target) ? target : nodePath.dirname(target);
+  // Two passes, as AD-9 reads: the nearest ancestor with a `project.json`; only
+  // when there is none, the nearest with a `package.json` (the root's own never
+  // counts). So a `package.json` inside an Nx project does not take its files.
+  for (const [file, source] of [
+    ['project.json', OwningProjectSource.ProjectJson],
+    ['package.json', OwningProjectSource.PackageJson],
+  ] as const) {
+    let dir = start;
+    while (dir !== root) {
+      if (existsSync(nodePath.join(dir, file))) {
+        return {
+          name: projectName(dir),
+          absoluteRoot: dir,
+          root: nodePath.relative(root, dir).split(nodePath.sep).join('/'),
+          source,
+        };
+      }
+      const parent = nodePath.dirname(dir);
+      if (parent === dir) break;
+      dir = parent;
     }
-    const parent = nodePath.dirname(dir);
-    if (parent === dir) break;
-    dir = parent;
   }
   return {
     name: projectName(root),

@@ -6,7 +6,7 @@ import {
   buildDeclaredXrefReport,
   buildConstructAdoptionPlan,
   buildSearchIndex,
-  expandGatePlaceholdersInline,
+  expandGatePlaceholders,
   ConstructAdoptionCategory,
   ContributionKind,
   evaluateAdoptionCheckpoint,
@@ -405,12 +405,11 @@ export const constructsImpactCommand: ICommandHandler = {
      * registry.
      */
     const registryTouchPoints: string[] = [];
-    const verificationCommands: string[] = [
-      ...expandGatePlaceholdersInline(
-        ['shrk check boundaries --changed-only', 'shrk doctor', '<gate:typecheck>'],
-        inspection.workspace,
-      ),
-    ];
+    const baseVerification = expandGatePlaceholders(
+      ['shrk check boundaries --changed-only', 'shrk doctor', '<gate:typecheck>'],
+      inspection.workspace,
+    );
+    const verificationCommands: string[] = [...baseVerification.entries];
     const verCfg = inspection.config?.verificationCommands ?? [];
     for (const v of verCfg.slice(0, 3)) verificationCommands.push(v.command);
     // Risk must be computed from the graph-resolved file set: a glob-declared
@@ -432,6 +431,7 @@ export const constructsImpactCommand: ICommandHandler = {
       registryTouchPoints,
       tests: [] as string[],
       verificationCommands,
+      ...(baseVerification.nothingToRun.length > 0 ? { verificationNothingToRun: baseVerification.nothingToRun } : {}),
       risk,
       humanReviewRequired: humanReview,
       suggestedNextCommands: [
@@ -454,6 +454,7 @@ export const constructsImpactCommand: ICommandHandler = {
     process.stdout.write(`risk: ${report.risk}; human review: ${report.humanReviewRequired ? 'yes' : 'no'}\n`);
     process.stdout.write('Verification:\n');
     for (const v of report.verificationCommands) process.stdout.write(`  $ ${v}\n`);
+    for (const n of report.verificationNothingToRun ?? []) process.stdout.write(`  nothing to run — ${n}\n`);
     return 0;
   },
 };

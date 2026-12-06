@@ -13,6 +13,9 @@
  * too). `ran: false` — no TS files, or TypeScript could not run — is a
  * not-verified outcome for callers, never a pass.
  */
+import { buildWorkspaceCommand } from './build-workspace-command.ts';
+import { packWorkspaceContext } from './pack-workspace-context.ts';
+import { WorkspaceCommandKind } from './workspace-command-kind.ts';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
@@ -78,6 +81,12 @@ function sdkUnresolved(result: ITypecheckFilesResult, packageRoot: string): ITyp
     tsconfigPath: result.tsconfigPath,
     note:
       `SDK not installed — ${[...missing].sort().join(', ')} cannot be resolved from ${packageRoot}, so the ` +
-      `${result.errors.length} diagnostic(s) it produced are withheld; run \`npm install\` in the pack and re-run — typecheck NOT verified`,
+      `${result.errors.length} diagnostic(s) it produced are withheld; ${installHint(packageRoot)} and re-run — typecheck NOT verified`,
   };
+}
+
+/** The pack's own install command (built for its manager), or the plain instruction when none can be built. */
+function installHint(packageRoot: string): string {
+  const built = buildWorkspaceCommand(packWorkspaceContext(packageRoot), { kind: WorkspaceCommandKind.Install });
+  return built.ok ? `run \`${built.command.display}\`` : "install the pack's dependencies (it has no lockfile or packageManager field to name a manager)";
 }

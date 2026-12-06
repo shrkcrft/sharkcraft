@@ -1,3 +1,4 @@
+import { quotePosixArg } from '@shrkcrft/shared';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import { importModuleViaLoader, type IVerdictCoverage } from '@shrkcrft/core';
@@ -597,13 +598,16 @@ export const packsNewCommand: ICommandHandler = {
     for (const f of result.files) {
       process.stdout.write(`  + ${f.relativePath}\n`);
     }
+    // A pack scaffolded by `packs new` is an npm package by SharkCraft's own
+    // convention (its package.json is written here, no lockfile yet), so these steps
+    // name npm. `outDir` is quoted for the shell.
     // Install first: --typecheck resolves the scaffold's `import type … from
     // '@shrkcrft/plugin-api'` against the pack's own devDependencies.
     process.stdout.write(
       '\nNext:\n' +
-        `  1. (cd ${outDir} && npm install)   # devDependencies: @shrkcrft/plugin-api + typescript\n` +
-        `  2. shrk packs test ${outDir} --load --typecheck\n` +
-        `  3. shrk packs release-check ${outDir} --typecheck\n`,
+        `  1. (cd ${quotePosixArg(outDir)} && npm install)   # devDependencies: @shrkcrft/plugin-api + typescript\n` +
+        `  2. shrk packs test ${quotePosixArg(outDir)} --load --typecheck\n` +
+        `  3. shrk packs release-check ${quotePosixArg(outDir)} --typecheck\n`,
     );
     return 0;
   },

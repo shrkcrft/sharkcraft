@@ -19,7 +19,7 @@ import {
   type IFuzzyImpactResolution,
   type IImpactAnalysis,
   type ImpactGraphFormat,
-  expandGatePlaceholdersInline,
+  expandGatePlaceholders,
 } from '@shrkcrft/inspector';
 import { inspectWorkspace } from '@shrkcrft/workspace';
 import {
@@ -177,6 +177,8 @@ interface ICodemodPlan {
   safeNotes: readonly string[];
   unsafeNotes: readonly string[];
   testRecommendations: readonly string[];
+  /** Why a test / typecheck gate has no command here (reasons, never commands). */
+  testRecommendationsNothingToRun?: readonly string[];
   codemodStarterMetadata: {
     language: 'typescript';
     dialect: 'codemod' | 'ts-morph' | 'jscodeshift';
@@ -241,6 +243,10 @@ async function emitCodemodPlan(opts: {
     files,
   }));
 
+  const testRecs = expandGatePlaceholders(
+    ['<gate:test>', '<gate:typecheck>', 'shrk check boundaries --changed-only'],
+    await inspectWorkspace({ startDir: opts.cwd }),
+  );
   let starterPath: string | null = null;
   let starterBody: string | null = null;
   const plan: ICodemodPlan = {
@@ -261,10 +267,8 @@ async function emitCodemodPlan(opts: {
       affectedFiles.length > 50
         ? [`large blast radius: ${affectedFiles.length} files — split the codemod into batches`]
         : [],
-    testRecommendations: expandGatePlaceholdersInline(
-      ['<gate:test>', '<gate:typecheck>', 'shrk check boundaries --changed-only'],
-      await inspectWorkspace({ startDir: opts.cwd }),
-    ),
+    testRecommendations: testRecs.entries,
+    ...(testRecs.nothingToRun.length > 0 ? { testRecommendationsNothingToRun: testRecs.nothingToRun } : {}),
     codemodStarterMetadata: {
       language: 'typescript',
       dialect,

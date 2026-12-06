@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import { WorkspaceProfile, type IWorkspaceSummary } from '@shrkcrft/workspace';
+import { renderPosixCommand } from '@shrkcrft/shared';
 import { buildWorkspaceCommand } from './build-workspace-command.ts';
 import { WorkspaceCommandKind } from './workspace-command-kind.ts';
 
@@ -144,7 +145,7 @@ export function buildMonorepoSummary(
           member: p.path,
         });
         if (run.ok) {
-          perPackageVerificationHints.push({ packagePath: p.path, script: name, command: run.command.display });
+          perPackageVerificationHints.push({ packagePath: p.path, script: name, command: renderPosixCommand(run.command.argv) });
         } else {
           hintNothingToRun.push(`${p.path} ${name}: nothing to run — ${run.refusal.reason}`);
         }
@@ -309,7 +310,8 @@ function buildRootVerificationCommands(ws: IWorkspaceSummary): string[] {
   const out: string[] = [];
   for (const name of ['test', 'typecheck', 'lint', 'build']) {
     const r = buildWorkspaceCommand(ws, { kind: WorkspaceCommandKind.Script, name });
-    if (r.ok) out.push(r.command.display);
+    // Written into a committable report: the argv rendering, no `cd <absolute path>`.
+    if (r.ok) out.push(renderPosixCommand(r.command.argv));
   }
   if (out.length === 0) {
     // Even with no scripts, suggest the deterministic checks the engine knows

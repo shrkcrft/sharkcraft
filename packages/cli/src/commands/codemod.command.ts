@@ -145,6 +145,7 @@ export const codemodCommand: ICommandHandler = {
         }
         process.stdout.write('\nValidation:\n');
         for (const v of report.validationCommands) process.stdout.write(`  $ ${v}\n`);
+        for (const n of report.validationNothingToRun ?? []) process.stdout.write(`  nothing to run — ${n}\n`);
       }
     } else {
       // plan — full report

@@ -3,7 +3,7 @@ import * as nodePath from 'node:path';
 import {
   buildBundleDiffFromIds,
   buildCiToolchain,
-  expandGatePlaceholdersInline,
+  expandGatePlaceholders,
   buildPlanDependencyGraph,
   buildTaskPacket,
   createFeatureBundleState,
@@ -642,8 +642,9 @@ async function bundleApplyAssist(args: ParsedArgs): Promise<number> {
   }
   // The after-each-plan checks: the boundary verb, and THIS repository's own test script
   // (or the reason there is none — never a guessed command).
-  const after = expandGatePlaceholdersInline(['shrk check boundaries', '<gate:test>'], inspection.workspace);
-  process.stdout.write(`After each plan, run:\n\`\`\`\n${after.join('\n')}\n\`\`\`\n`);
+  const after = expandGatePlaceholders(['shrk check boundaries', '<gate:test>'], inspection.workspace);
+  process.stdout.write(`After each plan, run:\n\`\`\`\n${after.entries.join('\n')}\n\`\`\`\n`);
+  for (const n of after.nothingToRun) process.stdout.write(`Nothing to run — ${n}\n`);
   return 0;
 }
 

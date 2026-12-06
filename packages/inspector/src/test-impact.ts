@@ -90,12 +90,15 @@ export function analyzeTestImpact(
   const ws: IWorkspaceCommandContext = inspection.workspace;
   const nothingToRun: string[] = [];
   const fullCommands: string[] = [];
+  let firstRefusal: string | undefined;
   for (const k of ['test', 'test:unit', 'test:int', 'test:e2e']) {
     const r = buildWorkspaceCommand(ws, { kind: WorkspaceCommandKind.Script, name: k });
     if (r.ok) fullCommands.push(r.command.display);
+    else firstRefusal ??= r.refusal.reason;
   }
   if (fullCommands.length === 0) {
-    nothingToRun.push('test: nothing to run — package.json has no "test" script');
+    // The builder's own reason (no script, or an ambiguous manager), not a fixed sentence.
+    nothingToRun.push(`test: nothing to run — ${firstRefusal ?? 'no test script'}`);
   }
 
   // Minimal commands: target the specific test files we found on disk, through

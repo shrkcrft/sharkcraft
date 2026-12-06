@@ -1,4 +1,4 @@
-import { expandGatePlaceholdersInline } from './expand-gate-placeholders-inline.ts';
+import { expandGatePlaceholders } from './expand-gate-placeholders.ts';
 import type { ISharkcraftInspection } from './sharkcraft-inspector.ts';
 import { rankAll } from './task-ranker.ts';
 
@@ -69,6 +69,8 @@ export interface ITaskDecomposition {
   requiredVariables: readonly string[];
   riskAreas: readonly string[];
   validationSuggestions: readonly string[];
+  /** Why a validation gate has no command here (reasons, never commands). */
+  validationNothingToRun?: readonly string[];
   recommendedOrder: readonly string[];
 }
 
@@ -151,12 +153,11 @@ export function decomposeTask(
     ranking.paths.slice(0, 5).map((p) => p.item.id),
   );
 
-  const validationSuggestions = uniqueStrings(
-    expandGatePlaceholdersInline(
-      ['shrk doctor', 'shrk check boundaries', '<gate:typecheck>', '<gate:test>'],
-      inspection.workspace,
-    ),
+  const validation = expandGatePlaceholders(
+    ['shrk doctor', 'shrk check boundaries', '<gate:typecheck>', '<gate:test>'],
+    inspection.workspace,
   );
+  const validationSuggestions = uniqueStrings(validation.entries);
 
   const recommendedOrder = subtasks.map((s) => s.id);
 
@@ -171,6 +172,7 @@ export function decomposeTask(
     requiredVariables,
     riskAreas,
     validationSuggestions,
+    ...(validation.nothingToRun.length > 0 ? { validationNothingToRun: validation.nothingToRun } : {}),
     recommendedOrder,
   };
 }

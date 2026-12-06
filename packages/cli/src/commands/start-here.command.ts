@@ -3,7 +3,8 @@ import {
   renderStartHereText,
   type StartHereFlow,
 } from '@shrkcrft/inspector';
-import { flagBool, flagString, type ICommandHandler, type ParsedArgs } from '../command-registry.ts';
+import { inspectWorkspace } from '@shrkcrft/workspace';
+import { flagBool, flagString, resolveCwd, type ICommandHandler, type ParsedArgs } from '../command-registry.ts';
 import { asJson } from '../output/format-output.ts';
 
 const VALID_FLOWS: readonly StartHereFlow[] = [
@@ -32,7 +33,7 @@ export const startHereCommand: ICommandHandler = {
       }
       flow = flowRaw as StartHereFlow;
     }
-    const report = buildStartHereReport(flow);
+    const report = buildStartHereReport(flow, await inspectWorkspace({ startDir: resolveCwd(args) }));
     if (flagBool(args, 'json')) {
       process.stdout.write(asJson(report) + '\n');
       return 0;

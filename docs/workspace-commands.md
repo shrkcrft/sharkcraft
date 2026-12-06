@@ -69,6 +69,20 @@ manager's documented syntax and are pinned by tests, but no suite run has
 executed them. The execution tests skip a manager that is not installed rather
 than pass for it.
 
+## Packs and CI runtimes
+
+- A pack's rebuild command (`shrk doctor`, `shrk packs doctor`) is the pack's own
+  `build` script, built by the builder with the pack directory as the workspace:
+  the pack's own `package.json` and lockfile decide the manager, and the script
+  must exist. It is a quoted `cd <pack> && …` line. The same goes for the install
+  hint in a pack type-check note.
+- `shrk packs new` scaffolds an npm package by SharkCraft's own convention (it
+  writes the `package.json`, with no lockfile yet), so its README and its "Next"
+  steps name npm; the output directory is quoted for the shell.
+- A CI scaffold on Bun uses `packageManager: bun@x` when the repository pins it;
+  otherwise `1.2.0` for a text `bun.lock` (Bun reads it from 1.2) and `1.1.0`
+  otherwise. Node-based scaffolds default to Node 22.
+
 ## What is built and checked, and what is passed through
 
 - **Built and checked by the builder:** commands for a script of
@@ -97,7 +111,8 @@ than pass for it.
 |---|---|
 | task packet, review packet, plan simulation, changes summary | `resolveVerificationCommands`: pipeline gates, then `verificationCommands[]` of the config, then the caller's defaults. `<pm-run>` / `<pm>` and `<gate:…>` tokens are expanded by the builder. |
 | impact, tests impact, impact engine (`validationScope`) | the repository's `test` / `typecheck` scripts; the impact engine receives the resolver by injection (it sits below `inspector`) |
-| delegate, agent contract, orchestration, handoff, plan review, move plan, codemod, task decomposition | `expandGatePlaceholders` over text that names a gate: `<gate:test>`, `<gate:typecheck>`, `<gate:build>`, `<gate:install>`, `<gate:release-preflight>` |
+| agent contract, orchestration, handoff, plan review, move plan, codemod, task decomposition, constructs impact, validate-change, `start-here` | `expandGatePlaceholders` over text that names a gate: `<gate:test>`, `<gate:typecheck>`, `<gate:build>`, `<gate:install>`, `<gate:release-preflight>`. The command array holds commands only; reasons go to a sibling `*NothingToRun` field (and to separate lines in text output, never under a `$`). |
+| pipelines (`get`, `plan`, `script`, `next`, `context`), knowledge action hints in `context`, `ask`, `task`, exports and the MCP tools, preset next-commands | `expandConfiguredCommand`, the one expansion path, applied to placeholder-bearing `<gate:…>` / `<pm-run>` / `<pm>` texts before they are printed. A text with no placeholder is the author's own and is printed as written. A script that cannot be run is a `# nothing to run — …` comment in a pipeline script. |
 | recommend recipes, preset next-commands, contract templates | the same `<gate:…>` tokens, expanded where the workspace is known (`shrk recommend`, `shrk presets`, `shrk contract template`) |
 | `shrk ci scaffold`, `shrk review scaffold`, the `shrk gate` scaffolds, bundle replay | `buildCiToolchain`: the manager's frozen install, the runtime setup (`setup-bun` for Bun, `setup-node` for the rest), and how the repository runs `shrk` (its `node_modules/.bin/shrk`, else its own `shrk` script) |
 
@@ -119,9 +134,11 @@ whose string is gone.
 ## Ownership
 
 `resolveOwningProject(workspaceRoot, path)` (`@shrkcrft/workspace`) names the
-project a path belongs to: the nearest ancestor directory with a
-`project.json`, else a `package.json` other than the root's. A directory with
-both is one project, named by `project.json`'s `name`, then `package.json`'s.
+project a path belongs to, in two passes: the nearest ancestor directory with a
+`project.json`; only when there is none, the nearest with a `package.json` other
+than the root's. So a `package.json` inside an Nx project does not take the
+project's files. A directory with both is one project, named by
+`project.json`'s `name`, then `package.json`'s.
 A file under none belongs to the workspace root. A path that leaves the root,
 including through a symlink (decided on real paths), has no owner. No command
 calls it yet: test impact will use it in a later work package.

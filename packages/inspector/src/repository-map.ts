@@ -9,6 +9,7 @@
  * produce the same output (modulo `generatedAt`).
  */
 
+import { detectPackageManager, PackageManager, readPackageJson } from '@shrkcrft/workspace';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import type { ISharkcraftInspection } from './sharkcraft-inspector.ts';
@@ -93,12 +94,22 @@ function summarizeRoot(projectRoot: string): IRootSummary {
     description?: string;
     packageManager?: string;
   }>(nodePath.join(projectRoot, 'package.json'));
+  // THE detector (the `packageManager` field, then lockfiles); never a guess.
+  const read = readPackageJson(projectRoot);
+  const detected = detectPackageManager(projectRoot, read.ok ? read.value : null);
+  const packageManager = detected.ambiguous
+    ? `ambiguous (${detected.ambiguous.join(', ')}: lockfiles of several managers and no packageManager field)`
+    : detected.manager === PackageManager.Unknown
+      ? 'unknown (no lockfile or packageManager field)'
+      : detected.version
+        ? `${detected.manager}@${detected.version}`
+        : detected.manager;
   return {
     name: pkg?.name ?? '(unknown)',
     version: pkg?.version ?? '0.0.0',
     private: pkg?.private === true,
     description: pkg?.description ?? '',
-    packageManager: pkg?.packageManager ?? 'bun',
+    packageManager,
   };
 }
 

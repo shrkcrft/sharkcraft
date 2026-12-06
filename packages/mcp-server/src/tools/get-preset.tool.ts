@@ -1,4 +1,4 @@
-import { expandGatePlaceholdersInline } from '@shrkcrft/inspector';
+import { expandGatePlaceholders } from '@shrkcrft/inspector';
 import type { IToolDefinition } from '../server/tool-definition.ts';
 
 export const getPresetTool: IToolDefinition = {
@@ -15,13 +15,15 @@ export const getPresetTool: IToolDefinition = {
     const id = String((input as { id?: unknown }).id ?? '');
     const preset = ctx.inspection.presetRegistry.get(id);
     if (!preset) return { isError: true, text: `No preset with id "${id}".` };
+    // The field appears only where the preset declares it; reasons go to a sibling field.
+    const next = preset.recommendedNextCommands
+      ? expandGatePlaceholders(preset.recommendedNextCommands, ctx.inspection.workspace)
+      : undefined;
     return {
       data: {
         ...preset,
-        recommendedNextCommands: expandGatePlaceholdersInline(
-          preset.recommendedNextCommands ?? [],
-          ctx.inspection.workspace,
-        ),
+        ...(next ? { recommendedNextCommands: next.entries } : {}),
+        ...(next && next.nothingToRun.length > 0 ? { recommendedNextCommandsNothingToRun: next.nothingToRun } : {}),
         source: ctx.inspection.presetSources.get(id) ?? null,
       },
     };

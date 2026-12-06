@@ -14,7 +14,7 @@ import {
   type ISavedPlan,
 } from '@shrkcrft/generator';
 import { matchAffectedConventions } from '@shrkcrft/paths';
-import { expandGatePlaceholdersInline } from './expand-gate-placeholders-inline.ts';
+import { expandGatePlaceholders } from './expand-gate-placeholders.ts';
 import type { ISharkcraftInspection } from './sharkcraft-inspector.ts';
 
 export interface IPlanReviewFile {
@@ -91,6 +91,8 @@ export interface IPlanReviewReport {
   boundaryShortfalls?: readonly string[];
   /** Verification commands recommended to run after apply. */
   verificationCommands: readonly string[];
+  /** Why a verification gate has no command here (reasons, never commands). */
+  verificationNothingToRun?: readonly string[];
   humanApprovalReminder: string;
 }
 
@@ -259,6 +261,10 @@ export function reviewSavedPlan(
     return entry;
   });
 
+  const verification = expandGatePlaceholders(
+    ['shrk doctor', 'shrk check boundaries', '<gate:typecheck>', '<gate:test>'],
+    inspection.workspace,
+  );
   const out: IPlanReviewReport = {
     source: planPath,
     files,
@@ -269,10 +275,8 @@ export function reviewSavedPlan(
     potentialBoundaryConcerns,
     planIntroducedBoundaryConcerns,
     ...(boundaryShortfalls.length > 0 ? { boundaryShortfalls } : {}),
-    verificationCommands: expandGatePlaceholdersInline(
-      ['shrk doctor', 'shrk check boundaries', '<gate:typecheck>', '<gate:test>'],
-      inspection.workspace,
-    ),
+    verificationCommands: verification.entries,
+    ...(verification.nothingToRun.length > 0 ? { verificationNothingToRun: verification.nothingToRun } : {}),
     humanApprovalReminder:
       'The MCP server never writes. A human must run `shrk apply <plan> --verify-signature` after reviewing this report.',
   };

@@ -17,7 +17,7 @@ import type { IWorkspaceCommandContext } from './i-workspace-command-context.ts'
 import { resolveWorkspaceGates } from './resolve-workspace-gates.ts';
 import { WorkspaceGate } from './workspace-gate.ts';
 
-export const CHANGED_PREFLIGHT_SCHEMA = 'sharkcraft.changed-preflight/v1';
+export const CHANGED_PREFLIGHT_SCHEMA = 'sharkcraft.changed-preflight/v2';
 
 /**
  * Cheap, best-effort probe: does this look like a generic JS/TS monorepo

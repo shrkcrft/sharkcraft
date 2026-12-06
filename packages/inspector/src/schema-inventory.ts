@@ -196,9 +196,10 @@ const SCHEMA_ENTRIES: ReadonlyArray<ISchemaInventoryEntry> = [
   {
     id: 'sharkcraft.changed-preflight',
     versions: [
-      { version: 'v1', status: SchemaStatus.Current, note: 'changed-only preflight orchestrator' },
+      { version: 'v1', status: SchemaStatus.Deprecated, note: 'changed-only preflight orchestrator; a gate with no command was a Skip and the verdict stayed ok' },
+      { version: 'v2', status: SchemaStatus.Current, note: 'adds gate action `not-runnable` and verdict.action `not-verified` (exit 2) for a gate the profile wants and the repository cannot run' },
     ],
-    currentVersion: 'v1',
+    currentVersion: 'v2',
     summary: 'Read-only preflight gate plan derived from the changed-file set.',
     emittedBy: 'shrk preflight',
   },

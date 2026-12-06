@@ -19,7 +19,7 @@
  */
 import type { IKnowledgeEntry } from '@shrkcrft/knowledge';
 import type { ICustomCheckReport } from './custom-checks.ts';
-import { expandGatePlaceholdersInline } from './expand-gate-placeholders-inline.ts';
+import { expandGatePlaceholders } from './expand-gate-placeholders.ts';
 import type { IWorkspaceCommandContext } from './i-workspace-command-context.ts';
 import { knowledgeRenameCommand } from './knowledge-rename-command.ts';
 import { KnowledgeRenameVerb } from './knowledge-rename-verb.ts';
@@ -91,6 +91,8 @@ export interface ICodemodAssistReport {
   checklist: readonly ICodemodAssistChecklistItem[];
   /** Optional project-script template the agent can save under .sharkcraft/fixes/. */
   scriptTemplate: { path: string; body: string };
+  /** Why a validation gate has no command here (reasons, never commands). */
+  validationNothingToRun?: readonly string[];
   /** Suggested validation commands after the rewrite is done. */
   validationCommands: readonly string[];
 }
@@ -258,7 +260,7 @@ export function buildCodemodAssistReport(input: ICodemodAssistInput): ICodemodAs
     description: 'After rewriting, re-run the rule\'s custom check + boundaries + tests.',
     suggestedCommand: `shrk checks run codemod-${fileSafeId(rule.id)} --execute`,
   });
-  const validation = expandGatePlaceholdersInline(
+  const validation = expandGatePlaceholders(
     ['shrk doctor', 'shrk check boundaries', '<gate:typecheck>', '<gate:test>'],
     input.workspace,
   );
@@ -285,7 +287,8 @@ export function buildCodemodAssistReport(input: ICodemodAssistInput): ICodemodAs
     recommendedExternalTool: externalTool,
     checklist,
     scriptTemplate: buildScriptTemplate(rule, suggestion),
-    validationCommands: validation,
+    validationCommands: validation.entries,
+    ...(validation.nothingToRun.length > 0 ? { validationNothingToRun: validation.nothingToRun } : {}),
   };
 }
 
@@ -333,6 +336,7 @@ export function renderCodemodAssistMarkdown(report: ICodemodAssistReport): strin
   lines.push('');
   lines.push('## Validation commands (after rewrite)');
   for (const v of report.validationCommands) lines.push(`- $ ${v}`);
+  for (const n of report.validationNothingToRun ?? []) lines.push(`- nothing to run — ${n}`);
   lines.push('');
   lines.push('## Project-script template (preview)');
   lines.push('Save this under `' + report.scriptTemplate.path + '` and customise:');

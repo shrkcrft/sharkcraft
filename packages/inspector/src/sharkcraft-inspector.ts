@@ -1165,7 +1165,7 @@ export function runDoctor(
       category: 'pack-compiled-artifacts',
       code: f.build.state === 'stale' ? 'compiled-artifacts-stale' : 'compiled-artifacts-unrecorded',
       message: said,
-      ...(f.build.rebuildCommand ? { fix: `(cd ${f.packageRoot} && ${f.build.rebuildCommand})` } : {}),
+      ...(f.build.rebuildCommand ? { fix: f.build.rebuildCommand } : {}),
     });
   }
 

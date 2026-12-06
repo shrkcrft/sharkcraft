@@ -13,6 +13,10 @@ import {
   buildAgentContract,
   buildAgentOrchestrationPlan,
   buildCiToolchain,
+  buildStartHereReport,
+  buildRepositoryMap,
+  decomposeTask,
+  renderOrchestrationText,
   buildHealingPlanFromError,
   buildReviewPacket,
   buildTaskPacket,
@@ -251,5 +255,83 @@ describe('C2 the missing-node-modules diagnostic on every path', () => {
     const p = buildHealingPlanFromError('typecheck failed: tests failed', ws);
     expect(p.recommendedCommands.filter((c) => c.includes('nothing to run'))).toEqual([]);
     expect(p.notes.join('\n')).toContain('nothing to run');
+  });
+});
+
+describe('N10 tests impact names the builder\'s reason', () => {
+  test('an ambiguous manager is reported as ambiguous, not as a missing script', async () => {
+    const root = npmRepo();
+    writeFileSync(join(root, 'bun.lock'), '');
+    const inspection = await inspectSharkcraft({ cwd: root });
+    const t = analyzeTestImpact(inspection, { files: ['src/a.ts'] });
+    expect(t.nothingToRun?.join('\n')).toContain('packageManager');
+    expect(t.nothingToRun?.join('\n')).not.toContain('has no "test" script');
+  });
+});
+
+describe('N11 command arrays hold commands only; reasons are a sibling field', () => {
+  test('orchestration: validationCommands has no prose, validationNothingToRun carries the reasons', async () => {
+    const inspection = await inspectSharkcraft({ cwd: npmRepo({}) });
+    const plan = await buildAgentOrchestrationPlan('add a feature to a', inspection, {} as never);
+    expect(plan.validationCommands).toEqual(['shrk release readiness']);
+    expect(plan.validationNothingToRun?.join('\n')).toContain('typecheck: nothing to run');
+    const validate = plan.phases.find((p) => p.id === 'validate')!;
+    expect(validate.recommendedCommands.filter((c) => c.includes('nothing to run'))).toEqual([]);
+    expect(validate.nothingToRun?.join('\n')).toContain('test: nothing to run');
+    const text = renderOrchestrationText(plan);
+    expect(text).not.toMatch(/\$ .*nothing to run/);
+    expect(text).toContain('nothing to run —');
+  });
+
+  test('task decomposition: validationSuggestions has no prose', async () => {
+    const inspection = await inspectSharkcraft({ cwd: npmRepo({}) });
+    const d = decomposeTask(inspection, 'add a feature to a');
+    expect(d.validationSuggestions.filter((c) => c.includes('nothing to run'))).toEqual([]);
+    expect(d.validationNothingToRun?.length).toBeGreaterThan(0);
+  });
+});
+
+describe('N12 one package-manager authority', () => {
+  test('the repository map says unknown, not bun, when there is no evidence', async () => {
+    const root = npmRepo();
+    rmSync(join(root, 'package-lock.json'));
+    const inspection = await inspectSharkcraft({ cwd: root });
+    const map = await buildRepositoryMap(inspection);
+    expect(map.rootSummary.packageManager).toBe('unknown (no lockfile or packageManager field)');
+    const withLock = await buildRepositoryMap(await inspectSharkcraft({ cwd: npmRepo() }));
+    expect(withLock.rootSummary.packageManager).toBe('npm');
+  });
+});
+
+describe('N14 start-here and the CI runtime version', () => {
+  test('start-here --flow release: the preflight is the repository\'s own script, or absent with its reason', () => {
+    const withScript = inspectWorkspaceSync({ startDir: npmRepo({ 'release:preflight': 'node p.js' }) });
+    const flow = buildStartHereReport('release', withScript).optionalFlows[0]!;
+    expect(flow.commands.join('\n')).toContain('npm run release:preflight');
+    expect(flow.nextCommand).toContain('npm run release:preflight');
+    const bare = buildStartHereReport('release', inspectWorkspaceSync({ startDir: npmRepo({}) })).optionalFlows[0]!;
+    expect(JSON.stringify(bare)).not.toContain('bun run');
+    expect(JSON.stringify(bare)).not.toContain('<gate:');
+    expect(bare.nothingToRun?.join('\n')).toContain('release-preflight: nothing to run');
+    expect(bare.nextCommand.startsWith('shrk ')).toBe(true);
+    // Without a workspace no gate command (and no token) is printed.
+    expect(JSON.stringify(buildStartHereReport('release'))).not.toContain('<gate:');
+  });
+
+  test('the Bun version: a pinned packageManager wins, a text bun.lock needs 1.2, else 1.1', () => {
+    const tc = (files: Record<string, string>, pm?: string) => {
+      const root = makeRepoFixture('bun', { files });
+      if (pm) writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'x', packageManager: pm, scripts: { test: 'true' } }));
+      const r = buildCiToolchain(inspectWorkspaceSync({ startDir: root }));
+      if (!r.ok) throw new Error(r.reason);
+      return r.toolchain.githubSetup.join('\n');
+    };
+    expect(tc({}, 'bun@1.3.9')).toContain("bun-version: '1.3.9'");
+    expect(tc({})).toContain("bun-version: '1.2.0'");
+    const root = makeRepoFixture('bun');
+    rmSync(join(root, 'bun.lock'));
+    writeFileSync(join(root, 'bun.lockb'), '');
+    const r = buildCiToolchain(inspectWorkspaceSync({ startDir: root }));
+    expect(r.ok && r.toolchain.githubSetup.join('\n')).toContain("bun-version: '1.1.0'");
   });
 });

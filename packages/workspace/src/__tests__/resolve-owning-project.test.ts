@@ -55,9 +55,16 @@ describe('resolveOwningProject (V3.6)', () => {
       source: OwningProjectSource.PackageJson,
     });
   });
-  test('nested projects: the nearest wins', () => {
+  test('nested projects (AD-9, two passes): project.json first, so Nx owns a file under a nested package.json', () => {
     expect(resolveOwningProject(root, 'libs/outer/src/d.ts')?.name).toBe('outer');
-    expect(resolveOwningProject(root, 'libs/outer/inner/e.ts')?.name).toBe('@x/inner');
+    expect(resolveOwningProject(root, 'libs/outer/inner/e.ts')?.name).toBe('outer');
+  });
+
+  test('nested package.json files without any project.json: the nearest package.json', () => {
+    put('pkgs/a/package.json', JSON.stringify({ name: 'a' }));
+    put('pkgs/a/b/package.json', JSON.stringify({ name: 'b' }));
+    put('pkgs/a/b/f.ts');
+    expect(resolveOwningProject(root, 'pkgs/a/b/f.ts')?.name).toBe('b');
   });
   test('a file under none belongs to the workspace root, named by its package.json', () => {
     expect(resolveOwningProject(root, 'tools/script.ts')).toMatchObject({
