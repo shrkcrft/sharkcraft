@@ -199,7 +199,7 @@ describe('renderPipelineScript', () => {
     // agent step: instruction interpolated + no-op echo
     expect(script).toContain('# === 1. [agent] think ===');
     expect(script).toContain('# instruction: reason about ship it');
-    expect(script).toContain('echo "→ think: agent/mcp action — no shell command"');
+    expect(script).toContain("echo '→ think: agent/mcp action — no shell command'");
     // write step: HUMAN REVIEW tag + confirm stanza + verbatim command
     expect(script).toContain('[HUMAN REVIEW]');
     expect(script).toContain(

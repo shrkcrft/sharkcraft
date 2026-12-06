@@ -93,6 +93,15 @@ describe('knowledge hints (the knowledge path)', () => {
   });
   test('MCP get_action_hints', async () => expandedTypecheck(await tool('get_action_hints', { task: TASK })));
   test('MCP get_relevant_context', async () => expandedTypecheck(await tool('get_relevant_context', { task: TASK, includeRules: true, maxTokens: 3000 })));
+  test('MCP get_relevant_rules: data and text both expanded and marked', async () => {
+    const t = ALL_TOOLS.find((x) => x.name === 'get_relevant_rules')!;
+    const r = (await t.handler({ task: TASK } as never, { cwd: root, inspection } as never)) as { text?: string; data?: unknown };
+    const data = JSON.stringify(r.data ?? {});
+    expandedTypecheck(data);
+    expect(data).toContain(NOT_CHECKED);
+    // the text lists rule content only; it must still carry no raw placeholder
+    expect(r.text ?? '').not.toMatch(/<gate:|<pm(-run)?>/);
+  });
   test('MCP get_knowledge', async () => expandedTypecheck(await tool('get_knowledge', { id: 'agent.briefing' }, true)));
 });
 

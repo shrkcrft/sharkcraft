@@ -250,7 +250,7 @@ export const pipelinesScriptCommand: ICommandHandler = {
       includeOptional: includeOptionalList,
     });
     // A command this repository cannot run is named in a comment, never run or guessed.
-    const script = [renderPipelineScript(interp), ...shown.nothingToRun.map((n) => `# nothing to run — ${n}`)].join('\n');
+    const script = renderPipelineScript(interp, shown.nothingToRun);
     if (flagBool(args, 'json')) {
       process.stdout.write(asJson({ pipelineId: pipeline.id, task, script }) + '\n');
       return 0;

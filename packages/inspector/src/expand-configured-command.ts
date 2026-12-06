@@ -1,4 +1,4 @@
-import { renderPosixCommand } from '@shrkcrft/shared';
+import { quoteIfUnprintable, renderPosixCommand } from '@shrkcrft/shared';
 import { ambiguousPackageManagerReason } from './ambiguous-package-manager-reason.ts';
 import { buildWorkspaceCommand } from './build-workspace-command.ts';
 import { expandGatePlaceholders } from './expand-gate-placeholders.ts';
@@ -11,6 +11,12 @@ import { WorkspaceCommandKind } from './workspace-command-kind.ts';
 
 // No `~`: a shell expands a leading one (and one after `=` or `:`).
 const PLAIN_WORD = /^(?:<pm-run>|<pm>|[A-Za-z0-9_@%+=:,./-]+)$/;
+
+/** Any line break a shell or an editor reads as one. */
+const LINE_BREAK = /[\n\r\u2028\u2029\v\f]/;
+
+/** The script a text starts with: `<pm-run> S` or `<pm> run S`, followed by any character that cannot be part of a script name, or the end. */
+const LEADING_SCRIPT = /^(?:<pm-run>|<pm> run) ([A-Za-z0-9_@%+=:,./-]+)(?![A-Za-z0-9_@%+=:,./-])/;
 
 /**
  * The words of a command text when it is plain: words separated by single
@@ -63,14 +69,19 @@ export function expandConfiguredCommand(
   const wsContext = ws;
   const done = (entry?: IVerificationCommandEntry): IExpandedConfiguredCommand => ({ ...(entry ? { entry } : {}), nothingToRun });
   const inner = (): IVerificationCommandEntry | undefined => {
+    // One command text is one line: a mark after the last line would leave the earlier ones live and unmarked.
+    if (LINE_BREAK.test(raw)) {
+      nothingToRun.push(`${quoteIfUnprintable(raw)}: nothing to run — a command text with a line break is not one command`);
+      return undefined;
+    }
     // A placeholder cannot be expanded without a workspace, and is never printed raw.
     if (!ws?.projectRoot && /<gate:[a-z-]+>|<pm-run>|<pm>/.test(raw)) {
-      nothingToRun.push(`${raw}: nothing to run — no workspace was inspected`);
+      nothingToRun.push(`${quoteIfUnprintable(raw)}: nothing to run — no workspace was inspected`);
       return undefined;
     }
     const pm = expandPackageManagerPlaceholders(raw, ws);
     if (pm === undefined) {
-      nothingToRun.push(`${raw}: nothing to run — ${ambiguousPackageManagerReason(ws)}`);
+      nothingToRun.push(`${quoteIfUnprintable(raw)}: nothing to run — ${ambiguousPackageManagerReason(ws)}`);
       return undefined;
     }
     const marked = (): IVerificationCommandEntry => ({ command: `${pm}${NOT_CHECKED_MARK}`, check: WorkspaceBinaryCheck.NotChecked });
@@ -81,7 +92,18 @@ export function expandConfiguredCommand(
       return text === undefined ? undefined : { command: text };
     }
     const words = plainWords(raw);
-    if (words === undefined) return marked();
+    if (words === undefined) {
+      // A tail never hides a missing script: `<pm-run> nosuch && curl x` is dropped like `<pm-run> nosuch`.
+      const lead = LEADING_SCRIPT.exec(raw)?.[1];
+      if (lead !== undefined && !lead.startsWith('-') && wsContext?.projectRoot) {
+        const built = buildWorkspaceCommand(wsContext, { kind: WorkspaceCommandKind.Script, name: lead, args: [] });
+        if (!built.ok) {
+          nothingToRun.push(`${quoteIfUnprintable(raw)}: nothing to run — ${built.refusal.reason}`);
+          return undefined;
+        }
+      }
+      return marked();
+    }
     const scriptAt = words[0] === '<pm-run>' ? 1 : words[0] === '<pm>' && words[1] === 'run' ? 2 : -1;
     const script = scriptAt > 0 ? words[scriptAt] : undefined;
     if (script !== undefined && !script.startsWith('-') && wsContext?.projectRoot) {
@@ -89,7 +111,7 @@ export function expandConfiguredCommand(
       if (args[0] === '--') args.shift();
       const built = buildWorkspaceCommand(wsContext, { kind: WorkspaceCommandKind.Script, name: script, args });
       if (!built.ok) {
-        nothingToRun.push(`${raw}: nothing to run — ${built.refusal.reason}`);
+        nothingToRun.push(`${quoteIfUnprintable(raw)}: nothing to run — ${built.refusal.reason}`);
         return undefined;
       }
       return { command: renderPosixCommand(built.command.argv) };

@@ -21,6 +21,7 @@ export * from './resolve-verification-commands.ts';
 export * from './expand-configured-command.ts';
 export * from './expand-token-commands.ts';
 export * from './expand-pipeline-commands.ts';
+export * from './expand-playbook-commands.ts';
 export * from './expand-knowledge-entry-commands.ts';
 export * from './i-verification-command-set.ts';
 export * from './not-checked-mark.ts';
