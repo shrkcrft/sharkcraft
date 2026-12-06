@@ -357,7 +357,7 @@ describe('the bound, written as literals (30000 bytes of argv, one separator per
   // argv = ['t', spec]: 2 + bytes(spec) + 1.
   const t: ITestCommandTemplate = { id: 's', default: true, scope: TestCommandScope.Specs, cwd: 'workspace', argv: ['t', '{spec}'] };
   const p: ITestCommandTemplate = { id: 'p', default: true, scope: TestCommandScope.Project, cwd: 'workspace', argv: ['t', '--all'] };
-  const scopeOf = (specs: string[], templates = [t, p]) => {
+  const scopeOf = (specs: string[], templates = [t, p]): string => {
     const r = render({ templates, project: { ...project, executor: undefined }, specs });
     return r.ok ? r.commands[0]!.scope : r.uncommanded.code;
   };
