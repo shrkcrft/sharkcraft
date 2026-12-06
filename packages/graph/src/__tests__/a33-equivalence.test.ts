@@ -467,4 +467,36 @@ describe('alpha.33 incremental ≡ full build', () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+  test('re-target: two edges of one file swapping targets (review D1) both survive', () => {
+    const root = project({
+      'src/m.ts': 'export const c = 1;\nexport const d = 2;\n',
+      'src/B.ts': "export { c as a, d as b } from './m';\n",
+      'src/I.ts': "import { a, b } from './B';\nexport const x = a + b;\n",
+    });
+    try {
+      buildFullIndex({ projectRoot: root });
+      write(root, { 'src/B.ts': "export { d as a, c as b } from './m';\n" });
+      expect(refresh(root).state).toBe(GraphIndexState.Refreshed);
+      expect(diffAgainstFull(root)).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('re-target: an edge shifting onto another edge of the same file that is leaving (review D1)', () => {
+    const root = project({
+      'src/m2.ts': 'export function p() { return 1; }\n',
+      'src/b1.ts': "export * from './b2';\n",
+      'src/b2.ts': "export { p } from './m2';\n",
+      'src/c3.ts': "import { p } from './b1';\nexport const u0 = p();\nimport { q } from './b1';\nexport const u1 = q();\n",
+    });
+    try {
+      buildFullIndex({ projectRoot: root });
+      write(root, { 'src/b1.ts': "export { p as q } from './m2';\n", 'src/b2.ts': '\n' });
+      expect(refresh(root).state).toBe(GraphIndexState.Refreshed);
+      expect(diffAgainstFull(root)).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });

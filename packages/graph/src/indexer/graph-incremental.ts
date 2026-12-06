@@ -334,13 +334,37 @@ export function applyIncrementalUpdate(
         next: { ...e, id: buildGraphEdge(e.from, to, e.kind, e.source).id, to, data: { ...data, ...(onlySelf ? {} : { via: stitched }) } },
       });
     }
-    for (const { old, next } of changes) {
-      const owner = ownerPathOf(old.from)!;
-      if (splitOwners.has(owner)) continue;
+    // Every changed edge leaves first, then every re-targeted edge joins (merged
+    // with an edge of the same id that stays or joins). Applying them one by
+    // one would let a re-targeted edge merge into an edge a later change then
+    // removes — two edges of one file swapping targets.
+    const applied = changes.filter(({ old }) => !splitOwners.has(ownerPathOf(old.from)!));
+    const left = new Map<string, Set<string>>();
+    for (const { old } of applied) {
       edges.delete(old.id);
+      const owner = ownerPathOf(old.from)!;
+      let ids = left.get(owner);
+      if (!ids) {
+        ids = new Set();
+        left.set(owner, ids);
+      }
+      ids.add(old.id);
+    }
+    const joined = new Map<string, Set<string>>();
+    for (const { old, next } of applied) {
       const existing = edges.get(next.id);
       edges.set(next.id, existing ? mergeEdgeOccurrences([existing, next]) : next);
-      owned.setEdges(owner, [...new Set(owned.edgesIdsOf(owner).map((id) => (id === old.id ? next.id : id)))]);
+      const owner = ownerPathOf(old.from)!;
+      let ids = joined.get(owner);
+      if (!ids) {
+        ids = new Set();
+        joined.set(owner, ids);
+      }
+      ids.add(next.id);
+    }
+    for (const [owner, removed] of left) {
+      const keep = owned.edgesIdsOf(owner).filter((id) => !removed.has(id));
+      owned.setEdges(owner, [...new Set([...keep, ...(joined.get(owner) ?? [])])]);
     }
     if (splitOwners.size > 0) {
       const rels = [...splitOwners].sort();
