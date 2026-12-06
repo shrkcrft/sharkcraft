@@ -10,7 +10,8 @@ const TEST_COMMANDS_KEY = /^test[-_]?commands?(-?files?)?$/i;
 /**
  * Every `testCommands` a pack manifest offers: a manifest key or a
  * `contributions` slot named `testCommands`, `testCommand`, `testCommandFiles`
- * (any case). No slot reads any of them, so they never reach the config; this
+ * (any case), in VALID packs only (a pack whose manifest failed to load or
+ * validate is not scanned, and is reported elsewhere). No slot reads any of them, so they never reach the config; this
  * makes the refusal visible instead of silent.
  */
 export function collectUntrustedTestCommands(

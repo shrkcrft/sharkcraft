@@ -245,3 +245,16 @@ rejection channel (`packs contributions`).
   files with one target are refused (the later one), and no `sharkcraft.config.ts`
   is generated beside an existing `.js` / `.mjs` config. A refused file is in
   `plan.refused` and in the plan's warnings; it is never written.
+
+### For the caller of `renderTestCommands` (`tests impact`)
+
+- Number the commands of ALL projects `0, 1, 2, …` in print order and pass each
+  project's global position as `commandIndex`; the report is named
+  `<index>.json`, so a fixed `0` would make projects collide. `reportPathFor`
+  must return an absolute path (a relative one is refused, `no-report-path`).
+- `expectedSpecs` and the `{spec}` repetition are deduplicated and sorted
+  (code-unit order). `template` is the argv with `{report}` left as that text
+  (what the selection id hashes); `templateId` is the template's `id`.
+- `collectUntrustedTestCommands` scans valid packs only. A refused `testCommands`
+  is in `resolveProjectConfig(...).untrustedTestCommands` and `planeDiagnostics`;
+  `tests impact` must print `planeDiagnostics` next to the commands it prints.

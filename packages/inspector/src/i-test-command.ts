@@ -8,6 +8,8 @@ import type { WorkspaceDisplayShell } from './workspace-display-shell.ts';
  * POSIX shell (`cd <cwd> && <argv quoted>`).
  */
 export interface ITestCommand {
+  /** Position in the global command list (the caller's `commandIndex`); names the report `<index>.json`. */
+  readonly index: number;
   readonly project: string;
   /** Absolute directory the command runs in. */
   readonly cwd: string;
@@ -22,11 +24,19 @@ export interface ITestCommand {
    */
   readonly expectedSpecs: readonly string[];
   /** The `id` of the template it came from. */
-  readonly template: string;
+  readonly templateId: string;
+  /**
+   * The argv with every placeholder expanded EXCEPT `{report}`, which is the
+   * literal text `{report}` (the selection id hashes it; WP5b's
+   * `ITestCommand.template`). Equal to `argv` when the template writes no report.
+   */
+  readonly template: readonly string[];
   /** The report path the command writes; set only when the template holds `{report}`. */
   readonly report?: string;
   /** Always `not-checked`: a template's program is not looked up. */
   readonly binary: WorkspaceBinaryCheck.NotChecked;
   /** True only when the template writes a report; a command without one cannot be confirmed (NOT VERIFIED). */
   readonly confirmable: boolean;
+  /** Set when `confirmable` is false: the template writes no `{report}`. */
+  readonly unconfirmableReason?: string;
 }

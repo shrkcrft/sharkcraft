@@ -11,6 +11,7 @@ import {
 import { renderPosixCommand } from '@shrkcrft/shared';
 import type { IRenderTestCommandsInput } from './i-render-test-commands-input.ts';
 import type { ITestCommand } from './i-test-command.ts';
+import { TEST_REPORT_PLACEHOLDER } from './test-report-placeholder.ts';
 import { MAX_TEST_COMMAND_ARGV_BYTES } from './max-test-command-bytes.ts';
 import { TestCommandRefusalCode } from './test-command-refusal-code.ts';
 import type { TestCommandRenderResult } from './test-command-render-result.ts';
@@ -100,7 +101,8 @@ export function renderTestCommands(input: IRenderTestCommandsInput): TestCommand
     );
   }
 
-  const specs = [...new Set(input.specs)];
+  // Deduplicated and in code-unit order: a selection is a sorted list (the id hashes it).
+  const specs = [...new Set(input.specs)].sort();
   if (specs.length === 0) {
     return uncommanded(new Refusal(TestCommandRefusalCode.NoSpecs, `no spec of ${safeText(project.name)} was selected`));
   }
@@ -185,26 +187,35 @@ function build(
   const writesReport = parsed.some((parts) => parts.some((p) => 'placeholder' in p && p.placeholder === TestCommandPlaceholder.Report));
   let report: string | undefined;
   if (writesReport) {
-    report = input.reportPathFor(0);
+    report = input.reportPathFor(input.commandIndex);
     if (report === undefined) {
       throw new Refusal(
         TestCommandRefusalCode.NoReportPath,
         `testCommands "${template.id}" writes {report} and no report path was given`,
       );
     }
-  }
-
-  const argv: string[] = [];
-  for (const parts of parsed) {
-    const repeats = parts.some((p) => 'placeholder' in p && p.placeholder === TestCommandPlaceholder.Spec);
-    if (!repeats) {
-      argv.push(expand(parts, undefined));
-      continue;
+    if (!nodePath.isAbsolute(report)) {
+      throw new Refusal(
+        TestCommandRefusalCode.NoReportPath,
+        `the report path for testCommands "${template.id}" is not absolute (${safeText(JSON.stringify(report))}): a relative path would land under the command's cwd`,
+      );
     }
-    for (const spec of specs) argv.push(expand(parts, spec));
   }
 
-  function expand(parts: readonly ITestCommandArgPart[], spec: string | undefined): string {
+  const expandArgv = (reportValue: string | undefined): string[] => {
+    const out: string[] = [];
+    for (const parts of parsed) {
+      const repeats = parts.some((p) => 'placeholder' in p && p.placeholder === TestCommandPlaceholder.Spec);
+      if (!repeats) {
+        out.push(expand(parts, undefined, reportValue));
+        continue;
+      }
+      for (const spec of specs) out.push(expand(parts, spec, reportValue));
+    }
+    return out;
+  };
+
+  function expand(parts: readonly ITestCommandArgPart[], spec: string | undefined, reportValue: string | undefined): string {
     let out = '';
     parts.forEach((p, at) => {
       if ('text' in p) {
@@ -225,7 +236,7 @@ function build(
           value = projectRoot;
           break;
         default:
-          value = report!;
+          value = reportValue!;
       }
       if (CONTROL_CHARS.test(value)) {
         throw new Refusal(
@@ -247,6 +258,7 @@ function build(
     return out;
   }
 
+  const argv = expandArgv(report);
   const bad = [cwd, ...argv].find((e) => CONTROL_CHARS.test(e));
   if (bad !== undefined) {
     throw new Refusal(
@@ -255,16 +267,19 @@ function build(
     );
   }
   return {
+    index: input.commandIndex,
     project: project.name,
     cwd,
     argv,
+    template: writesReport ? expandArgv(TEST_REPORT_PLACEHOLDER) : argv,
     display: `cd ${renderPosixCommand([cwd])} && ${renderPosixCommand(argv)}`,
     displayShell: WorkspaceDisplayShell.Posix,
     scope,
     expectedSpecs: specs,
-    template: template.id,
+    templateId: template.id,
     ...(report !== undefined ? { report } : {}),
     binary: WorkspaceBinaryCheck.NotChecked,
     confirmable: writesReport,
+    ...(writesReport ? {} : { unconfirmableReason: `testCommands "${template.id}" writes no {report}: the run leaves nothing to confirm` }),
   };
 }

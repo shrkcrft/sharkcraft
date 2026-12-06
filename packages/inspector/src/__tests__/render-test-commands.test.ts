@@ -53,6 +53,7 @@ function render(over: Partial<Parameters<typeof renderTestCommands>[0]> = {}) {
     project,
     specs: ['libs/a/src/x.spec.ts'],
     templates: [vitestSpecs, vitestProject, defaultSpecs],
+    commandIndex: 0,
     reportPathFor: (i) => `/reports/attempt-1/${i}.json`,
     ...over,
   });
@@ -66,7 +67,7 @@ function commandsOf(r: ReturnType<typeof render>): readonly ITestCommand[] {
 describe('V3.8 precedence: executor template, default, none', () => {
   test('the executor template wins over the default', () => {
     const [c] = commandsOf(render());
-    expect(c!.template).toBe('vitest-specs');
+    expect(c!.templateId).toBe('vitest-specs');
     expect(c!.scope).toBe(TestCommandScope.Specs);
     expect(c!.cwd).toBe(`${WS}/libs/a`);
     expect(c!.argv).toEqual(['npx', 'vitest', 'run', '--outputFile=/reports/attempt-1/0.json', 'src/x.spec.ts']);
@@ -74,14 +75,14 @@ describe('V3.8 precedence: executor template, default, none', () => {
 
   test('another executor takes the default template', () => {
     const [c] = commandsOf(render({ project: { ...project, executor: '@nx/jest:jest' } }));
-    expect(c!.template).toBe('default-specs');
+    expect(c!.templateId).toBe('default-specs');
     expect(c!.cwd).toBe(WS);
     expect(c!.argv).toEqual(['npm', 'test', '--', '--project=lib-a', '--root=libs/a', 'libs/a/src/x.spec.ts']);
   });
 
   test('a project with no executor takes the default', () => {
     const [c] = commandsOf(render({ project: { ...project, executor: undefined } }));
-    expect(c!.template).toBe('default-specs');
+    expect(c!.templateId).toBe('default-specs');
   });
 
   test('no executor template and no default: uncommanded, never an invented command', () => {
@@ -105,7 +106,7 @@ describe('command fields', () => {
       confirmable: true,
       report: '/reports/attempt-1/0.json',
       expectedSpecs: ['libs/a/src/x.spec.ts'],
-      template: 'vitest-specs',
+      templateId: 'vitest-specs',
     });
     expect(c!.display.startsWith(`cd ${WS}/libs/a && `)).toBe(true);
   });
@@ -209,8 +210,8 @@ describe('V5.8 a selection too long for one command line', () => {
     const r = render({ specs: many });
     const [c] = commandsOf(r);
     expect(c!.scope).toBe(TestCommandScope.Project);
-    expect(c!.template).toBe('vitest-project');
-    expect(c!.expectedSpecs).toEqual(many);
+    expect(c!.templateId).toBe('vitest-project');
+    expect(c!.expectedSpecs).toEqual([...many].sort());
     expect(c!.argv.join(' ')).not.toContain('spec-1.spec.ts');
   });
 
@@ -341,5 +342,73 @@ describe('containment and untrusted text (security review)', () => {
     } finally {
       rmSync(base, { recursive: true, force: true });
     }
+  });
+
+  test('{projectRoot} with cwd project is "."; with cwd workspace it is the project root', () => {
+    const t = (cwd: 'workspace' | 'project'): ITestCommandTemplate => ({
+      id: 'r', default: true, scope: TestCommandScope.Specs, cwd, argv: ['t', '--root={projectRoot}', '{spec}'],
+    });
+    expect(commandsOf(render({ templates: [t('project')], project: { ...project, executor: undefined } }))[0]!.argv[1]).toBe('--root=.');
+    expect(commandsOf(render({ templates: [t('workspace')], project: { ...project, executor: undefined } }))[0]!.argv[1]).toBe('--root=libs/a');
+  });
+});
+
+describe('the bound, written as literals (30000 bytes of argv, one separator per element)', () => {
+  // argv = ['t', spec]: 2 + bytes(spec) + 1.
+  const t: ITestCommandTemplate = { id: 's', default: true, scope: TestCommandScope.Specs, cwd: 'workspace', argv: ['t', '{spec}'] };
+  const p: ITestCommandTemplate = { id: 'p', default: true, scope: TestCommandScope.Project, cwd: 'workspace', argv: ['t', '--all'] };
+  const scopeOf = (specs: string[], templates = [t, p]) => {
+    const r = render({ templates, project: { ...project, executor: undefined }, specs });
+    return r.ok ? r.commands[0]!.scope : r.uncommanded.code;
+  };
+  test('29999 bytes fit, 30000 fit, 30001 take the project template', () => {
+    expect(scopeOf(['a'.repeat(29996)])).toBe('specs'); // 29999
+    expect(scopeOf(['a'.repeat(29997)])).toBe('specs'); // 30000
+    expect(scopeOf(['a'.repeat(29998)])).toBe('project'); // 30001
+    expect(scopeOf(['a'.repeat(29998)], [t])).toBe('no-project-template');
+  });
+  test('bytes, not characters: 14998 two-byte characters (29996 bytes) fit, 14999 (29998) do not', () => {
+    expect(scopeOf(['\u00e9'.repeat(14997)])).toBe('specs'); // 2 + 29994 + 1 = 29997
+    expect(scopeOf(['\u00e9'.repeat(14998)])).toBe('specs'); // 29999
+    expect(scopeOf(['\u00e9'.repeat(14999)])).toBe('project'); // 30001 (14999 characters would fit by length)
+    expect(scopeOf(['\u00e9'.repeat(14998) + 'a'])).toBe('specs'); // 30000
+  });
+});
+
+describe('the report path and the command index', () => {
+  const p2: ITestCommandProject = { name: 'lib-b', root: 'libs/b', absoluteRoot: `${WS}/libs/b`, executor: '@nx/vitest:test' };
+  const reportAt = (i: number) => `/att/${i}.json`;
+
+  test('two projects with their global indexes get distinct report paths, in argv, report and template', () => {
+    const a = commandsOf(render({ commandIndex: 0, reportPathFor: reportAt }))[0]!;
+    const b = commandsOf(render({ project: p2, specs: ['libs/b/x.spec.ts'], commandIndex: 1, reportPathFor: reportAt }))[0]!;
+    expect([a.index, b.index]).toEqual([0, 1]);
+    expect([a.report, b.report]).toEqual(['/att/0.json', '/att/1.json']);
+    expect(a.argv).toContain('--outputFile=/att/0.json');
+    expect(b.argv).toContain('--outputFile=/att/1.json');
+    // The template keeps {report} and is the same for both apart from the specs.
+    expect(a.template).toEqual(['npx', 'vitest', 'run', '--outputFile={report}', 'src/x.spec.ts']);
+    expect(b.template).toEqual(['npx', 'vitest', 'run', '--outputFile={report}', 'x.spec.ts']);
+  });
+
+  test('a command with no {report}: template equals argv, not confirmable with a reason', () => {
+    const [c] = commandsOf(render({ project: { ...project, executor: undefined } }));
+    expect(c!.template).toEqual(c!.argv);
+    expect(c!.unconfirmableReason).toContain('no {report}');
+  });
+
+  test('a relative report path is refused', () => {
+    for (const rel of ['att/0.json', './0.json', '../0.json']) {
+      expect(render({ reportPathFor: () => rel })).toMatchObject({ ok: false, uncommanded: { code: 'no-report-path' } });
+    }
+  });
+});
+
+describe('expectedSpecs are sorted (code-unit order) and deduplicated', () => {
+  test('argv and expectedSpecs follow the sorted, unique list', () => {
+    const t: ITestCommandTemplate = { id: 's', default: true, scope: TestCommandScope.Specs, cwd: 'workspace', argv: ['t', '{spec}'] };
+    const [c] = commandsOf(render({ templates: [t], project: { ...project, executor: undefined }, specs: ['b.spec.ts', 'B.spec.ts', 'a.spec.ts', 'b.spec.ts', '\u00e9.spec.ts'] }));
+    expect(c!.expectedSpecs).toEqual(['B.spec.ts', 'a.spec.ts', 'b.spec.ts', '\u00e9.spec.ts']);
+    expect(c!.argv).toEqual(['t', 'B.spec.ts', 'a.spec.ts', 'b.spec.ts', '\u00e9.spec.ts']);
   });
 });
