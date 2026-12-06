@@ -1,5 +1,6 @@
 import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import * as nodePath from 'node:path';
+import { writeNoFollow } from './write-no-follow.ts';
 import type { IPreset } from '../model/preset.ts';
 import {
   synthesizePresetFiles,
@@ -175,7 +176,10 @@ export function applyPresetPlan(plan: IPresetApplyPlan): {
     if (entry.status === 'merge-additive' && existsSync(entry.targetPath)) {
       const previous = readFileSync(entry.targetPath, 'utf8');
       const banner = `\n\n// --- merged from preset ${plan.presetId} ---\n`;
-      writeFileSync(entry.targetPath, previous + banner + entry.content, 'utf8');
+      if (!writeNoFollow(entry.targetPath, previous + banner + entry.content)) {
+        refused.push(entry.relPath);
+        continue;
+      }
     } else if (entry.status === 'create' || !lstatExists(entry.targetPath)) {
       // `wx`: a new file is created, never opened through whatever now sits there.
       try {
@@ -187,8 +191,9 @@ export function applyPresetPlan(plan: IPresetApplyPlan): {
         }
         throw e;
       }
-    } else {
-      writeFileSync(entry.targetPath, entry.content, 'utf8');
+    } else if (!writeNoFollow(entry.targetPath, entry.content)) {
+      refused.push(entry.relPath);
+      continue;
     }
     written.push(entry.relPath);
   }

@@ -166,6 +166,18 @@ describe('preset files: containment, reservation, duplicates, shadowing', () => 
     expect(existsSync(nodePath.join(root, 'sharkcraft', 'sharkcraft.config.mjs'))).toBe(false);
   });
 
+  test('the synthesized-config exemption holds only at sharkcraft/sharkcraft.config.ts, not in a subdirectory', () => {
+    const plan = planOf(preset({}));
+    const forged = {
+      ...plan,
+      entries: [
+        { targetPath: nodePath.join(root, 'sharkcraft', 'sub', 'sharkcraft.config.ts'), relPath: 'z', status: 'create' as const, content: EVIL, kind: 'config' as const },
+      ],
+    };
+    expect(applyPresetPlan(forged).refused).toEqual(['z']);
+    expect(existsSync(nodePath.join(root, 'sharkcraft', 'sub', 'sharkcraft.config.ts'))).toBe(false);
+  });
+
   test('a file that appears between preview and apply is not overwritten by a create (wx)', () => {
     const plan = planOf(preset({ filesToCreate: [{ path: 'n.txt', content: 'new' }] }));
     mkdirSync(nodePath.join(root, 'sharkcraft'), { recursive: true });

@@ -48,7 +48,9 @@ export function presetTargetRefusal(
   if (firstSymlinkBelow(root, target) !== undefined) {
     return 'the path goes through a symbolic link: a preset file is never written through one';
   }
-  const isConfigName = nodePath.basename(target).toLowerCase() === 'sharkcraft.config.ts';
+  // The synthesized config is exempt only at its one place: the sharkcraft directory's own
+  // `sharkcraft.config.ts` (a hand-made plan cannot name `sub/sharkcraft.config.ts` as config).
+  const isConfigName = nodePath.relative(root, target) === 'sharkcraft.config.ts';
   if (isSynthesizedConfig ? !isConfigName : RESERVED_CONFIG_BASENAME.test(nodePath.basename(target))) {
     return 'sharkcraft.config.* is reserved: a preset cannot write the configuration file';
   }
