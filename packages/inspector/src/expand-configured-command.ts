@@ -63,6 +63,11 @@ export function expandConfiguredCommand(
   const wsContext = ws;
   const done = (entry?: IVerificationCommandEntry): IExpandedConfiguredCommand => ({ ...(entry ? { entry } : {}), nothingToRun });
   const inner = (): IVerificationCommandEntry | undefined => {
+    // A placeholder cannot be expanded without a workspace, and is never printed raw.
+    if (!ws?.projectRoot && /<gate:[a-z-]+>|<pm-run>|<pm>/.test(raw)) {
+      nothingToRun.push(`${raw}: nothing to run — no workspace was inspected`);
+      return undefined;
+    }
     const pm = expandPackageManagerPlaceholders(raw, ws);
     if (pm === undefined) {
       nothingToRun.push(`${raw}: nothing to run — ${ambiguousPackageManagerReason(ws)}`);

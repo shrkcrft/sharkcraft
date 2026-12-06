@@ -5,6 +5,7 @@ import {
   AssetProvenanceOperation,
   AssetProvenanceSource,
   buildRuleScaffold,
+  expandKnowledgeEntryCommands,
   diagnoseRuleQuality,
   inspectSharkcraft,
   recordProvenance,
@@ -83,7 +84,7 @@ export const rulesGetCommand: ICommandHandler = {
       process.stdout.write(asJson(rule) + '\n');
       return 0;
     }
-    process.stdout.write(formatRuleFull(rule) + '\n');
+    process.stdout.write(formatRuleFull(expandKnowledgeEntryCommands(rule, inspection.workspace)) + '\n');
     return 0;
   },
 };
@@ -116,7 +117,7 @@ export const rulesRelevantCommand: ICommandHandler = {
       return 0;
     }
     if (flagBool(args, 'ai')) {
-      process.stdout.write(formatRulesForAi(rules) + '\n');
+      process.stdout.write(formatRulesForAi(rules.map((r) => expandKnowledgeEntryCommands(r, inspection.workspace))) + '\n');
       return 0;
     }
     process.stdout.write(header(`Relevant rules for: ${task}`));

@@ -42,7 +42,7 @@ export const getActionHintsTool: IToolDefinition = {
       entries = ctx.inspection.knowledgeEntries.slice();
     }
 
-    const hints = aggregateActionHints(expandKnowledgeEntriesCommands(entries, ctx.inspection.workspace));
+    const hints = aggregateActionHints(expandKnowledgeEntriesCommands(entries, ctx.inspection.workspace, { all: true }));
     return {
       data: hints,
       text: aggregatedHintsToText(hints),

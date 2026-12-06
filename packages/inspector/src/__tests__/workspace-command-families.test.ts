@@ -13,6 +13,12 @@ import {
   buildAgentContract,
   buildAgentOrchestrationPlan,
   buildCiToolchain,
+  findSchemaInventoryEntry,
+  SchemaStatus,
+  CHANGED_PREFLIGHT_SCHEMA,
+  expandConfiguredCommand,
+  expandKnowledgeEntryCommands,
+  expandPipelineCommands,
   buildStartHereReport,
   buildRepositoryMap,
   decomposeTask,
@@ -333,5 +339,40 @@ describe('N14 start-here and the CI runtime version', () => {
     writeFileSync(join(root, 'bun.lockb'), '');
     const r = buildCiToolchain(inspectWorkspaceSync({ startDir: root }));
     expect(r.ok && r.toolchain.githubSetup.join('\n')).toContain("bun-version: '1.1.0'");
+  });
+});
+
+describe('final round: schema pin, one-time wording, no raw token without a workspace', () => {
+  test('the changed-preflight schema is v2, and the inventory says so', () => {
+    expect(CHANGED_PREFLIGHT_SCHEMA).toBe('sharkcraft.changed-preflight/v2');
+    const plan = planChangedPreflight({ projectRoot: '/x', changedFiles: [] });
+    expect(plan.schema).toBe('sharkcraft.changed-preflight/v2');
+    const entry = findSchemaInventoryEntry('sharkcraft.changed-preflight')!;
+    expect(entry.currentVersion).toBe('v2');
+    expect(entry.versions.find((v) => v.version === 'v1')?.status).toBe(SchemaStatus.Deprecated);
+  });
+
+  test('a pipeline step\'s reason reads once: "<step> (<gate>): <reason>"', () => {
+    const ws = inspectWorkspaceSync({ startDir: npmRepo({}) });
+    const r = expandPipelineCommands(
+      { id: 'p', title: 'P', steps: [{ id: 'verify', type: 'command', cliCommands: ['<gate:typecheck>'] }] } as never,
+      ws,
+    );
+    expect(r.nothingToRun).toHaveLength(1);
+    expect(r.nothingToRun[0]).toMatch(/^verify \(typecheck\): package\.json has none of the scripts/);
+    expect(r.nothingToRun[0]!.split('nothing to run').length - 1).toBe(0);
+  });
+
+  test('without a workspace a placeholder is dropped with its reason, never printed raw', () => {
+    const e = expandConfiguredCommand('<gate:typecheck>', undefined);
+    expect(e.entry).toBeUndefined();
+    expect(e.nothingToRun[0]).toContain('no workspace was inspected');
+    const entry = {
+      id: 'k', title: 'K', type: 'rule', priority: 'high', tags: [], appliesWhen: [], scope: [], content: 'c',
+      actionHints: { commands: [{ command: '<gate:test>' }, { command: 'shrk doctor' }], verificationCommands: ['<gate:typecheck>'] },
+    } as never;
+    const out = expandKnowledgeEntryCommands(entry, undefined) as unknown as { actionHints: { commands: { command: string }[]; verificationCommands: string[] } };
+    expect(out.actionHints.commands.map((c) => c.command)).toEqual(['shrk doctor']);
+    expect(out.actionHints.verificationCommands).toEqual([]);
   });
 });

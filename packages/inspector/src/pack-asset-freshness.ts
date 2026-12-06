@@ -74,7 +74,7 @@ export interface IPackAssetFreshness {
       readonly state: 'fresh' | 'stale' | 'unrecorded' | 'no-source';
       readonly recordedBy?: 'source-map' | 'signature';
     }[];
-    /** `npm run build` when the pack declares a build script, else null. */
+    /** The `cd <pack> && …` line for the pack's own build script (built for its manager), else null. */
     /** A complete `cd <pack> && …` line, built for the pack's own package manager. */
     readonly rebuildCommand: string | null;
   };

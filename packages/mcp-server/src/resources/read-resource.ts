@@ -1,3 +1,4 @@
+import { expandKnowledgeEntryCommands } from '@shrkcrft/inspector';
 import { existsSync, readFileSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import type { ISharkcraftInspection } from '@shrkcrft/inspector';
@@ -60,7 +61,7 @@ export function readResource(
         {
           uri,
           mimeType: 'text/markdown',
-          text: formatEntryFull(entry),
+          text: formatEntryFull(expandKnowledgeEntryCommands(entry, inspection.workspace)),
         },
       ],
     };

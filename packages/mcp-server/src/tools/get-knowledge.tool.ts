@@ -1,6 +1,6 @@
 import type { IToolDefinition } from '../server/tool-definition.ts';
 import { formatEntryFull } from '@shrkcrft/knowledge';
-import { buildKnowledgeRefResolver, warmReferenceRegistries } from '@shrkcrft/inspector';
+import { buildKnowledgeRefResolver, warmReferenceRegistries, expandKnowledgeEntryCommands } from '@shrkcrft/inspector';
 
 export const getKnowledgeTool: IToolDefinition = {
   name: 'get_knowledge',
@@ -21,7 +21,7 @@ export const getKnowledgeTool: IToolDefinition = {
     await warmReferenceRegistries(ctx.inspection);
     return {
       data: entry,
-      text: formatEntryFull(entry, { resolveRef: buildKnowledgeRefResolver(ctx.inspection) }),
+      text: formatEntryFull(expandKnowledgeEntryCommands(entry, ctx.inspection.workspace), { resolveRef: buildKnowledgeRefResolver(ctx.inspection) }),
     };
   },
 };

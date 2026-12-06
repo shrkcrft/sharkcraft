@@ -241,7 +241,8 @@ export const pipelinesScriptCommand: ICommandHandler = {
       process.stderr.write(`No pipeline with id "${id}".\n`);
       return 1;
     }
-    const shown = expandPipelineCommands(pipeline, inspection.workspace);
+    // A "run this" surface: every command text is expanded, plain pack text is marked not-checked.
+    const shown = expandPipelineCommands(pipeline, inspection.workspace, { all: true });
     const interp = interpolatePipeline(shown.pipeline, {
       task,
       projectRoot: inspection.projectRoot,
@@ -281,7 +282,7 @@ export const pipelinesNextCommand: ICommandHandler = {
       process.stderr.write(`No pipeline with id "${id}".\n`);
       return 1;
     }
-    const shownNext = expandPipelineCommands(pipeline, inspection.workspace);
+    const shownNext = expandPipelineCommands(pipeline, inspection.workspace, { all: true });
     const interp = interpolatePipeline(shownNext.pipeline, {
       task,
       projectRoot: inspection.projectRoot,

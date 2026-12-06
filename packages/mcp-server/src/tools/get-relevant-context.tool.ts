@@ -32,7 +32,7 @@ export const getRelevantContextTool: IToolDefinition = {
   },
   async handler(input, ctx) {
     const overview = buildProjectOverview(ctx.inspection.workspace, ctx.inspection.config?.projectName);
-    const result = buildContext(expandKnowledgeEntriesCommands(ctx.inspection.knowledgeEntries, ctx.inspection.workspace), {
+    const result = buildContext(expandKnowledgeEntriesCommands(ctx.inspection.knowledgeEntries, ctx.inspection.workspace, { all: true }), {
       task: String(input.task),
       framework: typeof input.framework === 'string' ? input.framework : undefined,
       area: typeof input.area === 'string' ? input.area : undefined,

@@ -100,7 +100,7 @@ function renderPathsSection(paths: readonly IKnowledgeEntry[]): string {
 }
 
 function renderAgentActions(inspection: ISharkcraftInspection): string {
-  const agg = aggregateActionHints(expandKnowledgeEntriesCommands(inspection.knowledgeEntries, inspection.workspace));
+  const agg = aggregateActionHints(expandKnowledgeEntriesCommands(inspection.knowledgeEntries, inspection.workspace, { all: true }));
   const lines: string[] = [];
   if (agg.commands.length) {
     lines.push('Run these commands when relevant:');
@@ -225,7 +225,7 @@ function renderSkillBody(inspection: ISharkcraftInspection, options: ExportOptio
     );
   }
 
-  const agg = aggregateActionHints(expandKnowledgeEntriesCommands(inspection.knowledgeEntries, inspection.workspace));
+  const agg = aggregateActionHints(expandKnowledgeEntriesCommands(inspection.knowledgeEntries, inspection.workspace, { all: true }));
   const doDont: string[] = [];
   if (agg.forbiddenActions.length) {
     doDont.push('**Do not:**');

@@ -9,16 +9,19 @@ const HAS_TOKEN = /<gate:[a-z-]+>|<pm-run>|<pm>/;
  * {@link expandConfiguredCommand} (the one expansion path); a text with no
  * placeholder is the author's own and is left exactly as written. A text that
  * cannot be built is dropped from `commands`, and its reason goes to
- * `nothingToRun`: a command list never holds prose.
+ * `nothingToRun`: a command list never holds prose. With `all`, EVERY text goes
+ * through the expansion (plain configured text is marked not-checked).
  */
 export function expandTokenCommands(
   commands: readonly string[],
   ws: IWorkspaceCommandContext | undefined,
+  options: { readonly all?: boolean } = {},
 ): { readonly commands: string[]; readonly nothingToRun: string[] } {
   const out: string[] = [];
   const nothingToRun: string[] = [];
   for (const raw of commands) {
-    if (!HAS_TOKEN.test(raw)) {
+    // `all`: a "run this" surface expands every text, so plain pack text gets the not-checked mark too.
+    if (!options.all && !HAS_TOKEN.test(raw)) {
       out.push(raw);
       continue;
     }
