@@ -16,8 +16,10 @@ import {
   detectTestReportFormat,
   ETestReportFormat,
   parseTestReportText,
+  readCappedRegularFile,
   selectionIdPayload,
   testsConfirmExitCode,
+  type ITestCommandIdentity,
   type ITestsConfirmOutput,
   type TestStatus,
 } from '../index.ts';
@@ -77,7 +79,9 @@ interface IWorld {
   specAbs(name: string): string;
   report(commandIndex: number): string;
   writeReport(commandIndex: number, files: readonly IFileSpec[], startTime?: number, format?: 'vitest' | 'jest'): void;
-  confirm(extra?: { attemptId?: string; reportPaths?: string[] }): ITestsConfirmOutput;
+  confirm(extra?: { attemptId?: string; reportPaths?: string[]; now?: number }): ITestsConfirmOutput;
+  /** Recompute the id and the attempt paths after `doc` was edited on purpose (the edit is then well-formed). */
+  reseal(): void;
 }
 
 const roots: string[] = [];
@@ -103,10 +107,22 @@ function world(opts: { split?: boolean; attemptId?: string; specs?: string[] } =
   const depFiles = [{ path: 'dep.ts', sha1: sha1('export const dep = 1;') }];
   const templates = groups.map((_, i) => ({ index: i, template: ['vitest', 'run', '--outputFile={report}', ...(groups[i] ?? [])] }));
   const generation = 'gen-1';
-  const id = computeSelectionId({ workspaceRoot: root, generation, specs: specEntries, dependencyFiles: depFiles, commands: templates });
-  const dir = attemptDirectory(root, id, attemptId);
+  const identity = (report: (i: number) => string): ITestCommandIdentity[] =>
+    groups.map((g, i) => ({
+      index: i,
+      project: 'p',
+      cwd: root,
+      argv: (templates[i]?.template ?? []).map((t) => t.replace('{report}', report(i))),
+      report: report(i),
+      expectedSpecs: g,
+      template: templates[i]?.template ?? [],
+      confirmable: true,
+    }));
+  const id = computeSelectionId({ workspaceRoot: root, generation, verdict: 'pass', completenessStatus: 'complete', specs: specEntries, dependencyFiles: depFiles, commands: identity(() => '{report}') });
+  let dir = attemptDirectory(root, id, attemptId);
   const doc: any = {
     verdict: 'pass',
+    completeness: { status: 'complete' },
     selection: {
       id,
       createdAt: new Date(now - 2000).toISOString(),
@@ -134,6 +150,30 @@ function world(opts: { split?: boolean; attemptId?: string; specs?: string[] } =
     doc,
     specAbs: (n) => nodePath.join(root, n),
     report: (i) => attemptReportPath(dir, i),
+    reseal() {
+      const d = w.doc;
+      const cmds: ITestCommandIdentity[] = d.commands.map((c: any) => ({ ...c, argv: c.argv.map((a: string) => a.split(c.report).join('{report}')), report: '' }));
+      const newId = computeSelectionId({
+        workspaceRoot: root,
+        generation: d.selection.generation,
+        verdict: d.verdict,
+        completenessStatus: d.completeness?.status ?? null,
+        specs: d.selection.specs,
+        dependencyFiles: d.selection.dependencyDigest.files,
+        commands: cmds,
+      });
+      const oldDir = dir;
+      dir = attemptDirectory(root, newId, attemptId);
+      mkdirSync(dir, { recursive: true });
+      d.selection.id = newId;
+      d.attempt.dir = dir;
+      for (const c of d.commands) {
+        const newReport = attemptReportPath(dir, c.index);
+        c.argv = c.argv.map((a: string) => a.split(c.report).join(newReport));
+        c.report = newReport;
+      }
+      void oldDir;
+    },
     writeReport(i, files, startTime = now + 5000, format = 'vitest') {
       const withAbs = files.map((f) => ({ ...f, name: nodePath.isAbsolute(f.name) ? f.name : nodePath.join(root, f.name) }));
       writeFileSync(attemptReportPath(dir, i), reportJson(withAbs, startTime, format));
@@ -148,24 +188,45 @@ function world(opts: { split?: boolean; attemptId?: string; specs?: string[] } =
 const PASS = (name: string): IFileSpec => ({ name, tests: ['passed', 'passed'] });
 
 describe('selection identity and attempt paths', () => {
+  const cmd = {
+    index: 0,
+    project: 'p',
+    cwd: '/w',
+    argv: ['x', '--out=/w/.sharkcraft/r/0.json', 'a'],
+    report: '/w/.sharkcraft/r/0.json',
+    expectedSpecs: ['a', 'b'],
+    template: ['x', '--out={report}', 'a'],
+    confirmable: true,
+  };
   const input = {
     workspaceRoot: '/w',
     generation: 'g',
+    verdict: 'pass',
+    completenessStatus: 'complete',
     specs: [{ path: 'b', sha1: '2' }, { path: 'a', sha1: '1' }],
     dependencyFiles: [{ path: 'd2', sha1: '4' }, { path: 'd1', sha1: '3' }],
-    commands: [{ index: 0, template: ['x', '{report}'] }],
+    commands: [cmd],
   };
   it('is independent of input order and of report paths, and covers every identity field', () => {
     const id = computeSelectionId(input);
     expect(id).toMatch(/^[0-9a-f]{64}$/);
     expect(computeSelectionId({ ...input, specs: [...input.specs].reverse(), dependencyFiles: [...input.dependencyFiles].reverse() })).toBe(id);
+    // The report path is written back as {report}: another report path, same id.
+    expect(computeSelectionId({ ...input, commands: [{ ...cmd, report: '/w/.sharkcraft/other/0.json', argv: ['x', '--out=/w/.sharkcraft/other/0.json', 'a'] }] })).toBe(id);
     expect(selectionIdPayload(input)).toContain('{report}');
     for (const change of [
       { workspaceRoot: '/x' },
       { generation: 'h' },
+      { verdict: 'not-verified' },
+      { completenessStatus: 'partial' },
       { specs: [{ path: 'a', sha1: '9' }, { path: 'b', sha1: '2' }] },
       { dependencyFiles: [{ path: 'd1', sha1: '9' }] },
-      { commands: [{ index: 0, template: ['y', '{report}'] }] },
+      { commands: [{ ...cmd, template: ['y', '--out={report}', 'a'] }] },
+      { commands: [{ ...cmd, argv: ['x', '--out=/w/.sharkcraft/r/0.json', 'a', '--extra'] }] },
+      { commands: [{ ...cmd, cwd: '/elsewhere' }] },
+      { commands: [{ ...cmd, project: 'q' }] },
+      { commands: [{ ...cmd, expectedSpecs: ['a'] }] },
+      { commands: [{ ...cmd, confirmable: false }] },
     ]) {
       expect(computeSelectionId({ ...input, ...change })).not.toBe(id);
     }
@@ -525,5 +586,105 @@ describe('tests confirm: determinism', () => {
     // Selection ids differ by root (each world has its own temp root); everything else is equal.
     const norm = (s: string): string => s.replace(/"selectionId":"[0-9a-f]{64}"/, '"selectionId":"X"').replace(/shrk-confirm-[A-Za-z0-9]+/g, 'ROOT');
     expect(norm(first.stripped)).toBe(norm(second.stripped));
+  });
+});
+
+describe('tests confirm: review fixes', () => {
+  const codes = (r: ITestsConfirmOutput): string[] => r.reasons.map((x) => x.code);
+
+  it('B1: a selected spec no command expects is not-verified (spec-not-assigned)', () => {
+    const w = world();
+    w.doc.commands[0].expectedSpecs = ['a.spec.ts'];
+    w.reseal();
+    w.writeReport(0, [PASS('a.spec.ts')]);
+    const r = w.confirm();
+    expect(r.verdict).toBe('not-verified');
+    expect(codes(r)).toContain('spec-not-assigned');
+  });
+  it('B1: expectedSpecs [] with an empty report is not-verified', () => {
+    const w = world();
+    w.doc.commands[0].expectedSpecs = [];
+    w.reseal();
+    w.writeReport(0, []);
+    const r = w.confirm();
+    expect(r.verdict).toBe('not-verified');
+    expect(codes(r)).toContain('spec-not-assigned');
+  });
+  it('B1: editing a command argv, cwd, expectedSpecs or confirmable keeps no valid id', () => {
+    for (const edit of [
+      (d: any) => d.commands[0].argv.push('--bail'),
+      (d: any) => (d.commands[0].cwd = '/elsewhere'),
+      (d: any) => (d.commands[0].project = 'other'),
+      (d: any) => (d.completeness.status = 'partial'),
+    ]) {
+      const w = world();
+      w.writeReport(0, [PASS('a.spec.ts'), PASS('b.spec.ts')]);
+      edit(w.doc);
+      expect(codes(w.confirm())).toContain('selection-id-mismatch');
+    }
+  });
+  it('B3: a report startTime of Infinity, the far future, or beyond the tolerance is refused', () => {
+    for (const start of [Infinity, Date.UTC(2096, 0, 1), Date.now() + 10 * 60_000]) {
+      const w = world();
+      w.writeReport(0, [PASS('a.spec.ts'), PASS('b.spec.ts')], start);
+      if (start === Infinity) writeFileSync(w.report(0), require('node:fs').readFileSync(w.report(0), 'utf8').replace(/"startTime":null/g, '"startTime":1e999'));
+      const r = w.confirm();
+      expect({ start, verdict: r.verdict, codes: codes(r) }).toMatchObject({ verdict: 'not-verified' });
+      expect(codes(r)).toContain('report-start-invalid');
+    }
+  });
+  it('B3: a startTime later than the report file was written (clock skew beyond tolerance) is refused; within it is accepted', () => {
+    const w = world();
+    w.writeReport(0, [PASS('a.spec.ts'), PASS('b.spec.ts')], w.now + 90_000);
+    const old = new Date(w.now - 3_600_000);
+    utimesSync(w.report(0), old, old);
+    expect(codes(w.confirm({ now: w.now + 200_000 }))).toContain('report-start-invalid');
+    const fresh = new Date();
+    utimesSync(w.report(0), fresh, fresh);
+    expect(w.confirm().verdict).toBe('pass');
+  });
+  it('an attempt id that is not a plain name, or a relative workspaceRoot, is refused at parse', () => {
+    const w = world();
+    w.doc.attempt.id = '../../../../../old-run';
+    const r = w.confirm();
+    expect(r.verdict).toBe('not-verified');
+    expect(codes(r)).toContain('selection-unparseable');
+    const v = world();
+    v.doc.selection.workspaceRoot = 'relative/root';
+    expect(codes(v.confirm())).toContain('selection-unparseable');
+    const x = world();
+    x.doc.selection.id = 'not-hex';
+    expect(codes(x.confirm())).toContain('selection-unparseable');
+  });
+  it('an assigned report that is a symlink (to a sibling attempt report) is refused', () => {
+    const w = world();
+    const other = world({ attemptId: 'att-other' });
+    other.writeReport(0, [PASS('a.spec.ts'), PASS('b.spec.ts')]);
+    // Same root needed for the file names: write the sibling report with this world's root.
+    writeFileSync(nodePath.join(w.root, 'sibling.json'), reportJson([PASS(nodePath.join(w.root, 'a.spec.ts')), PASS(nodePath.join(w.root, 'b.spec.ts'))], w.now + 5000));
+    require('node:fs').symlinkSync(nodePath.join(w.root, 'sibling.json'), w.report(0));
+    const r = w.confirm();
+    expect(r.verdict).toBe('not-verified');
+    expect(codes(r)).toContain('report-not-regular-file');
+  });
+  it('a report that is not a regular file (a directory) is refused without reading it', () => {
+    const w = world();
+    mkdirSync(w.report(0));
+    expect(codes(w.confirm())).toContain('report-not-regular-file');
+  });
+  it('an oversized or non-regular selection file is unreadable', () => {
+    const w = world();
+    expect(readCappedRegularFile(w.root, 10)).toBeUndefined();
+    writeFileSync(nodePath.join(w.root, 'big.json'), 'x'.repeat(100));
+    expect(readCappedRegularFile(nodePath.join(w.root, 'big.json'), 10)).toBeUndefined();
+    expect(readCappedRegularFile(nodePath.join(w.root, 'big.json'), 1000)).toHaveLength(100);
+  });
+  it('many duplicate entries for one spec stay linear', () => {
+    const w = world();
+    const dups = Array.from({ length: 20000 }, () => PASS('a.spec.ts'));
+    w.writeReport(0, [...dups, PASS('b.spec.ts')]);
+    const t = Date.now();
+    expect(w.confirm().verdict).toBe('pass');
+    expect(Date.now() - t).toBeLessThan(5000);
   });
 });

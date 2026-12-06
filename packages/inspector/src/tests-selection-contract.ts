@@ -83,6 +83,8 @@ export interface ITestCommand {
  */
 export interface ITestSelectionDocument {
   readonly verdict: string;
+  /** The analysis completeness (`status`), part of the selection id. */
+  readonly completeness?: { readonly status: string };
   readonly selection: ITestSelection;
   readonly attempt: ITestAttempt;
   readonly commands: readonly ITestCommand[];
@@ -90,19 +92,31 @@ export interface ITestSelectionDocument {
 
 export const TEST_REPORT_PLACEHOLDER = '{report}';
 
-/** What goes into the selection id for one command. */
-export interface ITestCommandTemplateIdentity {
+/** What goes into the selection id for one command: everything but the report path. */
+export interface ITestCommandIdentity {
   readonly index: number;
+  readonly project: string;
+  readonly cwd: string;
+  /** The argv as printed (report path expanded); the id writes the report path back as `{report}`. */
+  readonly argv: readonly string[];
+  /** The assigned report path, replaced by `{report}` inside `argv` for the id. */
+  readonly report: string;
+  readonly expectedSpecs: readonly string[];
   /** The template argv, `{report}` unexpanded. */
   readonly template: readonly string[];
+  readonly confirmable: boolean;
 }
 
 export interface ISelectionIdentityInput {
   readonly workspaceRoot: string;
   readonly generation: string;
+  /** The document's analysis verdict. */
+  readonly verdict: string;
+  /** The document's completeness status, when it has one. */
+  readonly completenessStatus?: string | null;
   readonly specs: readonly ITestSelectionSpec[];
   readonly dependencyFiles: readonly ITestDependencyFile[];
-  readonly commands: readonly ITestCommandTemplateIdentity[];
+  readonly commands: readonly ITestCommandIdentity[];
 }
 
 /** JSON with object keys sorted at every level: the canonical form hashed. */
@@ -120,22 +134,39 @@ function byPath<T extends { readonly path: string }>(a: T, b: T): number {
   return a.path < b.path ? -1 : a.path > b.path ? 1 : 0;
 }
 
+/** An argv with the report path written back as `{report}`. */
+export function unexpandReportArgv(argv: readonly string[], report: string): string[] {
+  return argv.map((a) => (report.length > 0 ? a.split(report).join(TEST_REPORT_PLACEHOLDER) : a));
+}
+
 /**
  * The canonical payload of the selection id (plan 21.4): the workspace root,
- * the generation, the specs (sorted by path) with their SHA-1, the dependency
- * digest (sorted by path) and each command's template argv, `{report}`
- * unexpanded, in index order. Report paths, timestamps and every other derived
- * field are excluded, so the identity is not circular.
+ * the generation, the analysis verdict and completeness status, the specs
+ * (sorted by path) with their SHA-1, the dependency digest (sorted by path)
+ * and, per command in index order, its project, cwd, argv with the report path
+ * written back as `{report}`, expected specs (sorted), template and
+ * confirmable flag. Excluded: the report paths, the attempt and timestamps,
+ * which derive from the id or vary per call, so the identity is not circular.
  */
 export function selectionIdPayload(input: ISelectionIdentityInput): string {
   return canonicalJson({
     workspaceRoot: input.workspaceRoot,
     generation: input.generation,
+    verdict: input.verdict,
+    completenessStatus: input.completenessStatus ?? null,
     specs: [...input.specs].sort(byPath).map((s) => ({ path: s.path, sha1: s.sha1 })),
     dependencyDigest: [...input.dependencyFiles].sort(byPath).map((f) => ({ path: f.path, sha1: f.sha1 })),
     commands: [...input.commands]
       .sort((a, b) => a.index - b.index)
-      .map((c) => ({ index: c.index, template: [...c.template] })),
+      .map((c) => ({
+        index: c.index,
+        project: c.project,
+        cwd: c.cwd,
+        argv: unexpandReportArgv(c.argv, c.report),
+        expectedSpecs: [...c.expectedSpecs].sort(),
+        template: [...c.template],
+        confirmable: c.confirmable,
+      })),
   });
 }
 

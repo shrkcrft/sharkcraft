@@ -9,7 +9,7 @@
  * says. The checks show a report is consistent with its attempt; they are not
  * protection against a deliberately fabricated report.
  */
-import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { closeSync, fstatSync, lstatSync, openSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import {
   attemptDirectory,
@@ -29,6 +29,21 @@ export const TESTS_CONFIRM_TRUST_BOUNDARY =
 
 export const TESTS_CONFIRM_EXIT_RULE =
   'A non-zero exit of a test command is a failure whatever `tests confirm` says: confirmation never overrides a failed or interrupted process.';
+
+/** Largest selection document `tests confirm` reads. */
+export const TESTS_CONFIRM_MAX_SELECTION_BYTES = 16 * 1024 * 1024;
+/** Largest report `tests confirm` reads. */
+export const TESTS_CONFIRM_MAX_REPORT_BYTES = 128 * 1024 * 1024;
+/**
+ * How far a report's `startTime` may lie in the future of the clock, and of the
+ * report file's own modification time. A run starts before its report is
+ * written, so a start later than the file's mtime (beyond clock skew) is not a
+ * run that wrote this file.
+ */
+export const TESTS_CONFIRM_START_TOLERANCE_MS = 2 * 60 * 1000;
+
+const ATTEMPT_ID_PATTERN = /^[A-Za-z0-9_-]+$/;
+const SELECTION_ID_PATTERN = /^[0-9a-f]{64}$/;
 
 export type TestsConfirmVerdict = 'pass' | 'fail' | 'not-verified';
 export type TestsConfirmResult = 'pass' | 'fail' | 'not-verified';
@@ -121,6 +136,28 @@ export interface ITestsConfirmInput {
   readonly workspaceRoot?: string;
   /** SHA-1 of a file's content now, `undefined` when unreadable (the graph's `sha1OfFile`). */
   readonly sha1OfFile: (absPath: string) => string | undefined;
+  /** The clock in epoch ms (tests inject it). */
+  readonly now?: number;
+}
+
+/**
+ * Read a regular file of at most `maxBytes` as UTF-8: `undefined` for a
+ * missing file, a FIFO, a device, a directory or an oversized file, decided
+ * before the file is read so that none of them can hang or exhaust memory.
+ */
+export function readCappedRegularFile(absPath: string, maxBytes: number): string | undefined {
+  let fd: number | undefined;
+  try {
+    if (!statSync(absPath).isFile()) return undefined;
+    fd = openSync(absPath, 'r');
+    const st = fstatSync(fd);
+    if (!st.isFile() || st.size > maxBytes) return undefined;
+    return readFileSync(fd, 'utf8');
+  } catch {
+    return undefined;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
 }
 
 /** The exit code of a verdict: 0 pass, 1 fail, 2 NOT VERIFIED (the repository's `ExitCode`). */
@@ -155,6 +192,12 @@ export function readSelectionDocument(raw: unknown): { doc: ITestSelectionDocume
   for (const k of ['id', 'workspaceRoot', 'generation'] as const) {
     if (typeof sel[k] !== 'string' || (sel[k] as string).length === 0) return { error: `selection.${k} is missing` };
   }
+  if (!SELECTION_ID_PATTERN.test(sel['id'] as string)) return { error: 'selection.id is not a SHA-256 hex digest' };
+  if (!nodePath.isAbsolute(sel['workspaceRoot'] as string)) return { error: 'selection.workspaceRoot is not an absolute path' };
+  const completeness = raw['completeness'];
+  if (completeness !== undefined && !(isRecord(completeness) && typeof completeness['status'] === 'string')) {
+    return { error: 'completeness.status is not a string' };
+  }
   if (!validTime(sel['createdAt'])) return { error: 'selection.createdAt is not a time' };
   if (!Array.isArray(sel['specs']) || !sel['specs'].every(isPathSha)) return { error: 'selection.specs[] needs path and sha1' };
   const digest = sel['dependencyDigest'];
@@ -165,6 +208,7 @@ export function readSelectionDocument(raw: unknown): { doc: ITestSelectionDocume
   if (!isRecord(att) || typeof att['id'] !== 'string' || att['id'].length === 0 || typeof att['dir'] !== 'string') {
     return { error: 'no `attempt` with id and dir' };
   }
+  if (!ATTEMPT_ID_PATTERN.test(att['id'])) return { error: 'attempt.id is not made of letters, digits, `_` and `-`' };
   if (!validTime(att['createdAt'])) return { error: 'attempt.createdAt is not a time' };
   if (!Array.isArray(raw['commands'])) return { error: 'no `commands`' };
   for (const [i, c] of raw['commands'].entries()) {
@@ -280,9 +324,11 @@ export function confirmTests(input: ITestsConfirmInput): ITestsConfirmOutput {
   const expectedId = computeSelectionId({
     workspaceRoot: selection.workspaceRoot,
     generation: selection.generation,
+    verdict: doc.verdict,
+    completenessStatus: doc.completeness?.status ?? null,
     specs: selection.specs,
     dependencyFiles: selection.dependencyDigest.files,
-    commands: commands.map((c) => ({ index: c.index, template: c.template })),
+    commands,
   });
   if (expectedId !== selection.id) selFail('selection-id-mismatch', 'the selection id does not match its own content: the document was edited or was not produced by `tests impact`');
   const attemptDir = attemptDirectory(selection.workspaceRoot, selection.id, attempt.id);
@@ -297,6 +343,13 @@ export function confirmTests(input: ITestsConfirmInput): ITestsConfirmOutput {
     }
   }
 
+  const assignedSpecs = new Set(commands.filter((c) => c.confirmable).flatMap((c) => c.expectedSpecs));
+  for (const s of selection.specs) {
+    if (!assignedSpecs.has(s.path) && !commands.some((c) => !c.confirmable && c.expectedSpecs.includes(s.path))) {
+      selFail('spec-not-assigned', `${s.path} is selected but no command expects it, so nothing would ever judge it`);
+    }
+  }
+
   // 2. Evidence: the assigned reports.
   const confirmable = commands.filter((c) => c.confirmable);
   const assigned = new Map(confirmable.map((c) => [realPathLoose(c.report), c] as const));
@@ -307,6 +360,8 @@ export function confirmTests(input: ITestsConfirmInput): ITestsConfirmOutput {
     else given?.add(real);
   }
   const attemptStart = Date.parse(attempt.createdAt);
+  const now = input.now ?? Date.now();
+  const realAttemptDir = realPathLoose(attemptDir);
   const entries: ITestsConfirmReportEntry[] = [];
   const parsed = new Map<number, IParsedTestFile[]>();
   const starts: number[] = [];
@@ -322,11 +377,25 @@ export function confirmTests(input: ITestsConfirmInput): ITestsConfirmOutput {
       entries.push({ command: c.index, path: c.report, state: 'rejected', reasons: bad });
       continue;
     }
-    let text: string;
+    let lst: ReturnType<typeof lstatSync> | undefined;
     try {
-      text = readFileSync(real, 'utf8');
+      lst = lstatSync(c.report);
     } catch {
+      lst = undefined;
+    }
+    if (!lst) {
       rejectReport('report-missing', `the assigned report of command ${c.index} does not exist or cannot be read`);
+      entries.push({ command: c.index, path: c.report, state: 'rejected', reasons: bad });
+      continue;
+    }
+    if (lst.isSymbolicLink() || !lst.isFile()) {
+      rejectReport('report-not-regular-file', `the assigned report of command ${c.index} is a symbolic link or not a regular file`);
+    } else if (!isInside(realAttemptDir, real)) {
+      rejectReport('report-outside-attempt', `the assigned report of command ${c.index} resolves outside the attempt directory`);
+    }
+    const text = bad.length === 0 ? readCappedRegularFile(real, TESTS_CONFIRM_MAX_REPORT_BYTES) : undefined;
+    if (text === undefined) {
+      if (bad.length === 0) rejectReport('report-unreadable', `the assigned report of command ${c.index} cannot be read as a regular file of at most ${TESTS_CONFIRM_MAX_REPORT_BYTES} bytes`);
       entries.push({ command: c.index, path: c.report, state: 'rejected', reasons: bad });
       continue;
     }
@@ -337,7 +406,13 @@ export function confirmTests(input: ITestsConfirmInput): ITestsConfirmOutput {
       continue;
     }
     const rep = res.report;
-    if (rep.startTime < attemptStart) {
+    if (!Number.isFinite(rep.startTime)) {
+      rejectReport('report-start-invalid', 'the report\'s startTime is not a finite number');
+    } else if (rep.startTime > now + TESTS_CONFIRM_START_TOLERANCE_MS) {
+      rejectReport('report-start-invalid', `the report's startTime ${new Date(rep.startTime).toISOString()} is later than the clock`);
+    } else if (rep.startTime > (lst.mtimeMs) + TESTS_CONFIRM_START_TOLERANCE_MS) {
+      rejectReport('report-start-invalid', 'the report\'s startTime is later than the report file was written');
+    } else if (rep.startTime < attemptStart) {
       rejectReport('report-before-attempt', `the run started at ${new Date(rep.startTime).toISOString()}, before the attempt was created at ${attempt.createdAt}`);
     }
     const files: IParsedTestFile[] = [];
@@ -355,7 +430,7 @@ export function confirmTests(input: ITestsConfirmInput): ITestsConfirmOutput {
       if (now !== specSha.get(spec)) rejectReport('spec-changed', `${spec} differs from the selection's SHA-1 (or is unreadable)`);
       else if ((lastTouchMs(abs) ?? Infinity) > rep.startTime) rejectReport('spec-changed', `${spec} was modified after the report's run started`);
     }
-    starts.push(rep.startTime);
+    if (Number.isFinite(rep.startTime)) starts.push(rep.startTime);
     if (bad.length === 0) parsed.set(c.index, files);
     entries.push({
       command: c.index,
@@ -394,7 +469,9 @@ export function confirmTests(input: ITestsConfirmInput): ITestsConfirmOutput {
       for (const f of files) {
         const o = observe(f, c.index, f.name);
         observations.push(o);
-        byName.set(f.name, [...(byName.get(f.name) ?? []), o]);
+        const list = byName.get(f.name);
+        if (list) list.push(o);
+        else byName.set(f.name, [o]);
       }
       for (const spec of c.expectedSpecs) {
         const obs = byName.get(spec);
@@ -417,7 +494,11 @@ export function confirmTests(input: ITestsConfirmInput): ITestsConfirmOutput {
       failed.push({ command: o.command, spec: o.spec, kind, failedTests: o.failedTests });
     }
     const bySpec = new Map<string, IObservation[]>();
-    for (const o of observations) bySpec.set(o.spec, [...(bySpec.get(o.spec) ?? []), o]);
+    for (const o of observations) {
+      const list = bySpec.get(o.spec);
+      if (list) list.push(o);
+      else bySpec.set(o.spec, [o]);
+    }
     for (const [spec, obs] of bySpec) {
       if (obs.some((o) => o.state === 'failed') && obs.some((o) => o.state === 'passed')) {
         conflicting.push({ spec, commands: [...new Set(obs.map((o) => o.command))].sort((a, b) => a - b) });
