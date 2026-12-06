@@ -12,11 +12,11 @@
 ## AI-readiness — current vs. expected
 
 - Current: **poor** (score 24/100)
-- Expected after drafts: **poor** (score ~43/100)
+- Expected after drafts: **poor** (score ~38/100)
 
 Top improvements:
 - Create sharkcraft/sharkcraft.config.ts.
-- Adopt 3 inferred rules.
+- Adopt 2 inferred rules.
 - Adopt 4 inferred path conventions.
 - Adopt 4 pipelines.
 - Author boundary rules once your layer boundaries stabilise.
@@ -66,8 +66,6 @@ No existing rules.ts / paths.ts / templates.ts is overwritten.
 
 ## Suggested rules
 
-- **project.package-manager** (medium) — Use bun for install/run
-  - reason: inferred from project signals (has-bun profile)
 - **typescript.strict-mode** (high) — TypeScript strict mode enabled
   - reason: tsconfig strict=true
 - **testing.runner** (medium) — Run tests with `bun test`
@@ -112,13 +110,13 @@ _No boundary rules inferred — layer structure not clear enough._
 
 ## Verification commands
 
-- **test** — `bun run test`
+- **test** — `npm run test`
   - reason: package.json scripts.test
-- **typecheck** — `bun run typecheck`
+- **typecheck** — `npm run typecheck`
   - reason: package.json scripts.typecheck
-- **lint** — `bun run lint`
+- **lint** — `npm run lint`
   - reason: package.json scripts.lint
-- **build** — `bun run build`
+- **build** — `npm run build`
   - reason: package.json scripts.build
 
 ## Next commands

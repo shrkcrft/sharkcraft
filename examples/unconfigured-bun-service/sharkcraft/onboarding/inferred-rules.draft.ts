@@ -2,15 +2,6 @@
 // Move keepers into sharkcraft/rules.ts.
 export default [
   {
-    id: "project.package-manager",
-    type: 'rule',
-    title: "Use bun for install/run",
-    priority: "medium",
-    content: "This repo uses bun. Run scripts with `bun run <script>`.",
-    tags: ["inferred", "package-json"],
-    // reason: inferred from project signals (has-bun profile)
-  },
-  {
     id: "typescript.strict-mode",
     type: 'rule',
     title: "TypeScript strict mode enabled",
