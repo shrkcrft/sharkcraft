@@ -2,7 +2,6 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import {
   analyzeImpact,
-  analyzeTestImpact,
   findSymbolInProject,
   FuzzyImpactSourceKind,
   getChangedFiles,
@@ -20,6 +19,7 @@ import {
   type IImpactAnalysis,
   type ImpactGraphFormat,
   expandGatePlaceholders,
+  renderTestImpactText,
 } from '@shrkcrft/inspector';
 import { inspectWorkspace } from '@shrkcrft/workspace';
 import {
@@ -35,6 +35,7 @@ import {
 } from '../command-registry.ts';
 import { PositionalMode } from '../dispatch/positional-mode.ts';
 import { formatCoverage } from '@shrkcrft/core';
+import { runTestImpact } from '../graph/run-test-impact.ts';
 import { asJson, header, kv } from '../output/format-output.ts';
 import { fuzzyImpactAmbiguousHints, renderFailureHints } from '../output/failure-hints.ts';
 import { computeDeletedOrphans } from '../diff/deleted-orphans.ts';
@@ -555,7 +556,7 @@ export const impactCommand: ICommandHandler = {
     'shrk impact <fileOrQuery> | --file <path> | --specifier <spec> | --since <ref> | --staged | --files a,b | --plan <plan.json> | --bundle <id> | --deleted [--since <ref>] [--allow-empty] [--max-depth N] [--limit N] [--format text|markdown|html|json] [--output <path>] [--tree|--no-tree] [--json] [--html] [--resolve|--resolve-only|--explain-resolution|--no-resolve]',
   // `--deleted` and `--allow-empty` take no value — they must never swallow a
   // following positional.
-  booleanFlags: new Set(['deleted', ALLOW_EMPTY_FLAG]),
+  booleanFlags: new Set(['deleted', 'no-refresh', ALLOW_EMPTY_FLAG]),
   async run(args: ParsedArgs): Promise<number> {
     if (args.positional[0] === 'tests') {
       return runImpactTests({ ...args, positional: args.positional.slice(1) });
@@ -1006,32 +1007,15 @@ async function runImpactTests(args: ParsedArgs): Promise<number> {
     for (const p of b.plans) for (const t of p.expectedTargets) files.push(t);
   }
   const uniqueFiles = [...new Set(files)];
-  const result = analyzeTestImpact(inspection, {
-    ...(task ? { task } : {}),
-    files: uniqueFiles,
-  });
+  void task;
+  const result = runTestImpact(args, cwd, inspection, uniqueFiles, { verb: 'impact tests' });
   if (flagBool(args, 'json')) {
     process.stdout.write(asJson(result) + '\n');
-    return 0;
+  } else {
+    process.stdout.write(header(`Test impact (${uniqueFiles.length} files)`));
+    process.stdout.write(renderTestImpactText(result, inspection));
   }
-  process.stdout.write(header(`Test impact (${uniqueFiles.length} files)`));
-  process.stdout.write(`Likely tests: ${result.likelyTestFiles.length}\n`);
-  for (const f of result.likelyTestFiles.slice(0, 10)) process.stdout.write(`  + ${f}\n`);
-  process.stdout.write(`Missing tests: ${result.missingTestFiles.length}\n`);
-  for (const f of result.missingTestFiles.slice(0, 10)) process.stdout.write(`  - ${f}\n`);
-  process.stdout.write(`Confidence: ${result.confidence}%\n`);
-  process.stdout.write('Minimal commands:\n');
-  for (const c of result.minimalCommands) process.stdout.write(`  $ ${c}\n`);
-  process.stdout.write('Full commands:\n');
-  for (const c of result.fullCommands) process.stdout.write(`  $ ${c}\n`);
-  if (result.packageCommands.length > 0) {
-    process.stdout.write('Per-package:\n');
-    for (const pc of result.packageCommands) {
-      process.stdout.write(`  ${pc.packageName}:\n`);
-      for (const c of pc.commands) process.stdout.write(`    $ ${c}\n`);
-    }
-  }
-  return 0;
+  return result.verdict === 'pass' ? 0 : 2;
 }
 
 

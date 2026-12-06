@@ -32,9 +32,8 @@ import {
 import { loadProjectConfig, type IDelegateRecipe, type ISharkCraftConfig } from '@shrkcrft/config';
 import { compressCode, compressDiff } from '@shrkcrft/compress';
 import { listIndexableFiles } from '@shrkcrft/embeddings';
-import { loadGraphApiCached, type GraphQueryApi } from '@shrkcrft/graph';
+import { analyzeTestImpactReadOnly, loadGraphApiCached, testImpactInjectionReadOnly, type GraphQueryApi } from '@shrkcrft/graph';
 import {
-  analyzeTestImpact,
   buildCoverageReport,
   buildDelegateAnalysisReport,
   buildDelegateFailureFacts,
@@ -699,10 +698,10 @@ export function buildAnalysisQueryExecutor(inspection: ISharkcraftInspection, ta
         const files = Array.isArray(args.files)
           ? (args.files as unknown[]).filter((x): x is string => typeof x === 'string')
           : [];
-        const t = analyzeTestImpact(inspection, { task, ...(files.length > 0 ? { files } : {}) });
+        const t = analyzeTestImpactReadOnly(inspection, { files });
         return {
-          content: `existing: ${t.likelyTestFiles.slice(0, 8).join(', ') || '(none)'}; missing: ${t.missingTestFiles.slice(0, 8).join(', ') || '(none)'}; risk: ${t.riskAreas.slice(0, 4).join('; ') || '(none)'}`,
-          entities: [...t.missingTestFiles, ...t.likelyTestFiles, ...t.riskAreas],
+          content: `${t.verdict === 'pass' ? 'verified' : 'NOT VERIFIED'} (${t.analysis.method}, completeness ${t.completeness.status}); specs: ${t.specs.slice(0, 8).map((x) => x.path).join(', ') || '(none)'}; projects: ${t.impactedProjects.slice(0, 6).map((x) => x.name).join(', ') || '(none)'}; not complete: ${t.completeness.reasons.slice(0, 4).map((x) => x.code).join('; ') || '(nothing)'}`,
+          entities: [...t.inputs.map((x) => x.path), ...t.specs.map((x) => x.path), ...t.impactedProjects.map((x) => x.name)],
         };
       }
       case 'graph-callers': {
@@ -1088,7 +1087,10 @@ async function runDelegateAnalyze(args: ParsedArgs): Promise<number> {
 
   const planPath = flagString(args, 'plan');
   const inspection = await inspectSharkcraft({ cwd: resolved.projectRoot });
-  const facts = await runGroundingReport(recipe.groundedOn, task, inspection, { ...(planPath ? { planPath } : {}) });
+  const facts = await runGroundingReport(recipe.groundedOn, task, inspection, {
+    ...(planPath ? { planPath } : {}),
+    ...(recipe.groundedOn === 'test-impact' ? { testImpact: testImpactInjectionReadOnly(inspection.projectRoot) } : {}),
+  });
   const providerKind = flagString(args, 'provider') ?? recipe.provider ?? 'auto';
   const { provider } = selectAiProvider(providerKind);
   const result = await executeDelegateAnalyze({

@@ -24,7 +24,8 @@ describe('buildAnalysisQueryExecutor', () => {
       const cov = await exec('coverage', {});
       expect(cov.content).toContain('overall=');
       const ti = await exec('test-impact', { files: ['src/index.ts'] });
-      expect(ti.content).toContain('existing:');
+      expect(ti.content).toContain('NOT VERIFIED');
+      expect(ti.content).toContain('specs:');
       expect(Array.isArray(ti.entities)).toBe(true);
     } finally {
       rmSync(root, { recursive: true, force: true });

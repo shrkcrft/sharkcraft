@@ -1,5 +1,6 @@
 import { compressMarkdown } from '@shrkcrft/compress';
 import { loadProjectConfig } from '@shrkcrft/config';
+import { testImpactInjectionReadOnly } from '@shrkcrft/graph';
 import { resolveDelegateCatalogForProject, runGroundingReport } from '@shrkcrft/inspector';
 import type { IToolDefinition } from '../server/tool-definition.ts';
 
@@ -103,7 +104,10 @@ export const delegateAnalyzeTool: IToolDefinition = {
     }
 
     // Run ONLY the deterministic grounding report (no model, no write).
-    const facts = await runGroundingReport(recipe.groundedOn, task, ctx.inspection, { ...(plan ? { planPath: plan } : {}) });
+    const facts = await runGroundingReport(recipe.groundedOn, task, ctx.inspection, {
+      ...(plan ? { planPath: plan } : {}),
+      ...(recipe.groundedOn === 'test-impact' ? { testImpact: testImpactInjectionReadOnly(ctx.inspection.projectRoot) } : {}),
+    });
     const groundingMarkdown = [
       `# Delegate analysis grounding: ${recipe.title ?? recipe.id}`,
       '',
