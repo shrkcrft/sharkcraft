@@ -989,7 +989,6 @@ async function runImpactGraph(args: ParsedArgs): Promise<number> {
 async function runImpactTests(args: ParsedArgs): Promise<number> {
   const cwd = resolveCwd(args);
   const inspection = await inspectSharkcraft({ cwd });
-  const task = args.positional.join(' ').trim() || undefined;
   const explicitFiles = flagList(args, 'files');
   const since = flagString(args, 'since');
   const staged = flagBool(args, 'staged');
@@ -1007,7 +1006,6 @@ async function runImpactTests(args: ParsedArgs): Promise<number> {
     for (const p of b.plans) for (const t of p.expectedTargets) files.push(t);
   }
   const uniqueFiles = [...new Set(files)];
-  void task;
   const result = runTestImpact(args, cwd, inspection, uniqueFiles, { verb: 'impact tests' });
   if (flagBool(args, 'json')) {
     process.stdout.write(asJson(result) + '\n');

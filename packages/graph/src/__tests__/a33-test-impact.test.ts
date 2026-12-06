@@ -718,6 +718,161 @@ describe('alpha.33 WP4 review fixes', () => {
   });
 });
 
+describe('alpha.33 WP4 correctness-review fixes', () => {
+  const refreshRead = (root: string): ReturnType<typeof refreshGraphIndex> =>
+    refreshGraphIndex({ projectRoot: root, mode: GraphRefreshMode.Read, command: 'test', keepSnapshot: true });
+  const refreshedSource = (root: string): ITestImpactGraphSource => {
+    const r = refreshRead(root);
+    return createTestImpactGraphSource({ projectRoot: root, api: new GraphQueryApi(r.snapshot!), index: { state: 'refreshed', behind: 0, lastIndexedAt: null } });
+  };
+
+  // F1: a live and a deleted input tie; each root counts once.
+  async function tie(live: string, deleted: string): Promise<ITestImpact> {
+    const root = project({
+      [live]: 'export const a = 1;\n',
+      [deleted]: 'export const d = 1;\n',
+      'src/m.ts': `import { a } from './${live.slice(4, -3)}';\nimport { d } from './${deleted.slice(4, -3)}';\nexport const m = a + d;\n`,
+      'src/m.spec.ts': "import { m } from './m';\nvoid m;\n",
+    });
+    try {
+      buildFullIndex({ projectRoot: root });
+      await new Promise((r) => setTimeout(r, 30));
+      write(root, 'src/m.ts', `import { a } from './${live.slice(4, -3)}';\nexport const m = a;\n`);
+      unlinkSync(join(root, deleted));
+      return await analyze(root, [live, deleted], refreshedSource(root));
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+
+  test('F1: a live and a deleted input tie at the same distance: viaCount 2 (not 3), via the smaller path, not historical', async () => {
+    const t = await tie('src/a.ts', 'src/d.ts');
+    expect(t.specs.map((x) => [x.path, x.reasons])).toEqual([
+      ['src/m.spec.ts', [{ kind: 'imports-changed', via: 'src/a.ts', distance: 2, viaCount: 2 }]],
+    ]);
+  });
+
+  test('F1: the tie picks the smaller via when the deleted input sorts first', async () => {
+    const t = await tie('src/z.ts', 'src/d.ts');
+    expect(t.specs[0]!.reasons).toEqual([{ kind: 'imports-changed', via: 'src/d.ts', distance: 2, viaCount: 2 }]);
+  });
+
+  test('F2: an input that looks like a test but is not tagged one is an unclassified candidate: partial, not a pass', async () => {
+    const root = project({ 'src/t.unit-spec.ts': 'export {};\n' });
+    try {
+      buildFullIndex({ projectRoot: root });
+      const r = await analyze(root, ['src/t.unit-spec.ts'], sourceOf(root));
+      expect(r.unclassifiedTestCandidates.map((u) => [u.path, u.distance])).toEqual([['src/t.unit-spec.ts', 0]]);
+      expect(r.completeness.status).toBe('partial');
+      expect(r.verdict).toBe('not-verified');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('F4: a changed spec that imports another input carries changed and imports-changed', async () => {
+    const root = project({
+      'src/x.ts': 'export const x = 1;\n',
+      'src/x.spec.ts': "import { x } from './x';\nvoid x;\n",
+    });
+    try {
+      buildFullIndex({ projectRoot: root });
+      const r = await analyze(root, ['src/x.ts', 'src/x.spec.ts'], sourceOf(root));
+      expect(r.specs[0]!.reasons.map((x) => x.kind)).toEqual(['changed', 'sibling', 'imports-changed']);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('a live root that the history walk reaches is not added as a reach (the rootSet skip in the deletion branch)', async () => {
+    const root = project({
+      'src/d.ts': 'export const d = 1;\n',
+      'src/a.spec.ts': "import { d } from './d';\nvoid d;\n",
+    });
+    try {
+      buildFullIndex({ projectRoot: root });
+      await new Promise((r) => setTimeout(r, 30));
+      write(root, 'src/a.spec.ts', 'export {};\n');
+      unlinkSync(join(root, 'src/d.ts'));
+      const r = await analyze(root, ['src/a.spec.ts', 'src/d.ts'], refreshedSource(root));
+      expect(r.specs.map((x) => [x.path, x.reasons.map((y) => y.kind)])).toEqual([['src/a.spec.ts', ['changed']]]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  describe('the continuation from the previous generation respects maxDepth', () => {
+    const files = (): Record<string, string> => ({
+      'src/d.ts': 'export const d = 1;\n',
+      'src/b.ts': "import { d } from './d';\nexport const b = d;\n",
+      'src/c.ts': "import { b } from './b';\nexport const c = b;\n",
+      'src/c.spec.ts': "import { c } from './c';\nvoid c;\n",
+    });
+    test('depth 3 reaches the spec (distance 3); depth 2 stops short and says so, naming both generations', async () => {
+      const root = project(files());
+      try {
+        buildFullIndex({ projectRoot: root });
+        unlinkSync(join(root, 'src/d.ts'));
+        const src = refreshedSource(root);
+        const three = await analyze(root, ['src/d.ts'], src, 3);
+        expect(three.specs.map((x) => [x.path, x.reasons[0]!.distance])).toEqual([['src/c.spec.ts', 3]]);
+        const two = await analyze(root, ['src/d.ts'], src, 2);
+        expect(two.specs).toEqual([]);
+        expect(codes(two)).toContain('depth-limit');
+        const one = await analyze(root, ['src/d.ts'], src, 1);
+        expect(one.completeness.reasons.find((c) => c.code === 'depth-limit')!.detail).toMatch(/previous generation/);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    });
+  });
+
+  test('AD-6: helpers under __tests__ and __mocks__ are specs because the graph tags them test', async () => {
+    const root = project({
+      'src/a.ts': 'export const a = 1;\n',
+      'src/__tests__/helper.ts': "import { a } from '../a';\nexport const h = a;\n",
+      'src/__mocks__/mock.ts': "import { a } from '../a';\nexport const m = a;\n",
+      'src/plain.ts': "import { a } from './a';\nexport const p = a;\n",
+    });
+    try {
+      buildFullIndex({ projectRoot: root });
+      const r = await analyze(root, ['src/a.ts'], sourceOf(root));
+      expect(r.specs.map((x) => x.path)).toEqual(['src/__mocks__/mock.ts', 'src/__tests__/helper.ts']);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('configuration above a file first reached during the walk, written after the analysis began, is graph-inputs-changed', async () => {
+    const root = project({
+      'src/a.ts': 'export const a = 1;\n',
+      'src/lib/b.ts': "import { a } from '../a';\nexport const b = a;\n",
+      'src/lib/b.spec.ts': "import { b } from './b';\nvoid b;\n",
+    });
+    try {
+      buildFullIndex({ projectRoot: root });
+      const r = await analyze(root, ['src/a.ts'], mutating(sourceOf(root), () => write(root, 'src/lib/project.json', JSON.stringify({ name: 'late' }))));
+      expect(codes(r)).toContain('graph-inputs-changed');
+      expect(r.completeness.reasons.find((c) => c.code === 'graph-inputs-changed')!.detail).toContain('src/lib/project.json');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('a planned target that does not exist yet is input-not-in-graph, never "deleted in neither generation"', async () => {
+    const root = project(chain());
+    try {
+      buildFullIndex({ projectRoot: root });
+      const inspection = await inspectSharkcraft({ cwd: root });
+      const r = analyzeTestImpact(inspection, { files: ['src/planned.ts'], graph: sourceOf(root), planned: ['src/planned.ts'] });
+      expect(codes(r)).toEqual(['input-not-in-graph']);
+      expect(r.inputs).toEqual([{ path: 'src/planned.ts', state: 'added', inGraph: false }]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('alpha.33 test impact: the read-only (MCP) path', () => {
   function treeOf(dir: string): string[] {
     const out: string[] = [];

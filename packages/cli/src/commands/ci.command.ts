@@ -167,7 +167,7 @@ function buildSteps(inputs: IScaffoldInputs, t: ICiToolchain): IStep[] {
     steps.push({ name: 'Owners list', command: t.shrk(`owners list --json > owners.json`), artifact: 'owners.json' });
   }
   if (inputs.withTestImpact) {
-    steps.push({ name: 'Test impact', command: t.shrk(`tests impact --json > test-impact.json`), artifact: 'test-impact.json' });
+    steps.push({ name: 'Test impact', command: t.shrk(`tests impact --json > test-impact.json || test $? -eq 2`), artifact: 'test-impact.json' });
   }
   if (inputs.withDashboardE2e) {
     const e2e = t.script('test:e2e:dashboard');

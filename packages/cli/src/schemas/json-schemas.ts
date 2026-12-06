@@ -992,6 +992,8 @@ export const TestImpactSchema = {
                   'graph-inputs-changed',
                   'unclassified-test-candidates',
                   'no-inputs',
+                  'input-outside-workspace',
+                  'analysis-timed-out',
                 ],
               },
               detail: { type: 'string' },

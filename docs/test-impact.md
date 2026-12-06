@@ -17,11 +17,11 @@ The answer is `sharkcraft.test-impact/v2`. It replaces v1 (file-name guesses wit
   is `file-name`, completeness `partial` (`method-file-name`) and the verdict NOT VERIFIED.
 - **Test files are the graph's `test` tag** (`isTestPath` in the TypeScript extractor). A file the graph does not
   tag but whose name has `spec` or `test` as a dot- or dash-separated part, or that lies under an `e2e` directory,
-  is listed in `unclassifiedTestCandidates` and the result is `partial` (`unclassified-test-candidates`).
+  is listed in `unclassifiedTestCandidates` and the result is `partial` (`unclassified-test-candidates`). An input that looks like a test but is not tagged one is listed too (distance 0).
 - **The walk follows** value, type-only, dynamic `import()`, `require`, side-effect imports and `export … from`
   (`analysis.edgeKinds`, `followsTypeOnly`, `followsDynamic`). Distance is the number of edges from the input to the
   spec. A file reached from several inputs keeps its minimum distance, `via` is the smallest input path at that
-  distance and `viaCount` the number of inputs tied there.
+  distance and `viaCount` the number of distinct inputs tied there (each deleted input counts once however many paths it has; a live and a deleted input tie as two).
 - **Deleted inputs.** A deleted file is walked in the previous generation (the one the refresh started from) and
   continued in the current one from the files that still exist, keeping the distance already travelled. A spec whose
   shortest path used a previous-generation edge carries `historicalEdges: true`. A deleted file that is in neither
@@ -37,7 +37,7 @@ The answer is `sharkcraft.test-impact/v2`. It replaces v1 (file-name guesses wit
 |---|---|
 | `verdict` | `pass` only with `index.state` `current` or `refreshed` **and** completeness `complete`. Otherwise `not-verified` (exit 2). |
 | `completeness.status` | `complete`, `partial` (something was not walked or could not be trusted) or `none` (nothing could be analyzed: no inputs, every input outside the graph, or a configuration input changed). |
-| `completeness.reasons[].code` | `depth-limit`, `unresolved-input`, `input-not-in-graph`, `deleted-file-history-unavailable`, `changed-during-analysis`, `method-file-name`, `index-not-current`, `graph-inputs-changed`, `unclassified-test-candidates`, `no-inputs`. |
+| `completeness.reasons[].code` | `depth-limit`, `unresolved-input`, `input-not-in-graph`, `deleted-file-history-unavailable`, `changed-during-analysis`, `method-file-name`, `index-not-current`, `graph-inputs-changed`, `unclassified-test-candidates`, `no-inputs` (no input files were given: a contract addition to the plan's list), `input-outside-workspace` (an input resolves outside the root, by path or symlink; refused), `analysis-timed-out` (the second observation passed the read's deadline). |
 | `coverage` | The `IVerdictCoverage` behind a not-verified verdict: input files expected, examined, and which were not. |
 
 An empty selection with `complete` states an observation about static imports in the indexed generation. It never
@@ -71,8 +71,8 @@ command and never as a targeted one, or says "nothing to run" and why.
 
 ### Volatile fields
 
-Equal trees and an equal generation give byte-identical output once these are removed: `index.lastIndexedAt` and
-`index.reason`. (Later releases add `selection.id`, `createdAt` and report paths.) `shrk tests impact` run twice on
+Equal trees and an equal generation give byte-identical output once these are removed: `index.lastIndexedAt`,
+`index.reason` and `index.state` (a refresh in this run reports `refreshed`, the next run `current`). (Later releases add `selection.id`, `createdAt` and report paths.) `shrk tests impact` run twice on
 an unchanged tree prints the same bytes.
 
 ## Helpers

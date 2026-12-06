@@ -124,7 +124,7 @@ have to run on the CLI.
 |---|---|---|
 | `get_repo_area_map` | Area map (folders → kind / file count / boundary rule ids). | _none_ |
 | `get_impact_analysis` | Impact analysis v2 — direct + transitive dependents, risk + reasons, suggested commands. | `task?`, `files?`, `specifier?`, `planTargets?`, `maxDepth?`, `limit?` |
-| `get_test_impact` | Test impact analysis (likely / missing tests, package commands). | `task?`, `files?` |
+| `get_test_impact` | Test impact v2: specs the import graph reaches, impacted and test projects, `verdict` and `coverage`; read-only, never refreshes. | `files?`, `maxDepth?` |
 | `get_ownership` | Loaded ownership rules + sources. | _none_ |
 | `match_owners` | Match files against ownership rules. | `files` |
 | `get_policy_report` | Full policy engine report. | `planFile?`, `bundleId?`, `sessionId?` |

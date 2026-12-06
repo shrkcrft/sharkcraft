@@ -26,7 +26,9 @@ export const getTestImpactTool: IToolDefinition = {
     return {
       data: {
         ...result,
-        ...(result.verdict === 'pass'
+        // The index command is the remedy only when the index is the reason; a current index that gave a
+        // not-verified answer (an input outside the graph, a depth limit, unclassified candidates) needs none.
+        ...(result.index.state === 'current' || result.index.state === 'refreshed'
           ? {}
           : { nextCommand: result.index.state === 'stale' ? 'shrk graph index --changed' : 'shrk graph index' }),
       },

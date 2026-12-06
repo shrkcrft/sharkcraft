@@ -2,14 +2,14 @@ import { existsSync, lstatSync, realpathSync, statSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import type { IVerdictCoverage } from '@shrkcrft/core';
 import { resolveOwningProject } from '@shrkcrft/workspace';
-import { buildWorkspaceCommand } from './build-workspace-command.ts';
+import { resolveWorkspaceGates } from './resolve-workspace-gates.ts';
 import type { ISharkcraftInspection } from './sharkcraft-inspector.ts';
 import type {
   ITestImpactClosureEntry,
   ITestImpactGraphSource,
   ITestImpactIndex,
 } from './test-impact-graph-source.ts';
-import { WorkspaceCommandKind } from './workspace-command-kind.ts';
+import { WorkspaceGate } from './workspace-gate.ts';
 
 export const TEST_IMPACT_SCHEMA = 'sharkcraft.test-impact/v2';
 
@@ -39,6 +39,8 @@ export interface ITestImpactInput {
   graph?: ITestImpactGraphSource;
   /** What the caller knows about the index when it has no graph to hand over (missing, corrupt, timed out). */
   index?: ITestImpactIndex;
+  /** Inputs that are planned targets (not yet files): reported as not in the graph, never as deleted. */
+  planned?: readonly string[];
   /** Stop the walk at this depth; the result says so (`depth-limit`). */
   maxDepth?: number;
 }
@@ -182,6 +184,7 @@ export function analyzeTestImpact(inspection: ISharkcraftInspection, input: ITes
   };
   const index: ITestImpactIndex = graph?.index ?? input.index ?? { state: 'missing', behind: 0, lastIndexedAt: null };
   const projectOf = projectResolver(root);
+  const planned = new Set((input.planned ?? []).map((x) => nodePath.posix.normalize(x.replace(/\\/g, '/'))));
   const fileExists = (p: string): boolean => existsSync(nodePath.join(root, p));
   const isTest = (p: string): boolean => (graph ? graph.isTestFile(p) : /\.(?:test|spec)\.[jt]sx?$/.test(p));
 
@@ -202,15 +205,22 @@ export function analyzeTestImpact(inspection: ISharkcraftInspection, input: ITes
     const deletedRoots: string[] = [];
     for (const p of files) {
       const inGraph = graph.hasFile(p);
-      records.push({ path: p, state: !fileExists(p) ? 'deleted' : inGraph ? 'modified' : 'added', inGraph });
+      const missing = !fileExists(p);
+      const isPlanned = missing && !inGraph && planned.has(p);
+      records.push({ path: p, state: isPlanned ? 'added' : missing ? 'deleted' : inGraph ? 'modified' : 'added', inGraph });
       if (inGraph) currentRoots.push(p);
-      else if (!fileExists(p)) deletedRoots.push(p);
+      else if (isPlanned) {
+        unexamined.add(p);
+        add('input-not-in-graph', `${p} is a planned target that does not exist yet`);
+      } else if (missing) deletedRoots.push(p);
       else {
         unexamined.add(p);
         add('input-not-in-graph', `${p} is not a file of the indexed generation`);
       }
     }
     const rootSet = new Set(currentRoots);
+    const live = new Map<string, ITestImpactClosureEntry>();
+    const hist = new Map<string, { distance: number; roots: Set<string> }>();
     const historyGroups = new Map<string, { distance: number; via: string; paths: string[] }>();
 
     // The first observation of the analysis context, before the walk.
@@ -218,10 +228,13 @@ export function analyzeTestImpact(inspection: ISharkcraftInspection, input: ITes
     const depthLimited = new Set<string>();
     const walkOptions = maxDepth !== undefined ? { maxDepth } : {};
 
-    if (currentRoots.length > 0) {
-      const c = graph.closure(currentRoots, walkOptions);
+    // Two walks over the live inputs: from the files that are not specs, and from the specs, so a changed
+    // spec that imports another input is also reached (imports-changed) without being its own root.
+    for (const group of [currentRoots.filter((p) => !isTest(p)), currentRoots.filter((p) => isTest(p))]) {
+      if (group.length === 0) continue;
+      const c = graph.closure(group, walkOptions);
       if (c.depthLimited) depthLimited.add('current generation');
-      for (const [p, e] of c.reached) mergeInto(reached, p, e, false);
+      for (const [p, e] of c.reached) if (!rootSet.has(p) || isTest(p)) addLive(live, p, e);
     }
 
     if (deletedRoots.length > 0) {
@@ -245,24 +258,27 @@ export function analyzeTestImpact(inspection: ISharkcraftInspection, input: ITes
       }
       for (const p of afterHistory.keys()) unexamined.delete(p);
       for (const [p, importers] of afterHistory) {
-        for (const imp of importers) mergeInto(reached, imp, { distance: 1, via: p, viaCount: 1 }, true);
+        for (const imp of importers) addHist(hist, imp, 1, p);
         const key = `1\0${p}`;
         const g = historyGroups.get(key) ?? { distance: 1, via: p, paths: [] as string[] };
         g.paths.push(...importers);
         historyGroups.set(key, g);
       }
       if (history && found.length > 0) {
-        const old = history.closure(found, walkOptions);
-        if (old.depthLimited) depthLimited.add('previous generation');
-        // Continue in the current generation from the reached files that still
-        // exist, with the distance they already have.
-        for (const [p, e] of old.reached) {
-          if (!graph.hasFile(p) || rootSet.has(p)) continue;
-          mergeInto(reached, p, e, true);
-          const key = `${e.distance}\0${e.via}`;
-          const g = historyGroups.get(key) ?? { distance: e.distance, via: e.via, paths: [] };
-          g.paths.push(p);
-          historyGroups.set(key, g);
+        // One walk per deleted input, so every reach names the input it came from.
+        for (const root of found) {
+          const old = history.closure([root], walkOptions);
+          if (old.depthLimited) depthLimited.add('previous generation');
+          // Continue in the current generation from the reached files that still
+          // exist, with the distance they already have.
+          for (const [p, e] of old.reached) {
+            if (!graph.hasFile(p) || rootSet.has(p)) continue;
+            addHist(hist, p, e.distance, root);
+            const key = `${e.distance}\0${root}`;
+            const g = historyGroups.get(key) ?? { distance: e.distance, via: root, paths: [] };
+            g.paths.push(p);
+            historyGroups.set(key, g);
+          }
         }
       }
       {
@@ -277,11 +293,12 @@ export function analyzeTestImpact(inspection: ISharkcraftInspection, input: ITes
           if (cont.depthLimited) depthLimited.add('current generation, after the previous one');
           for (const [p, e] of cont.reached) {
             if (rootSet.has(p)) continue;
-            mergeInto(reached, p, { distance: g.distance + e.distance, via: g.via, viaCount: 1 }, true);
+            addHist(hist, p, g.distance + e.distance, g.via);
           }
         }
       }
     }
+    for (const [p, e] of finalizeReach(live, hist)) reached.set(p, e);
     if (depthLimited.size > 0) {
       add('depth-limit', `the walk stopped at depth ${maxDepth} (${[...depthLimited].sort(byCode).join('; ')})`);
     }
@@ -362,12 +379,18 @@ export function analyzeTestImpact(inspection: ISharkcraftInspection, input: ITes
     if (isTest(p) || !looksLikeTestFile(p)) continue;
     unclassified.push({ path: p, project: projectOf(p).name, distance: e.distance, via: e.via });
   }
+  // An input that looks like a test but is not tagged one is a candidate too (§14.4, extended to inputs).
+  for (const rec of records) {
+    if (rec.state !== 'deleted' && !isTest(rec.path) && looksLikeTestFile(rec.path)) {
+      unclassified.push({ path: rec.path, project: projectOf(rec.path).name, distance: 0, via: rec.path });
+    }
+  }
   unclassified.sort((a, b) => byCode(a.path, b.path));
   if (unclassified.length > 0) {
     const names = unclassified.map((u) => u.path);
     add(
       'unclassified-test-candidates',
-      `${unclassified.length} reached file(s) look like tests but are not tagged test: ${names.slice(0, 5).join(', ')}${names.length > 5 ? ', …' : ''}`,
+      `${unclassified.length} file(s) look like tests but are not tagged test: ${names.slice(0, 5).join(', ')}${names.length > 5 ? ', …' : ''}`,
     );
   }
 
@@ -453,26 +476,50 @@ export function analyzeTestImpact(inspection: ISharkcraftInspection, input: ITes
   };
 }
 
-/**
- * Fold one reach into a file's best: the smaller distance wins; at an equal
- * distance the smaller `via` and the tied count. A reach through the previous
- * generation is historical only when no current path is as short. Across a
- * continuation from the previous generation `viaCount` counts the tied inputs
- * the walks name (a lower bound when two continuations name one input).
- */
-function mergeInto(into: Map<string, IMergedEntry>, path: string, e: ITestImpactClosureEntry, historical: boolean): void {
+/** A reach from the live inputs: the smaller distance wins; at an equal distance the smaller `via` and the sum of the (disjoint) tied roots. */
+function addLive(into: Map<string, ITestImpactClosureEntry>, path: string, e: ITestImpactClosureEntry): void {
   const cur = into.get(path);
-  if (!cur || e.distance < cur.distance) {
-    into.set(path, { ...e, historical });
-    return;
+  if (!cur || e.distance < cur.distance) into.set(path, { ...e });
+  else if (e.distance === cur.distance) {
+    into.set(path, { distance: cur.distance, via: e.via < cur.via ? e.via : cur.via, viaCount: cur.viaCount + e.viaCount });
   }
-  if (e.distance > cur.distance) return;
-  into.set(path, {
-    distance: cur.distance,
-    via: e.via < cur.via ? e.via : cur.via,
-    viaCount: e.via === cur.via ? Math.max(cur.viaCount, e.viaCount) : cur.viaCount + e.viaCount,
-    historical: cur.historical && historical,
-  });
+}
+
+/** A reach through the previous generation, by the deleted input it came from; the roots at the shortest distance are kept as a set. */
+function addHist(into: Map<string, { distance: number; roots: Set<string> }>, path: string, distance: number, root: string): void {
+  const cur = into.get(path);
+  if (!cur || distance < cur.distance) into.set(path, { distance, roots: new Set([root]) });
+  else if (distance === cur.distance) cur.roots.add(root);
+}
+
+/**
+ * Combine the live reach and the historical reach. Live inputs and deleted
+ * inputs are different roots, so a tie counts both; each deleted root counts
+ * once however many paths it has. The reach is historical only when no live
+ * path is as short.
+ */
+function finalizeReach(
+  live: ReadonlyMap<string, ITestImpactClosureEntry>,
+  hist: ReadonlyMap<string, { distance: number; roots: Set<string> }>,
+): Map<string, IMergedEntry> {
+  const out = new Map<string, IMergedEntry>();
+  for (const p of new Set([...live.keys(), ...hist.keys()])) {
+    const l = live.get(p);
+    const h = hist.get(p);
+    const distance = Math.min(l?.distance ?? Infinity, h?.distance ?? Infinity);
+    const vias: string[] = [];
+    let count = 0;
+    if (l && l.distance === distance) {
+      vias.push(l.via);
+      count += l.viaCount;
+    }
+    if (h && h.distance === distance) {
+      vias.push(...h.roots);
+      count += h.roots.size;
+    }
+    out.set(p, { distance, via: vias.sort(byCode)[0]!, viaCount: count, historical: !(l && l.distance === distance) });
+  }
+  return out;
 }
 
 /** Inputs resolved against the root; one that leaves it (`..`, absolute elsewhere, or a symlink escape) is refused, not analyzed. */
@@ -565,8 +612,9 @@ function projectResolver(root: string): (path: string) => { name: string; root: 
 
 /** The repository's whole-suite test command, or why it has none. Never a targeted command. */
 export function wholeSuiteTestCommand(inspection: ISharkcraftInspection): { display?: string; nothingToRun?: string } {
-  const r = buildWorkspaceCommand(inspection.workspace, { kind: WorkspaceCommandKind.Script, name: 'test' });
-  return r.ok ? { display: r.command.display } : { nothingToRun: `nothing to run — ${r.refusal.reason}` };
+  const g = resolveWorkspaceGates(inspection.workspace, [WorkspaceGate.Test]);
+  const display = g.displays[0];
+  return display !== undefined ? { display } : { nothingToRun: g.nothingToRun[0] ?? 'test: nothing to run' };
 }
 
 /** A repository- or input-derived string made printable: control characters (newline, ESC, …) are written JSON-style, so no input can forge a line or an escape sequence. */
@@ -646,6 +694,10 @@ export function testImpactSummaryLines(r: ITestImpact, max: number): string[] {
   for (const s of r.specs.slice(0, max)) lines.push(`${q(s.path)} [${q(s.project)}]`);
   if (r.specs.length > max) lines.push(`… ${r.specs.length - max} more spec(s)`);
   for (const c of r.completeness.reasons.slice(0, max)) lines.push(`not complete — ${c.code}: ${q(c.detail)}`);
+  if (r.completeness.reasons.length > max) lines.push(`… ${r.completeness.reasons.length - max} more completeness reason(s)`);
+  if (r.completeness.status === 'complete' && r.specs.length === 0) {
+    lines.push('no spec imports the changed files in the graph as indexed; this is a static-import observation and never authorizes skipping verification');
+  }
   return lines;
 }
 

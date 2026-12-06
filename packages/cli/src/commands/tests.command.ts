@@ -61,7 +61,7 @@ function collectFiles(cwd: string, args: ParsedArgs): string[] {
 /** The input selectors `tests impact` / `tests missing` accept — at least one is required. */
 const TEST_SELECTORS: readonly string[] = ['files', 'since', 'staged', 'plan', 'bundle'];
 const TESTS_IMPACT_USAGE =
-  'shrk tests impact [--files a,b] [--since <ref>] [--staged] [--plan <plan>] [--bundle <id>] [--limit <n>] [--no-refresh] "<task>"';
+  'shrk tests impact [--files a,b] [--since <ref>] [--staged] [--plan <plan>] [--bundle <id>] [--limit <n>] [--no-refresh]';
 const TESTS_MISSING_USAGE =
   'shrk tests missing --files a,b | --since <ref> | --staged | --plan <plan> | --bundle <id> [--no-refresh]';
 
@@ -73,15 +73,13 @@ export const testsImpactCommand: ICommandHandler = {
   async run(args: ParsedArgs): Promise<number> {
     const noSelector = requireInputSelector(args, {
       flags: TEST_SELECTORS,
-      positional: true,
       usage: TESTS_IMPACT_USAGE,
     });
     if (noSelector !== null) return noSelector;
     const cwd = resolveCwd(args);
     const inspection = await inspectSharkcraft({ cwd });
-    const task = args.positional.join(' ').trim() || undefined;
     const files = collectFiles(cwd, args);
-    if (files.length === 0 && !task) return emptySelectionExit(flagBool(args, 'json'));
+    if (files.length === 0) return emptySelectionExit(flagBool(args, 'json'));
     const result = runTestImpact(args, cwd, inspection, files, { verb: 'tests impact' });
     const limitRaw = Number(flagString(args, 'limit') ?? '');
     const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.floor(limitRaw) : undefined;

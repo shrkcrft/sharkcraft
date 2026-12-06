@@ -848,7 +848,7 @@ async function bundleValidate(args: ParsedArgs): Promise<number> {
     try {
       const { analyzeTestImpactReadOnly } = await import('@shrkcrft/graph');
       const files = bundle.plans.flatMap((p) => p.expectedTargets);
-      const ti = analyzeTestImpactReadOnly(inspection, { files });
+      const ti = analyzeTestImpactReadOnly(inspection, { files, planned: files });
       // A NOT VERIFIED analysis never reads as passed, with or without --strict.
       void strict;
       commandsRun.push({

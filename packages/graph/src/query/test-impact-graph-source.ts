@@ -341,7 +341,7 @@ function writtenAfter(abs: string, ms: number): boolean {
   if (!existsSync(abs)) return false;
   try {
     const st = statSync(abs);
-    return st.mtimeMs > ms || st.ctimeMs > ms;
+    return st.mtimeMs >= ms || st.ctimeMs >= ms;
   } catch {
     return false;
   }
