@@ -100,4 +100,4 @@ the index is NOT VERIFIED, with `nextCommand`.
 
 The number of input files is **not capped**. Measured on the NGE worktree: 20,000 inputs take 1.6 s; 100,000 nonexistent inputs take 5.1 s and a response of about 24 MB. Unresolved-import lookups are by specifier stem, so the cost is linear in the inputs. A caller that wants a bound passes fewer files; the read's deadline still ends the second observation (`analysis-timed-out`).
 
-A symbolic link to a directory already walked (by real path) is not followed, so a file reachable only through such a link is listed once, under its real path.
+Symbolic links to directories are followed after the real tree has been walked, and each directory is walked once by its real path: a file that has a real path in the tree is listed once, under that path; a link adds only directories the real tree does not reach (listed under the link path).

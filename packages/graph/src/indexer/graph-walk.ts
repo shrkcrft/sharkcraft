@@ -18,11 +18,22 @@ export function walkGraphSources(
 ): boolean {
   // Each frame carries the real path of its directory.
   const stack: IWalkFrame[] = [{ dir: projectRoot, real: realOrSelf(projectRoot) }];
-  // Real paths of every directory pushed so far: a link into one of them is not followed again.
+  // Real paths of every directory walked so far: a directory is walked once.
   const visited = new Set<string>([stack[0]!.real]);
+  // Symbolic links to directories wait until the real tree is walked, so a directory
+  // that has a real path in the tree is listed under it, and a link adds only what the
+  // real tree does not reach (links into each other cannot multiply into phantom files).
+  const pendingLinks: IWalkFrame[] = [];
   let count = 0;
-  while (stack.length > 0) {
+  while (stack.length > 0 || pendingLinks.length > 0) {
     checkGraphDeadline(options.deadline, 'freshness walk');
+    if (stack.length === 0) {
+      const link = pendingLinks.shift()!;
+      if (visited.has(link.real)) continue;
+      visited.add(link.real);
+      stack.push(link);
+      continue;
+    }
     const frame = stack.pop()!;
     const dir = frame.dir;
     let entries: Dirent[];
@@ -49,12 +60,14 @@ export function walkGraphSources(
         isFile = st.isFile();
       }
       if (isDir) {
-        // A symbolic link into a directory already walked (by real path) is not followed:
-        // links into each other would otherwise multiply into phantom files without end.
         const linked = !ent.isDirectory();
         const real = linked ? realOrNull(full) : nodePath.join(frame.real, name);
         if (real === null) continue;
-        if (linked && visited.has(real)) continue;
+        if (linked) {
+          pendingLinks.push({ dir: full, real });
+          continue;
+        }
+        if (visited.has(real)) continue;
         visited.add(real);
         stack.push({ dir: full, real });
         continue;

@@ -953,6 +953,35 @@ describe('alpha.33 WP4 symlinks', () => {
     }
   });
 
+  test('a directory with a real path in the tree is listed once, under that path, whatever the walk order', () => {
+    // `a/link` sorts and walks before `z/real`: the link is deferred, so `z/real` is listed by its real path only.
+    const root = project({ 'z/real/f.ts': 'export const f = 1;\n', 'a/keep.ts': 'export const k = 1;\n' });
+    try {
+      symlinkSync('../z/real', join(root, 'a/link'));
+      const seen: string[] = [];
+      walkGraphSources(root, {}, (_a, rel) => seen.push(rel));
+      expect(seen.filter((p) => p.endsWith('f.ts'))).toEqual(['z/real/f.ts']);
+      expect(seen).toContain('a/keep.ts');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('a link to a directory outside the real tree is still walked (under the link path)', () => {
+    const outside = mkdtempSync(join(tmpdir(), 'shrk-a33-linked-'));
+    const root = project({ 'src/a.ts': 'export const a = 1;\n' });
+    try {
+      writeFileSync(join(outside, 'o.ts'), 'export const o = 1;\n');
+      symlinkSync(outside, join(root, 'vendored'));
+      const seen: string[] = [];
+      walkGraphSources(root, {}, (_a, rel) => seen.push(rel));
+      expect(seen).toContain('vendored/o.ts');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
   test('a spec reached through a symlinked directory that leaves the root is not selected, by a named reason', async () => {
     const outside = mkdtempSync(join(tmpdir(), 'shrk-a33-ext-'));
     const root = project({ 'src/a.ts': 'export const a = 1;\n', 'src/in.spec.ts': "import { a } from './a';\nvoid a;\n" });
