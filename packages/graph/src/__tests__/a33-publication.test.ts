@@ -80,7 +80,10 @@ describe('alpha.33 publication protocol', () => {
     const root = tmp('shrk-a33-pub-');
     const out = join(root, 'outcomes.jsonl');
     try {
-      await runChildren([0, 1, 2, 3].map((k) => ['publish', root, '12', out, String(3 + k * 10)]));
+      const codes = await runChildren([0, 1, 2, 3].map((k) => ['publish', root, '12', out, String(3 + k * 10)]));
+      // Every writer finished cleanly: publishing or losing, never crashing.
+      expect(codes).toEqual([0, 0, 0, 0]);
+      expect(lines(out).length).toBe(48);
       const rows = lines(out);
       const published = rows.filter((r) => r['outcome'] === 'published').map((r) => r['seq'] as number);
       expect(published.length).toBeGreaterThan(0);
@@ -195,10 +198,11 @@ describe('alpha.33 publication protocol', () => {
     try {
       publish(new GraphStore(root), 5);
       const outs = [0, 1, 2].map((i) => join(root, `reader-${i}.json`));
-      await runChildren([
+      const codes = await runChildren([
         ['publish', root, '40', join(root, 'pub.jsonl'), '4'],
         ...outs.map((o) => ['read', root, '4000', o]),
       ]);
+      expect(codes).toEqual([0, 0, 0, 0]);
       for (const o of outs) {
         const r = JSON.parse(readFileSync(o, 'utf8'));
         expect(r.mixed).toBe(0);
@@ -251,7 +255,8 @@ describe('alpha.33 writer lock (efficiency only)', () => {
         join(root, '.sharkcraft', 'graph', 'writer.lock'),
         JSON.stringify({ pid: 2147483646, startTime: 'never', nonce: 'dead', command: 'dead', createdAt: 'x' }),
       );
-      await runChildren(Array.from({ length: 8 }, () => ['lock', root, '120', out, '30000']));
+      const codes = await runChildren(Array.from({ length: 8 }, () => ['lock', root, '120', out, '30000']));
+      expect(codes.every((c) => c === 0)).toBe(true);
       const held = lines(out).filter((r) => r['outcome'] === 'held') as Array<{ start: number; end: number }>;
       expect(held.length).toBe(8);
       held.sort((a, b) => a.start - b.start);

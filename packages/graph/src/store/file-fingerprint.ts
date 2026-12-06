@@ -78,6 +78,8 @@ function fingerprintFromStat(
   };
 }
 
+const RACY_WINDOW_MS = 2000;
+
 /**
  * THE trust rule: a stored fingerprint describes the file on disk without
  * reading it only when modification time, change time (ns), size and inode all
@@ -86,7 +88,12 @@ function fingerprintFromStat(
  * moved) — must be hashed. A fingerprint written before these fields existed
  * is never trusted.
  */
-export function isFingerprintStatTrusted(st: BigIntStats, fp: IFileFingerprint): boolean {
+export function isFingerprintStatTrusted(st: BigIntStats, fp: IFileFingerprint, indexedAtMs?: number): boolean {
+  // Racily clean (as git calls it): a file modified within the filesystem's
+  // clock tick of when the index was written can be rewritten with the same
+  // size and stat values; such a file is always hashed. 2 s covers the
+  // coarsest common timestamp granularity.
+  if (indexedAtMs !== undefined && fp.mtime >= indexedAtMs - RACY_WINDOW_MS) return false;
   return (
     typeof fp.ctimeNs === 'string' &&
     st.mtimeNs.toString() === fp.mtimeNs &&

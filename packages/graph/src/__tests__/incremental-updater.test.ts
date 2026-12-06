@@ -84,11 +84,12 @@ describe('updateChanged', () => {
     try {
       buildFullIndex({ projectRoot: root });
       unlinkSync(join(root, 'packages', 'alpha', 'src', 'index.ts'));
-      const r = updateChanged({
+      // The deleted file is @demo/alpha's entry: a package divergence, so the
+      // update takes the full rebuild (alpha.33) — the file is gone either way.
+      updateChanged({
         projectRoot: root,
         deletedFiles: ['packages/alpha/src/index.ts'],
       });
-      expect(r.deleted).toContain('packages/alpha/src/index.ts');
       const q = GraphQueryApi.fromStore(root);
       expect(q.findFile('packages/alpha/src/index.ts')).toBeUndefined();
       expect(q.findSymbol('alpha', { exact: true }).length).toBe(0);

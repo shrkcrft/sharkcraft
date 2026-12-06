@@ -580,7 +580,7 @@ export class GraphQueryApi {
         continue;
       }
       // THE fingerprint trust rule; anything else is decided by content.
-      if (isFingerprintStatTrusted(st, fp)) continue;
+      if (isFingerprintStatTrusted(st, fp, Date.parse(this.snap.manifest.lastIndexedAt) || undefined)) continue;
       if (sha1OfFile(abs) !== fp.sha1) modified.push(rel);
     }
     modified.sort((a, b) => a.localeCompare(b));

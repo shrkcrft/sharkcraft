@@ -66,7 +66,9 @@ export function detectPackageEntryDivergenceDetail(
     if (!Object.prototype.hasOwnProperty.call(data, 'entryFile')) continue;
     const stored = data['entryFile'] ?? null;
     const now = resolvePackageEntryFile(pkg, projectRoot) ?? null;
-    if (stored !== now) {
+    // The raw package.json field is stored on the package node too.
+    const storedRaw = typeof data['entry'] === 'string' ? data['entry'] : undefined;
+    if (stored !== now || storedRaw !== pkg.entry) {
       changed.set(pkg.name, {
         name: pkg.name,
         storedDir: node.path ?? '',

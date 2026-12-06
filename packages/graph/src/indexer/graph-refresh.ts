@@ -143,8 +143,9 @@ export function refreshGraphIndex(req: IGraphRefreshRequest): IGraphRefreshResul
 
   let freshness: IGraphFreshness | undefined;
   const measure = (at: IGenerationRef): IGraphFreshness | undefined => {
-    if (req.explicit) return undefined;
-    const f = detectGraphFreshness(req.projectRoot, { generation: at, deadline });
+    // Explicit paths replace the file walk, never the configuration check: a
+    // generation must not be stamped with a configuration it did not apply.
+    const f = detectGraphFreshness(req.projectRoot, { generation: at, deadline, configOnly: req.explicit !== undefined });
     mark('freshness');
     return f;
   };
@@ -160,13 +161,17 @@ export function refreshGraphIndex(req: IGraphRefreshRequest): IGraphRefreshResul
     }
     return locked(store, req, t0, (writerBase) => fullBuild(store, req, writerBase, mark), result);
   }
-  if (freshness && graphFreshnessBehind(freshness) === 0) {
+  if (!req.explicit && freshness && graphFreshnessBehind(freshness) === 0) {
     return result(GraphIndexState.Current, { generation: ref, freshness });
   }
   const needsFull = (f: IGraphFreshness | undefined): boolean =>
     f !== undefined && (f.packagesChanged.length > 0 || (f.configChanged?.length ?? 0) > 0);
   const driftOf = (f: IGraphFreshness | undefined): number =>
-    f ? f.modified.length + f.added.length + f.deleted.length : (req.explicit?.changed.length ?? 0) + (req.explicit?.deleted.length ?? 0);
+    req.explicit
+      ? req.explicit.changed.length + req.explicit.deleted.length
+      : f
+        ? f.modified.length + f.added.length + f.deleted.length + (f.assetsChanged?.length ?? 0)
+        : 0;
   if (req.mode === GraphRefreshMode.Read) {
     if (needsFull(freshness)) {
       return result(GraphIndexState.Stale, {
@@ -207,7 +212,7 @@ export function refreshGraphIndex(req: IGraphRefreshRequest): IGraphRefreshResul
     if (cur && cur.id !== ref.id) {
       ref = cur;
       freshness = measure(ref);
-      if (freshness && graphFreshnessBehind(freshness) === 0) {
+      if (!req.explicit && freshness && graphFreshnessBehind(freshness) === 0) {
         return result(GraphIndexState.Current, { generation: ref, freshness });
       }
     }

@@ -63,4 +63,11 @@ export interface IGraphManifest {
    * resolve differently, so the index needs a full rebuild.
    */
   tsconfigPathsDigest?: string;
+  /**
+   * Every relative asset import's file (`./x.json`) with whether it existed
+   * when the generation was built. Assets are not graph sources, so freshness
+   * re-checks these: one appearing or disappearing changes an import between
+   * `asset:` and `unresolved:`.
+   */
+  assetProbes?: Readonly<Record<string, boolean>>;
 }

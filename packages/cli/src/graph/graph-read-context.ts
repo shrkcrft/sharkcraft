@@ -8,6 +8,9 @@ import {
   graphFreshnessRemedy,
   type IGraphFreshness,
   type IGraphRefreshResult,
+  type IGraphSnapshot,
+  type IGenerationRef,
+  isGraphDeadlineExceeded,
   isGraphStoreCorruptError,
   refreshGraphIndex,
 } from '@shrkcrft/graph';
@@ -77,18 +80,11 @@ export function openGraphForRead(
     flagBool(args, 'no-refresh') || (process.env['SHRK_GRAPH_NO_REFRESH'] ?? '').trim().length > 0;
   try {
     if (noRefresh) return openWithoutRefresh(cwd, wantJson);
-    const budget = Number(process.env['SHRK_GRAPH_READ_BUDGET_MS'] ?? '') || READ_BUDGET_MS;
-    // In a fresh CLI process the budget counts from process start (start-up is
-    // part of T1); in a long-lived process (watch mode, an embedding caller,
-    // a test runner) it counts from this call.
-    const now = Date.now();
-    const origin = performance.timeOrigin;
-    const started = Number.isFinite(origin) && now - origin < FRESH_PROCESS_MS ? origin : now;
     const r = refreshGraphIndex({
       projectRoot: cwd,
       mode: GraphRefreshMode.Read,
       command: `graph ${verb}`,
-      deadline: started + budget - QUERY_RESERVE_MS,
+      deadline: readDeadline(),
       keepSnapshot: true,
     });
     return fromRefresh(r, cwd, wantJson);
@@ -111,7 +107,9 @@ function fromRefresh(r: IGraphRefreshResult, cwd: string, wantJson: boolean): IG
     return undefined;
   }
   const store = new GraphStore(cwd);
-  const api = new GraphQueryApi(r.snapshot ?? store.loadGeneration(r.generation));
+  const snapshot = r.snapshot ?? loadPinned(store, r.generation, wantJson);
+  if (!snapshot) return undefined;
+  const api = new GraphQueryApi(snapshot);
   const answeredCurrent =
     r.state === GraphIndexState.Current || r.state === GraphIndexState.Refreshed || r.state === GraphIndexState.Rebuilt;
   if (r.state === GraphIndexState.Refreshed) {
@@ -138,24 +136,64 @@ function openWithoutRefresh(cwd: string, wantJson: boolean): IGraphReadContext |
     emitUnusable(wantJson, 'missing', MISSING_HINT);
     return undefined;
   }
-  // Freshness is measured against the generation that is then loaded.
-  const f: IGraphFreshness = detectGraphFreshness(cwd, { generation: ref });
-  const api = new GraphQueryApi(store.loadGeneration(ref));
-  const behind = f.hasIndex ? graphFreshnessBehind(f) : 0;
-  const verified = f.hasIndex && behind === 0;
+  // Freshness is measured against the generation that is then loaded, within
+  // the same budget as a refreshing read.
+  let f: IGraphFreshness | undefined;
+  try {
+    f = detectGraphFreshness(cwd, { generation: ref, deadline: readDeadline() });
+  } catch (err) {
+    if (!isGraphDeadlineExceeded(err)) throw err;
+  }
+  const snapshot = loadPinned(store, ref, wantJson);
+  if (!snapshot) return undefined;
+  const api = new GraphQueryApi(snapshot);
+  const behind = f?.hasIndex ? graphFreshnessBehind(f) : 0;
+  const verified = f !== undefined && f.hasIndex && behind === 0;
   const index: IGraphIndexReport = {
     state: verified ? GraphIndexState.Current : 'unchecked-stale',
     generation: ref.seq,
     behind,
     ...(!verified
       ? {
-          reason: f.hasIndex ? 'refresh disabled (--no-refresh / SHRK_GRAPH_NO_REFRESH)' : (f.unreadable ?? 'not measurable'),
-          nextCommand: graphFreshnessRemedy(f),
+          reason:
+            f === undefined
+              ? 'freshness was not measured within the read budget'
+              : f.hasIndex
+                ? 'refresh disabled (--no-refresh / SHRK_GRAPH_NO_REFRESH)'
+                : (f.unreadable ?? 'not measurable'),
+          nextCommand: f ? graphFreshnessRemedy(f) : 'shrk graph index --changed',
         }
       : {}),
   };
   if (!verified) noticeNotVerified(index);
   return context(api, verified, index);
+}
+
+/**
+ * The read's deadline: T1 from process start in a fresh CLI process (start-up
+ * is part of T1); from this call in a long-lived process (watch mode, an
+ * embedding caller, a test runner).
+ */
+function readDeadline(): number {
+  const budget = Number(process.env['SHRK_GRAPH_READ_BUDGET_MS'] ?? '') || READ_BUDGET_MS;
+  const now = Date.now();
+  const origin = performance.timeOrigin;
+  const started = Number.isFinite(origin) && now - origin < FRESH_PROCESS_MS ? origin : now;
+  return started + budget - QUERY_RESERVE_MS;
+}
+
+/**
+ * Load the pinned generation. One pruned while it is read (three newer ones
+ * were published meanwhile) is not answered from at all.
+ */
+function loadPinned(store: GraphStore, ref: IGenerationRef, wantJson: boolean): IGraphSnapshot | undefined {
+  try {
+    return store.loadGeneration(ref);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+    emitUnusable(wantJson, 'corrupt', 'the code-graph index changed while it was read — run the command again.');
+    return undefined;
+  }
 }
 
 function context(api: GraphQueryApi, verified: boolean, index: IGraphIndexReport): IGraphReadContext {

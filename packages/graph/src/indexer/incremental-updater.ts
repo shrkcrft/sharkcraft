@@ -1,3 +1,4 @@
+import { statSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import type { IVerdictCoverage } from '@shrkcrft/core';
 import { runGitLines } from '@shrkcrft/shared';
@@ -102,6 +103,12 @@ export interface IGraphFreshness {
   manifestPath?: string;
   /** Why the stored index could not be measured (`hasIndex: false` with a store present). */
   unreadable?: string;
+  /**
+   * Asset files a relative import names (`./x.json`) that appeared or
+   * disappeared since the index: such an import changes between `asset:` and
+   * `unresolved:`. Behind; an incremental refresh re-checks them.
+   */
+  assetsChanged?: readonly string[];
 }
 
 /**
@@ -111,7 +118,12 @@ export interface IGraphFreshness {
  */
 export function graphFreshnessBehind(f: IGraphFreshness): number {
   return (
-    f.modified.length + f.added.length + f.deleted.length + f.packagesChanged.length + (f.configChanged?.length ?? 0)
+    f.modified.length +
+    f.added.length +
+    f.deleted.length +
+    f.packagesChanged.length +
+    (f.configChanged?.length ?? 0) +
+    (f.assetsChanged?.length ?? 0)
   );
 }
 
@@ -155,6 +167,7 @@ export function graphFreshnessCoverage(f: IGraphFreshness, subject?: string): IV
     ...f.deleted,
     ...f.packagesChanged.map((p) => `package ${p}`),
     ...(f.configChanged ?? []).map((c) => `configuration: ${c}`),
+    ...(f.assetsChanged ?? []).map((a) => `asset ${a}`),
   ];
   return {
     unit: 'files',
@@ -182,7 +195,7 @@ export function graphFreshnessCoverage(f: IGraphFreshness, subject?: string): IV
  */
 export function detectGraphFreshness(
   projectRoot: string,
-  options: { generation?: IGenerationRef; deadline?: GraphDeadline } = {},
+  options: { generation?: IGenerationRef; deadline?: GraphDeadline; configOnly?: boolean } = {},
 ): IGraphFreshness {
   const none = (unreadable?: string): IGraphFreshness => ({
     hasIndex: false,
@@ -219,21 +232,30 @@ export function detectGraphFreshness(
   const modified: string[] = [];
   const added: string[] = [];
   const touched: string[] = [];
-  walkGraphSources(projectRoot, { deadline: options.deadline }, (abs, rel, st) => {
-    seen.add(rel);
-    const old = fingerprints.get(rel);
-    if (!old) {
-      added.push(rel);
-      return;
-    }
-    if (isFingerprintStatTrusted(st, old)) return;
-    const sha1 = sha1OfFile(abs);
-    if (sha1 === old.sha1) touched.push(rel);
-    else modified.push(rel);
-  });
-  checkGraphDeadline(options.deadline, 'freshness walk');
   const deleted: string[] = [];
-  for (const path of fingerprints.keys()) if (!seen.has(path)) deleted.push(path);
+  const indexedAtMs = Date.parse(manifest.lastIndexedAt);
+  // `configOnly`: the configuration inputs alone (an explicit-paths refresh
+  // still must not stamp a configuration it did not apply).
+  if (!options.configOnly) {
+    walkGraphSources(projectRoot, { deadline: options.deadline }, (abs, rel, st) => {
+      seen.add(rel);
+      const old = fingerprints.get(rel);
+      if (!old) {
+        added.push(rel);
+        return;
+      }
+      if (isFingerprintStatTrusted(st, old, Number.isFinite(indexedAtMs) ? indexedAtMs : undefined)) return;
+      const sha1 = sha1OfFile(abs);
+      if (sha1 === old.sha1) touched.push(rel);
+      else modified.push(rel);
+    });
+    checkGraphDeadline(options.deadline, 'freshness walk');
+    for (const path of fingerprints.keys()) if (!seen.has(path)) deleted.push(path);
+  }
+  const assetsChanged: string[] = [];
+  for (const [path, existed] of Object.entries(manifest.assetProbes ?? {})) {
+    if (isRegularFileAt(nodePath.join(projectRoot, path)) !== existed) assetsChanged.push(path);
+  }
   const byCode = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
   modified.sort(byCode);
   added.sort(byCode);
@@ -253,9 +275,18 @@ export function detectGraphFreshness(
     indexedFiles: fingerprints.size,
     configChanged,
     touched,
+    assetsChanged,
     generation: ref,
     manifestPath: nodePath.join(ref.dir, 'meta.json'),
   };
+}
+
+function isRegularFileAt(p: string): boolean {
+  try {
+    return statSync(p).isFile();
+  } catch {
+    return false;
+  }
 }
 
 /**

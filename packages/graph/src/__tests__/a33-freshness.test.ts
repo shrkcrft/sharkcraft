@@ -16,6 +16,7 @@ import { buildFullIndex } from '../indexer/index-builder.ts';
 import { detectGraphFreshness, graphFreshnessBehind, graphFreshnessRemedy } from '../indexer/incremental-updater.ts';
 import { GraphIndexState, GraphRefreshMode, refreshGraphIndex } from '../indexer/graph-refresh.ts';
 import { GraphStore } from '../store/graph-store.ts';
+import { isFingerprintStatTrusted } from '../store/file-fingerprint.ts';
 
 /**
  * alpha.33 WP1 — freshness (G1 §4; §21.2, V1.11, V12.13, W3) and the
@@ -199,6 +200,102 @@ describe('alpha.33 deadline (V1.7, V16.1)', () => {
       const r = refreshGraphIndex({ projectRoot: root, mode: GraphRefreshMode.Read, command: 'test', readDriftLimit: 1 });
       expect(r.state).toBe(GraphIndexState.Stale);
       expect(r.reason).toContain('shrk graph index --changed');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('alpha.33 correctness review fixes', () => {
+  test('B3: an asset appearing with no source change is behind, and the refresh equals a full build', () => {
+    const root = project({ 'src/use.ts': "import cfg from './cfg.json';\nexport const c = cfg;\n" });
+    try {
+      buildFullIndex({ projectRoot: root });
+      writeFileSync(join(root, 'src/cfg.json'), '{}\n');
+      const f = detectGraphFreshness(root);
+      expect(f.assetsChanged).toEqual(['src/cfg.json']);
+      expect(graphFreshnessBehind(f)).toBe(1);
+      const r = refreshGraphIndex({ projectRoot: root, mode: GraphRefreshMode.Read, command: 'test' });
+      expect(r.state).toBe(GraphIndexState.Refreshed);
+      const snap = new GraphStore(root).loadSnapshot();
+      expect([...snap.edges.values()].some((e) => e.to === 'asset:./cfg.json')).toBe(true);
+      expect(graphFreshnessBehind(detectGraphFreshness(root))).toBe(0);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('B2: explicit paths after an alias change take the full build, never stamp the new configuration', () => {
+    const root = project({
+      'libs/one/src/index.ts': 'export const v = 1;\n',
+      'libs/two/src/index.ts': 'export const v = 2;\n',
+      'src/use.ts': "import { v } from '@lib/one';\nexport const u = v;\n",
+      'src/other.ts': 'export const o = 1;\n',
+    });
+    try {
+      buildFullIndex({ projectRoot: root });
+      writeFileSync(join(root, 'tsconfig.json'), JSON.stringify({ compilerOptions: { baseUrl: '.', paths: { '@lib/one': ['libs/two/src/index.ts'] } } }));
+      writeFileSync(join(root, 'src/other.ts'), 'export const o = 2;\n');
+      const r = refreshGraphIndex({
+        projectRoot: root,
+        mode: GraphRefreshMode.Changed,
+        command: 'test',
+        explicit: { changed: ['src/other.ts'], deleted: [] },
+      });
+      expect(r.state).toBe(GraphIndexState.Rebuilt);
+      const snap = new GraphStore(root).loadSnapshot();
+      expect([...snap.edges.values()].some((e) => e.from === 'file:src/use.ts' && e.to === 'file:libs/two/src/index.ts')).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('N5: a package.json main change that resolves to the same file is still a package divergence', () => {
+    const root = project({
+      'package.json': JSON.stringify({ name: 'demo', private: true, workspaces: ['packages/*'] }),
+      'packages/p/package.json': JSON.stringify({ name: '@demo/p', main: 'dist/index.js' }),
+      'packages/p/src/index.ts': 'export const a = 1;\n',
+    });
+    try {
+      buildFullIndex({ projectRoot: root });
+      writeFileSync(join(root, 'packages/p/package.json'), JSON.stringify({ name: '@demo/p', main: 'build/index.js' }));
+      expect(detectGraphFreshness(root).packagesChanged).toEqual(['@demo/p']);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('B4: a generation missing a store file is never loaded as a smaller graph', () => {
+    const root = project({ 'src/a.ts': 'export const a = 1;\n', 'src/b.ts': "import { a } from './a';\nexport const b = a;\n" });
+    try {
+      buildFullIndex({ projectRoot: root });
+      const store = new GraphStore(root);
+      const ref = store.current()!;
+      rmSync(join(ref.dir, 'edges', 'imports-file.jsonl'));
+      let err: unknown;
+      try {
+        store.loadGeneration(ref);
+      } catch (e) {
+        err = e;
+      }
+      expect((err as NodeJS.ErrnoException).code).toBe('ENOENT');
+      expect(() => store.loadSnapshot()).toThrow(/removed while it was read/);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('N7: a file fingerprinted within the racy window of the index time is never trusted by stat', () => {
+    const root = project({ 'src/a.ts': 'export const a = 1;\n' });
+    try {
+      buildFullIndex({ projectRoot: root });
+      const store = new GraphStore(root);
+      const ref = store.current()!;
+      const fp = store.readFingerprints(ref).get('src/a.ts')!;
+      const st = statSync(join(root, 'src/a.ts'), { bigint: true });
+      expect(isFingerprintStatTrusted(st, fp)).toBe(true);
+      expect(isFingerprintStatTrusted(st, fp, fp.mtime + 500)).toBe(false);
+      expect(isFingerprintStatTrusted(st, fp, fp.mtime + 10_000)).toBe(true);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

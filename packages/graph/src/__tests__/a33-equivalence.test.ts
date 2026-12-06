@@ -395,7 +395,7 @@ describe('alpha.33 incremental ≡ full build', () => {
       const r = refresh(root);
       expect(r.state).toBe(GraphIndexState.Refreshed);
       // The barrel re-resolves its import of './gone'; no consumer is re-read.
-      expect(r.restitched).toEqual([]);
+      expect(r.restitched).toEqual(['src/lib/index.ts']);
       expect(diffAgainstFull(root)).toEqual([]);
     } finally {
       rmSync(root, { recursive: true, force: true });

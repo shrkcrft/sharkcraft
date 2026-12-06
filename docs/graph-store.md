@@ -39,6 +39,19 @@ rewrite of one directory).
 - **Durability:** consistency is guaranteed across a killed process, not
   across an operating-system crash or power loss (no `fsync`). An unreadable
   generation is reported corrupt; `shrk graph index` rebuilds.
+- **Safety:** nothing is written or removed through a symbolic link — `.sharkcraft`,
+  `.sharkcraft/graph` and its `pointers/`, `generations/` and `building/` must be
+  real directories, or writers refuse (a read then answers NOT VERIFIED with the
+  reason). A publication is never undone: pruning and sealing after the pointer
+  link are best effort and retried by the next writer.
+- **Process identity** is the pid plus the start time `ps` reports under a fixed
+  locale and time zone. A pid that runs but `ps` cannot show (another pid
+  namespace, a `ps` without `lstart`) is *unknown* and counts as alive.
+- **A malformed pointer** makes reads report the store corrupt; `shrk graph index`
+  publishes above it (by sequence number, without reading it) and recovers.
+- **Recovery:** the store is a cache. Deleting `.sharkcraft/graph/` and running
+  `shrk graph index` always recovers, e.g. from a writer record that can never be
+  proven dead (a lock-timeout message names the record).
 - A store written before alpha.33 (a top-level `meta.json`) is never read:
   there is no index until `shrk graph index` runs, and the first publication
   removes the old files. `shrk doctor` reports the old layout.
@@ -55,12 +68,20 @@ is given) against the working tree. It reads only that generation's
   unprivileged process can set it back, so a same-size edit with a restored
   modification time, or a file replaced by another, is seen. Limits: a
   filesystem without a change time, and a clock reset by a privileged process.
+- A file modified within 2 s of the time its generation was written is never
+  trusted by stat (racily clean, as git calls it): a same-size rewrite within one
+  coarse filesystem clock tick could leave every stat value equal.
+- **Assets** (`./x.json`, `./a.css`) are not graph sources, but whether one exists
+  decides whether an import is `asset:` or `unresolved:`. Each generation records
+  every relative asset import's file and whether it existed (`assetProbes` in the
+  manifest); one that appeared or disappeared is `assetsChanged`, and behind.
 - A file whose stat changed but whose content did not is `touched`: not
   behind; its fingerprint is renewed by the next real publication.
 - **Configuration** is compared by what the resolver reads, not by file bytes:
   the tsconfig path aliases (`baseUrl` and every alias, from
   `tsconfig.base.json` and `tsconfig.json`; `extends` is not followed) and
-  each workspace package's name, directory and resolved entry. A change is
+  each workspace package's name, directory, `package.json` entry field and
+  resolved entry. A change is
   `configChanged` / `packagesChanged`, and only a full `shrk graph index`
   re-resolves every import.
 - Resolution can only see files on disk: a resolution target inside a
@@ -75,14 +96,19 @@ refresh, `shrk graph index --changed` (also `--since`, `--watch`) and
 
 - **Nothing changed:** nothing is written — no lock, no pointer, no generation.
 - **Incremental:** cost follows the change, not the store size. Besides the
-  changed files, exactly the files whose stored edges can now be wrong are
-  re-processed: imports an added or deleted file can re-resolve (a new `foo.ts`
-  shadowing `foo/index.ts`, a deletion handing an import back, a `.js`
-  specifier gaining its TypeScript source), every import recorded unresolved or
-  as an asset, and the importers of a file whose export surface changed (its
-  symbols, default-export name or re-exports), transitively through the
-  barrels that re-export it. The result equals a full build of the same tree,
-  row for row.
+  changed files, the files whose stored edges can now be wrong are re-read:
+  imports an added or deleted file can re-resolve (a new `foo.ts` shadowing
+  `foo/index.ts`, a deletion handing an import back, a `.js` specifier gaining
+  its TypeScript source), every import recorded unresolved or as an asset, and
+  the importers of a file whose default-export name changed. Reference edges of
+  other files whose barrel chain changed (a file whose symbols or re-exports
+  changed, and every barrel re-exporting it) are re-targeted in place from the
+  targets they were stitched to (`via`), through the same rewrite rule. The
+  result equals a full build of the same tree, row for row. Explicitly listed
+  paths (`--since`) update those files only; an unlisted edit is reported by
+  the next freshness check, never read behind the caller's back. The
+  configuration is checked on every path: an explicit-paths refresh after a
+  configuration change takes the full build.
 - **Full:** `shrk graph index`; also `--changed` after a configuration change
   or past the crossover drift size.
 - **Read verbs** (`search`, `context`, `impact`, `hubs`, `importers`,
@@ -95,7 +121,11 @@ refresh, `shrk graph index --changed` (also `--since`, `--watch`) and
   deadline is cooperative: checked between files, directories and store files;
   the measured overshoot is in the release notes.
 - `--no-refresh` / `SHRK_GRAPH_NO_REFRESH` write nothing; the freshness check
-  still runs, and an index behind the tree answers NOT VERIFIED.
+  still runs within the same budget, and an index behind the tree (or not
+  measured in time) answers NOT VERIFIED.
+- A generation pruned while a read loads it (three newer ones were published
+  meanwhile) is detected — its files and rows are checked against its manifest
+  — and never answered from; the read asks to be run again.
 
 ## Graph content rules that both builders share
 
@@ -108,3 +138,6 @@ refresh, `shrk graph index --changed` (also `--since`, `--watch`) and
   more than one). A name declared locally and exported is exported, with its
   declaration's kind and line.
 - A barrel's named re-exports are tried before its `export *` re-exports.
+- A reference, call or heritage edge rewritten through a barrel keeps the
+  targets it was stitched to in `data.via` (sorted; absent when the edge points
+  where it was stitched).

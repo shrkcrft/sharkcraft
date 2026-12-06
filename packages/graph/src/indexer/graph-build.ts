@@ -23,7 +23,7 @@ import { checkGraphDeadline, type GraphDeadline } from './graph-deadline.ts';
 import { walkGraphSources } from './graph-walk.ts';
 import { buildPackageNode } from './package-node.ts';
 import { buildReExportIndex } from './re-export-index.ts';
-import { createImportResolverContext, type IImportResolverContext } from './resolve-imports.ts';
+import { assetProbePath, createImportResolverContext, type IImportResolverContext } from './resolve-imports.ts';
 import { rewriteReExportedEdges } from './resolve-reexports.ts';
 import { summarizeUnresolvedImports } from './unresolved-imports.ts';
 
@@ -196,5 +196,20 @@ export function manifestFieldsOf(
     filesWithUnresolvedImports: unresolved.filesWithUnresolvedImports,
     unresolvedImportSamples: unresolved.unresolvedImportSamples,
     tsconfigPathsDigest: tsconfigPathsDigest(graph.tsconfigPaths),
+    assetProbes: assetProbesOf(edgeList),
   };
+}
+
+/** The relative asset imports of a graph and whether each file existed (`asset:` vs `unresolved:`). */
+export function assetProbesOf(edges: Iterable<IEdge>): Record<string, boolean> {
+  const out = new Map<string, boolean>();
+  for (const e of edges) {
+    if (e.kind !== EdgeKind.ImportsFile || !e.from.startsWith('file:')) continue;
+    const isAsset = e.to.startsWith('asset:');
+    if (!isAsset && !e.to.startsWith('unresolved:')) continue;
+    const spec = e.to.slice(isAsset ? 6 : 11);
+    const path = assetProbePath(spec, e.from.slice(5));
+    if (path !== undefined) out.set(path, isAsset);
+  }
+  return Object.fromEntries([...out].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)));
 }

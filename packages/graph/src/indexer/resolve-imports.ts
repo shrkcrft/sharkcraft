@@ -144,6 +144,20 @@ export function resolveImport(
 }
 
 /**
+ * The file whose existence decides an asset import (`./x.json`, `./a.css`):
+ * the relative specifier joined to the importer's directory, project-relative
+ * and POSIX — or undefined when the specifier is not a relative asset import.
+ * Assets are not graph sources, so these paths are recorded with each
+ * generation (`assetProbes`) and re-checked by freshness.
+ */
+export function assetProbePath(specifier: string, importerRel: string): string | undefined {
+  if (!specifier.startsWith('.')) return undefined;
+  if (!NON_CODE_ASSET_EXTS.has(nodePath.extname(specifier).toLowerCase())) return undefined;
+  const joined = nodePath.posix.normalize(nodePath.posix.join(nodePath.posix.dirname(importerRel), specifier));
+  return joined.startsWith('../') || joined === '..' ? undefined : joined;
+}
+
+/**
  * The base paths the resolver probes for `specifier` imported from
  * `fromAbsPath` (absolute): the joined relative path, every tsconfig alias
  * expansion, or the workspace package's entry, `src` directory or subpath.

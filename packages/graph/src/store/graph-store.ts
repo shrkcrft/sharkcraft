@@ -140,14 +140,28 @@ export class GraphStore {
     const manifest = this.readManifest(ref);
     const files = this.readFingerprints(ref);
     const nodes = new Map<string, INode>();
-    for (const fname of readKindFiles(nodePath.join(ref.dir, NODES_DIR))) {
+    const nodeCounts: Record<string, number> = {};
+    for (const fname of readKindFiles(nodePath.join(ref.dir, NODES_DIR), true)) {
       checkpoint?.();
-      for (const row of readJsonl<INode>(nodePath.join(ref.dir, NODES_DIR, fname))) nodes.set(row.id, row);
+      const rows = readJsonl<INode>(nodePath.join(ref.dir, NODES_DIR, fname));
+      nodeCounts[fname.slice(0, -'.jsonl'.length)] = rows.length;
+      for (const row of rows) nodes.set(row.id, row);
     }
     const edges = new Map<string, IEdge>();
-    for (const fname of readKindFiles(nodePath.join(ref.dir, EDGES_DIR))) {
+    const edgeCounts: Record<string, number> = {};
+    for (const fname of readKindFiles(nodePath.join(ref.dir, EDGES_DIR), true)) {
       checkpoint?.();
-      for (const row of readJsonl<IEdge>(nodePath.join(ref.dir, EDGES_DIR, fname))) edges.set(row.id, row);
+      const rows = readJsonl<IEdge>(nodePath.join(ref.dir, EDGES_DIR, fname));
+      edgeCounts[fname.slice(0, -'.jsonl'.length)] = rows.length;
+      for (const row of rows) edges.set(row.id, row);
+    }
+    // A generation removed while it was listed and read yields fewer files or
+    // rows than its manifest records: that is a vanished generation, never a
+    // smaller graph.
+    if (!sameCounts(nodeCounts, manifest.nodesByKind) || !sameCounts(edgeCounts, manifest.edgesByKind)) {
+      throw Object.assign(new Error(`code-graph generation ${ref.id} is incomplete (removed while it was read)`), {
+        code: 'ENOENT',
+      });
     }
     return { manifest, nodes, edges, files, generation: ref };
   }
@@ -277,13 +291,20 @@ function jsonl(rows: readonly unknown[]): string {
   return parts.join('\n') + '\n';
 }
 
-function readKindFiles(dir: string): string[] {
+function readKindFiles(dir: string, required = false): string[] {
   try {
     return readdirSync(dir).filter((f) => f.endsWith('.jsonl')).sort();
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    // A generation always has nodes/ and edges/: missing means removed.
+    if (!required && (err as NodeJS.ErrnoException).code === 'ENOENT') return [];
     throw err;
   }
+}
+
+function sameCounts(loaded: Record<string, number>, recorded: Readonly<Record<string, number>>): boolean {
+  const keys = new Set([...Object.keys(loaded), ...Object.keys(recorded)]);
+  for (const k of keys) if ((loaded[k] ?? 0) !== (recorded[k] ?? 0)) return false;
+  return true;
 }
 
 /**

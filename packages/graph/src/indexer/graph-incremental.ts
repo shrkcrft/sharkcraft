@@ -45,7 +45,10 @@ export interface IIncrementalOutcome {
   deleted: string[];
   /** Listed as changed, but their content was unchanged. */
   skipped: string[];
-  /** Unchanged files re-processed because an import or a barrel chain they depend on changed. */
+  /**
+   * Unchanged files re-read: an import of theirs resolves differently, a file
+   * they default-import changed its default name, or an edge of theirs split.
+   */
   restitched: string[];
 }
 
@@ -132,6 +135,7 @@ export function applyIncrementalUpdate(
   }
   const deletedSet = new Set(deleted);
   const reprocess = new Set<string>(updated);
+  const reresolved: string[] = [];
 
   // ── imports an added or deleted file can re-resolve; unresolved/asset re-checks
   const addedOrDeleted = [...deleted, ...updated.filter((p) => !owned.hasFile(p))];
@@ -158,6 +162,7 @@ export function applyIncrementalUpdate(
     for (const spec of specifiersOf(e)) {
       if (!recheck && !basesOf(spec, ownerAbs).some((b) => probeBases.has(b))) continue;
       if (importTargetId(resolveImport(spec, ownerAbs, inputs.resolverCtx)) !== e.to) {
+        if (!reprocess.has(owner)) reresolved.push(owner);
         reprocess.add(owner);
         break;
       }
@@ -351,7 +356,7 @@ export function applyIncrementalUpdate(
     updated: updated.filter((p) => !deletedSet.has(p)),
     deleted,
     skipped,
-    restitched,
+    restitched: [...new Set([...reresolved, ...restitched])].filter((p) => !deletedSet.has(p)).sort(),
   };
 }
 
