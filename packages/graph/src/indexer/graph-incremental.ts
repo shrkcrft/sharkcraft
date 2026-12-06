@@ -117,8 +117,24 @@ export function applyIncrementalUpdate(
   const nodes = base.nodes as Map<string, INode>;
   const edges = base.edges as Map<string, IEdge>;
   const files = base.files as Map<string, IFileFingerprint>;
+  // One pass over the stored graph: owners, importers, and the import and
+  // reference edges the scans below walk (instead of the whole edge map).
   const owned = OwnerIndex.build(nodes, edges);
-  const importers = importersIndex(edges);
+  const importers = new Map<string, Set<string>>();
+  const importEdges: IEdge[] = [];
+  const symbolEdges: IEdge[] = [];
+  const reExportOwners = new Set<string>();
+  for (const e of edges.values()) {
+    if (e.kind === EdgeKind.ImportsFile) {
+      if (!e.from.startsWith('file:')) continue;
+      importEdges.push(e);
+      if (e.to.startsWith('file:')) addTo(importers, e.to.slice(5), e.from.slice(5));
+    } else if (SYMBOL_TARGET_KINDS.has(e.kind)) {
+      symbolEdges.push(e);
+    } else if (e.kind === EdgeKind.ReExportsSymbol && e.from.startsWith('file:')) {
+      reExportOwners.add(e.from.slice(5));
+    }
+  }
   time('indexes');
 
   // ── classify ────────────────────────────────────────────────────────────
@@ -198,8 +214,7 @@ export function applyIncrementalUpdate(
     const last = spec.replace(/\/+$/, '').split('/').pop() ?? '';
     return last === '' || last === '.' || last === '..' || probeNames.has(last);
   };
-  for (const e of edges.values()) {
-    if (e.kind !== EdgeKind.ImportsFile || !e.from.startsWith('file:')) continue;
+  for (const e of importEdges) {
     const owner = e.from.slice(5);
     if (reprocess.has(owner) || deletedSet.has(owner) || !isContainedRelPath(owner)) continue;
     const recheck = e.to.startsWith('unresolved:') || e.to.startsWith('asset:');
@@ -222,7 +237,7 @@ export function applyIncrementalUpdate(
   const contributions = new Map<string, IFileContribution>();
   // Re-export relationships, target file → files re-exporting from it: the
   // old graph's (for unchanged barrels) and the re-processed files' new ones.
-  const oldReExporters = reExportersIndex(edges, owned);
+  const oldReExporters = reExportersIndex(reExportOwners, edges, owned);
   const newReExporters = new Map<string, Set<string>>();
   const extract = (rel: string): void => {
     if (!isContainedRelPath(rel)) return; // a store-supplied path outside the project is never read
@@ -305,7 +320,7 @@ export function applyIncrementalUpdate(
     if (grew || !cur) queue.push(file);
   };
   for (const sd of seeds) {
-    addNames(sd, changedNames(owned.nodesOf(sd, nodes), owned.edgesOf(sd, edges), contributions.get(sd)));
+    addNames(sd, changedNames(owned.nodesOf(sd, nodes), owned.edgesOf(sd, edges), contributions.get(sd), (f) => seeds.has(f)));
   }
   const factsOfBoth = (g: string): ReturnType<typeof reExportFactsOfFile>[] => {
     const out: ReturnType<typeof reExportFactsOfFile>[] = [reExportFactsOfFile(owned.edgesOf(g, edges))];
@@ -419,10 +434,9 @@ export function applyIncrementalUpdate(
       }
       return f;
     };
-    for (const e of edges.values()) {
-      if (!SYMBOL_TARGET_KINDS.has(e.kind)) continue;
+    for (const e of symbolEdges) {
       const owner = ownerPathOf(e.from);
-      if (owner === undefined || contributions.has(owner)) continue;
+      if (owner === undefined || contributions.has(owner) || deletedSet.has(owner)) continue;
       const via = e.data?.['via'];
       if (Array.isArray(via) ? !via.some((t) => isAffectedTarget(String(t))) : !isAffectedTarget(e.to)) continue;
       const stitched = stitchedTargetsOf(e);
@@ -540,26 +554,52 @@ function changedNames(
   oldNodes: readonly INode[],
   oldEdges: readonly IEdge[],
   next: IFileContribution | undefined,
+  isSeed: (file: string) => boolean,
 ): Set<string> | '*' {
-  const reExportKey = (edges: readonly IEdge[]): string => {
-    const facts = reExportFactsOfFile(edges);
-    return JSON.stringify(
-      (facts?.reExports ?? []).map((re) => [re.name, re.localName ?? '', re.star, re.namespace === true, facts?.importTargets.get(re.specifier) ?? '']),
-    );
-  };
   const newNodes = next?.nodes ?? [];
   const newEdges = next?.edges ?? [];
-  if (reExportKey(oldEdges) !== reExportKey(newEdges)) return '*';
+  const changed = new Set<string>();
+  // Re-exports: an entry added or removed changes what the file exposes (a
+  // star one: every name). An entry whose target went from a changed (seed)
+  // file to nothing (its target was deleted) adds nothing here: that file's
+  // own changed names reach this file through the old re-export edge. Any
+  // other change of target: every name.
+  const entries = (edges: readonly IEdge[]): Map<string, { star: boolean; name: string; target?: string }> => {
+    const facts = reExportFactsOfFile(edges);
+    const out = new Map<string, { star: boolean; name: string; target?: string }>();
+    for (const re of facts?.reExports ?? []) {
+      const key = JSON.stringify([re.name, re.localName ?? '', re.star, re.namespace === true, re.specifier]);
+      out.set(key, { star: re.star, name: re.name, target: facts?.importTargets.get(re.specifier) });
+    }
+    return out;
+  };
+  const before = entries(oldEdges);
+  const after = entries(newEdges);
+  for (const [key, b] of before) {
+    const a = after.get(key);
+    if (!a) {
+      if (b.star) return '*';
+      changed.add(b.name);
+      continue;
+    }
+    if (a.target === b.target) continue;
+    if (a.target === undefined && b.target !== undefined && isSeed(b.target)) continue;
+    return '*';
+  }
+  for (const [key, a] of after) {
+    if (before.has(key)) continue;
+    if (a.star) return '*';
+    changed.add(a.name);
+  }
   const names = (ns: readonly INode[]): Set<string> => {
     const out = new Set<string>();
     for (const n of ns) if (n.kind === NodeKind.Symbol) out.add(n.id.slice(n.id.indexOf('#') + 1));
     return out;
   };
-  const before = names(oldNodes);
-  const after = names(newNodes);
-  const changed = new Set<string>();
-  for (const n of before) if (!after.has(n)) changed.add(n);
-  for (const n of after) if (!before.has(n)) changed.add(n);
+  const was = names(oldNodes);
+  const now = names(newNodes);
+  for (const n of was) if (!now.has(n)) changed.add(n);
+  for (const n of now) if (!was.has(n)) changed.add(n);
   const oldDefault = defaultNameOf(oldNodes);
   const newDefault = defaultNameOf(newNodes);
   if (oldDefault !== newDefault || (oldDefault !== '' && changed.has(oldDefault)) || (newDefault !== '' && changed.has(newDefault))) {
@@ -609,11 +649,11 @@ function reExportTargetsOf(edges: Iterable<IEdge>): string[] {
 }
 
 /** Target file → the files re-exporting from it, over the stored graph. */
-function reExportersIndex(edges: ReadonlyMap<string, IEdge>, owned: OwnerIndex): Map<string, Set<string>> {
-  const owners = new Set<string>();
-  for (const e of edges.values()) {
-    if (e.kind === EdgeKind.ReExportsSymbol && e.from.startsWith('file:')) owners.add(e.from.slice(5));
-  }
+function reExportersIndex(
+  owners: ReadonlySet<string>,
+  edges: ReadonlyMap<string, IEdge>,
+  owned: OwnerIndex,
+): Map<string, Set<string>> {
   const out = new Map<string, Set<string>>();
   for (const g of owners) for (const t of reExportTargetsOf(owned.edgesOf(g, edges))) addTo(out, t, g);
   return out;
@@ -637,20 +677,6 @@ function specifiersOf(e: IEdge): string[] {
   return out;
 }
 
-function importersIndex(edges: ReadonlyMap<string, IEdge>): Map<string, Set<string>> {
-  const out = new Map<string, Set<string>>();
-  for (const e of edges.values()) {
-    if (e.kind !== EdgeKind.ImportsFile || !e.from.startsWith('file:') || !e.to.startsWith('file:')) continue;
-    const to = e.to.slice(5);
-    let s = out.get(to);
-    if (!s) {
-      s = new Set();
-      out.set(to, s);
-    }
-    s.add(e.from.slice(5));
-  }
-  return out;
-}
 
 function isRegularFile(abs: string): boolean {
   try {
