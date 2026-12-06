@@ -122,6 +122,8 @@ describe('alpha.33 contradiction path precedence (AD-8)', () => {
           'A located sibling: `./x.ts:12`.',
           'Both forms: `./libs/x/a.md` and `libs/x/a.md`.',
           'Both missing: `./libs/x/b.md` and `libs/x/b.md`.',
+          'Reversed: `libs/x/c.md` and `./libs/x/c.md`.',
+          'A lone stated form: `./gone.md`.',
           'Root-relative: `/docs/other.md`.',
           'Only dots: `./` and `../`.',
         ].join('\n'),
@@ -138,6 +140,11 @@ describe('alpha.33 contradiction path precedence (AD-8)', () => {
         // Both forms missing: two findings, told apart by the stated form.
         { line: 4, id: 'missing-path:docs/guide.md:4:./libs/x/b.md', message: 'Doc references missing path `./libs/x/b.md`.' },
         { line: 4, id: 'missing-path:docs/guide.md:4:libs/x/b.md', message: 'Doc references missing path `libs/x/b.md`.' },
+        // The other order on one line: the same ids (the id does not depend on order).
+        { line: 5, id: 'missing-path:docs/guide.md:5:libs/x/c.md', message: 'Doc references missing path `libs/x/c.md`.' },
+        { line: 5, id: 'missing-path:docs/guide.md:5:./libs/x/c.md', message: 'Doc references missing path `./libs/x/c.md`.' },
+        // A `./` form alone on its line keeps the bare id (stable ids).
+        { line: 6, id: 'missing-path:docs/guide.md:6:gone.md', message: 'Doc references missing path `./gone.md`.' },
       ]);
     } finally {
       rmSync(root, { recursive: true, force: true });
