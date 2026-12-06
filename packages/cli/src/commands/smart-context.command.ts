@@ -1874,7 +1874,7 @@ async function buildSmartContextSeed(input: {
   const overview = buildProjectOverview(inspection.workspace, inspection.config?.projectName);
   const overviewText = renderOverviewText(overview);
   const packet = buildTaskPacket(inspection, task, { maxTokens: options.seedTokens });
-  const ctx = buildContext(expandKnowledgeEntriesCommands(inspection.knowledgeEntries, inspection.workspace), {
+  const ctx = buildContext(expandKnowledgeEntriesCommands(inspection.knowledgeEntries, inspection.workspace, { all: true }), {
     task,
     maxTokens: options.seedTokens,
     projectOverview: overviewText,

@@ -118,7 +118,7 @@ export const pipelinesContextCommand: ICommandHandler = {
     }
 
     const overview = buildProjectOverview(inspection.workspace, inspection.config?.projectName);
-    const ctxResult = buildContext(expandKnowledgeEntriesCommands(inspection.knowledgeEntries, inspection.workspace), {
+    const ctxResult = buildContext(expandKnowledgeEntriesCommands(inspection.knowledgeEntries, inspection.workspace, { all: true }), {
       task,
       scope,
       maxTokens,
@@ -126,7 +126,7 @@ export const pipelinesContextCommand: ICommandHandler = {
       boostFor: contextTuningBoostFor(inspection, task),
     });
 
-    const shown = expandPipelineCommands(pipeline, inspection.workspace);
+    const shown = expandPipelineCommands(pipeline, inspection.workspace, { all: true });
     if (flagBool(args, 'json')) {
       process.stdout.write(
         asJson({
@@ -170,7 +170,7 @@ export const pipelinesPlanCommand: ICommandHandler = {
       return 1;
     }
 
-    const shown = expandPipelineCommands(pipeline, inspection.workspace);
+    const shown = expandPipelineCommands(pipeline, inspection.workspace, { all: true });
     const interpolated = shown.pipeline.steps.map((step) => ({
       id: step.id,
       type: step.type,

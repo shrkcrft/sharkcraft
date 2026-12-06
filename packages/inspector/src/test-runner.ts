@@ -326,7 +326,7 @@ export function runContextTest(
 ): IContextTestResult {
   const overview = buildProjectOverview(inspection.workspace, inspection.config?.projectName);
   const boostFor = contextTuningBoostFor(inspection, test.task);
-  const ctx = buildContext(expandKnowledgeEntriesCommands(inspection.knowledgeEntries, inspection.workspace), {
+  const ctx = buildContext(expandKnowledgeEntriesCommands(inspection.knowledgeEntries, inspection.workspace, { all: true }), {
     task: test.task,
     maxTokens: test.maxTokens ?? 3500,
     projectOverview: renderOverviewText(overview),

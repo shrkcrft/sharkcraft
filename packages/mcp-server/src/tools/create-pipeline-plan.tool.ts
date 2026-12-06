@@ -23,7 +23,8 @@ export const createPipelinePlanTool: IToolDefinition = {
     const pipeline = ctx.inspection.pipelineRegistry.get(id);
     if (!pipeline) return { isError: true, text: `No pipeline with id "${id}".` };
 
-    const shown = expandPipelineCommands(pipeline, ctx.inspection.workspace);
+    // A plan is a "run this" surface: every command text is expanded; plain pack text is marked not-checked.
+    const shown = expandPipelineCommands(pipeline, ctx.inspection.workspace, { all: true });
     const interp = interpolatePipeline(shown.pipeline, {
       task: String(input.task),
       projectRoot: ctx.inspection.projectRoot,

@@ -41,7 +41,7 @@ export const askCommand: ICommandHandler = {
 
     const inspection = await inspectSharkcraft({ cwd: resolveCwd(args) });
     const overview = buildProjectOverview(inspection.workspace, inspection.config?.projectName);
-    const ctx = buildContext(expandKnowledgeEntriesCommands(inspection.knowledgeEntries, inspection.workspace), {
+    const ctx = buildContext(expandKnowledgeEntriesCommands(inspection.knowledgeEntries, inspection.workspace, { all: true }), {
       task: question,
       maxTokens,
       projectOverview: renderOverviewText(overview),

@@ -24,14 +24,14 @@ export const getPipelineContextTool: IToolDefinition = {
     if (!pipeline) return { isError: true, text: `No pipeline with id "${id}".` };
 
     const overview = buildProjectOverview(ctx.inspection.workspace, ctx.inspection.config?.projectName);
-    const result = buildContext(expandKnowledgeEntriesCommands(ctx.inspection.knowledgeEntries, ctx.inspection.workspace), {
+    const result = buildContext(expandKnowledgeEntriesCommands(ctx.inspection.knowledgeEntries, ctx.inspection.workspace, { all: true }), {
       task: String(input.task),
       scope: input.scope as string[] | undefined,
       maxTokens: typeof input.maxTokens === 'number' ? input.maxTokens : 3000,
       projectOverview: renderOverviewText(overview),
     });
 
-    const shown = expandPipelineCommands(pipeline, ctx.inspection.workspace);
+    const shown = expandPipelineCommands(pipeline, ctx.inspection.workspace, { all: true });
     return {
       data: {
         pipeline: shown.pipeline,

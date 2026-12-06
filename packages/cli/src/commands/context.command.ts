@@ -140,7 +140,7 @@ export const contextCommand: ICommandHandler = {
         : (inspection.config?.defaultMaxTokens ?? 3000));
 
     const contextBoost = contextTuningBoostFor(inspection, task);
-    const result = buildContext(expandKnowledgeEntriesCommands(inspection.knowledgeEntries, inspection.workspace), {
+    const result = buildContext(expandKnowledgeEntriesCommands(inspection.knowledgeEntries, inspection.workspace, { all: true }), {
       task,
       framework,
       area,

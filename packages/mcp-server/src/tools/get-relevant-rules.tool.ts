@@ -24,8 +24,11 @@ export const getRelevantRulesTool: IToolDefinition = {
       appliesWhen: input.appliesWhen as string[] | undefined,
       limit: typeof input.limit === 'number' ? input.limit : 10,
     });
+    // A "run this" surface: every command text is expanded and plain pack text is
+    // marked not-checked, in the structured data as in the text.
+    const shown = expandKnowledgeEntriesCommands(rules, ctx.inspection.workspace, { all: true });
     return {
-      data: rules.map((r) => ({
+      data: shown.map((r) => ({
         id: r.id,
         title: r.title,
         priority: r.priority,
@@ -34,8 +37,7 @@ export const getRelevantRulesTool: IToolDefinition = {
         content: r.content,
         actionHints: r.actionHints,
       })),
-      // A "run this" surface: every command text is expanded; plain pack text is marked not-checked.
-      text: formatRulesForAi(expandKnowledgeEntriesCommands(rules, ctx.inspection.workspace, { all: true })),
+      text: formatRulesForAi(shown),
     };
   },
 };

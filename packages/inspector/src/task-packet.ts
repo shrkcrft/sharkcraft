@@ -210,7 +210,7 @@ export function buildTaskPacket(
   const overviewText = renderOverviewText(overview);
 
   const contextBoost = contextTuningBoostFor(inspection, task);
-  const contextResult = buildContext(expandKnowledgeEntriesCommands(inspection.knowledgeEntries, inspection.workspace), {
+  const contextResult = buildContext(expandKnowledgeEntriesCommands(inspection.knowledgeEntries, inspection.workspace, { all: true }), {
     task,
     maxTokens,
     ...(options.scope ? { scope: options.scope as string[] } : {}),
@@ -259,7 +259,7 @@ export function buildTaskPacket(
   ];
   // What is PRINTED has its placeholders expanded (one expansion path); the
   // verification resolver below reads the RAW text, because it expands it itself.
-  const actionHintsRaw = aggregateActionHints(expandKnowledgeEntriesCommands(hintCorpus, inspection.workspace));
+  const actionHintsRaw = aggregateActionHints(expandKnowledgeEntriesCommands(hintCorpus, inspection.workspace, { all: true }));
   const rawVerificationHints = aggregateActionHints(hintCorpus).verificationCommands;
   // Cap each per-field aggregate when compact. Aggregator already
   // priority-sorts entries, so the top-N kept here is the highest-signal

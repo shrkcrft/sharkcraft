@@ -117,7 +117,7 @@ export const rulesRelevantCommand: ICommandHandler = {
       return 0;
     }
     if (flagBool(args, 'ai')) {
-      process.stdout.write(formatRulesForAi(rules.map((r) => expandKnowledgeEntryCommands(r, inspection.workspace))) + '\n');
+      process.stdout.write(formatRulesForAi(rules.map((r) => expandKnowledgeEntryCommands(r, inspection.workspace, { all: true }))) + '\n');
       return 0;
     }
     process.stdout.write(header(`Relevant rules for: ${task}`));
