@@ -177,11 +177,14 @@ function projectOverviewSection(inspection: ISharkcraftInspection): IAgentBriefS
     .filter(Boolean);
   lines.push(`- **Frameworks:** ${frameworks.join(', ') || '(none detected)'}`);
   lines.push(`- **TypeScript:** ${ws.hasTypeScript ? 'yes' : 'no'}`);
-  const pmRaw: unknown = ws.packageManager as unknown;
-  const pm =
-    typeof pmRaw === 'string'
-      ? pmRaw
-      : (pmRaw as { name?: string; version?: string } | undefined)?.name ?? '(unknown)';
+  // THE detector's answer (`IPackageManagerInfo`): its `manager`, or the managers
+  // whose lockfiles conflict when the repository does not say which it uses.
+  const detected = ws.packageManager;
+  const pm = detected?.ambiguous
+    ? `ambiguous (${detected.ambiguous.join(', ')})`
+    : detected?.manager && detected.manager !== 'unknown'
+      ? detected.manager
+      : '(unknown)';
   lines.push(`- **Package manager:** ${pm}`);
   const packs = inspection.packs.validPacks ?? [];
   lines.push(
