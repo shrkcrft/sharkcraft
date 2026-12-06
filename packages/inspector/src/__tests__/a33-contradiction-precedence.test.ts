@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { docPathReferenceResolves } from '../contradictions.ts';
+import { buildContradictionReport, docPathReferenceResolves } from '../contradictions.ts';
+import { inspectSharkcraft } from '../sharkcraft-inspector.ts';
 
 /** alpha.33 WP6 — AD-8: the precedence for a path a document names (V6.1–V6.5). */
 
@@ -56,7 +57,7 @@ describe('alpha.33 contradiction path precedence (AD-8)', () => {
     }
   });
 
-  test('V6.5: a path that leaves the repository never resolves; absolute paths never resolve', () => {
+  test('V6.5: a path that leaves the repository never resolves; an absolute system path is not a repository file', () => {
     const root = tree(['docs/guide.md']);
     const outside = mkdtempSync(join(tmpdir(), 'shrk-a33-outside-'));
     try {
@@ -70,6 +71,76 @@ describe('alpha.33 contradiction path precedence (AD-8)', () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
       rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  test('a root-relative link (`/docs/x.md`) resolves at the root only', () => {
+    const root = tree(['docs/guide.md', 'docs/other.md', 'docs/docs/beside.md']);
+    try {
+      const doc = join(root, 'docs/guide.md');
+      expect(docPathReferenceResolves('/docs/other.md', doc, root)).toBe(true);
+      expect(docPathReferenceResolves('/docs/beside.md', doc, root)).toBe(false);
+      expect(docPathReferenceResolves('/etc/hosts', doc, root)).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('a directory whose name starts with `..` is inside the repository', () => {
+    const root = tree(['docs/guide.md', '..hidden/x.md']);
+    try {
+      expect(docPathReferenceResolves('../..hidden/x.md', join(root, 'docs/guide.md'), root)).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('a symbolic link out of the repository never resolves', () => {
+    const root = tree(['docs/guide.md']);
+    const outside = mkdtempSync(join(tmpdir(), 'shrk-a33-outside-'));
+    try {
+      writeFileSync(join(outside, 'secret.md'), 'x');
+      symlinkSync(outside, join(root, 'docs', 'link'));
+      expect(docPathReferenceResolves('./link/secret.md', join(root, 'docs/guide.md'), root)).toBe(false);
+      // A link that stays inside the repository still resolves.
+      symlinkSync(join(root, 'docs'), join(root, 'docs-alias'));
+      expect(docPathReferenceResolves('docs-alias/guide.md', join(root, 'docs/guide.md'), root)).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  test('through the report: suffixes, `./`-only refs, both forms on one line', async () => {
+    const root = tree(['docs/x.ts', 'docs/libs/x/a.md', 'libs/other.ts', 'docs/other.md']);
+    try {
+      writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'demo' }));
+      writeFileSync(
+        join(root, 'docs', 'guide.md'),
+        [
+          '# Guide',
+          'A located sibling: `./x.ts:12`.',
+          'Both forms: `./libs/x/a.md` and `libs/x/a.md`.',
+          'Both missing: `./libs/x/b.md` and `libs/x/b.md`.',
+          'Root-relative: `/docs/other.md`.',
+          'Only dots: `./` and `../`.',
+        ].join('\n'),
+      );
+      const inspection = await inspectSharkcraft({ cwd: root });
+      const report = buildContradictionReport({ inspection });
+      const missing = report.findings
+        .filter((f) => f.kind === 'missing-path' && f.source === join('docs', 'guide.md'))
+        .map((f) => ({ line: f.line, id: f.id, message: f.message }));
+      expect(missing).toEqual([
+        // `./libs/x/a.md` exists beside the document; the root form does not
+        // exist at the root, and the first form does not hide it.
+        { line: 3, id: 'missing-path:docs/guide.md:3:libs/x/a.md', message: 'Doc references missing path `libs/x/a.md`.' },
+        // Both forms missing: two findings, told apart by the stated form.
+        { line: 4, id: 'missing-path:docs/guide.md:4:./libs/x/b.md', message: 'Doc references missing path `./libs/x/b.md`.' },
+        { line: 4, id: 'missing-path:docs/guide.md:4:libs/x/b.md', message: 'Doc references missing path `libs/x/b.md`.' },
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
     }
   });
 });

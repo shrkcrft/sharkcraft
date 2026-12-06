@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import type { ISharkcraftInspection } from './sharkcraft-inspector.ts';
 
@@ -138,9 +138,8 @@ export function buildContradictionReport(
       }
 
       // Missing paths — only check inline-coded paths and well-known relative path forms.
-      const refs = extractPathReferences(line);
-      const seenOnLine = new Set<string>();
-      for (const ref of refs) {
+      const pathRefs: string[] = [];
+      for (const ref of extractPathReferences(line)) {
         if (!looksLikePath(ref)) continue;
         const cleaned = ref.replace(/[.,;:!\)\]`]+$/g, '').replace(/^[`(\[]+/, '');
         if (!cleaned) continue;
@@ -150,15 +149,25 @@ export function buildContradictionReport(
         // literally named "file.ts:91".
         const pathRef = cleaned.replace(/[:#]L?\d+(?:[-:]L?\d+)?$/i, '');
         const bare = pathRef.startsWith('./') ? pathRef.slice(2) : pathRef;
-        if (!bare) continue;
-        if (seenOnLine.has(bare)) continue;
-        seenOnLine.add(bare);
+        if (bare) pathRefs.push(pathRef);
+      }
+      // Keyed by the stated form: under AD-8 `x` and `./x` are different
+      // references (root vs beside the document), so one never hides the other.
+      const statedOnLine = new Set(pathRefs);
+      const seenOnLine = new Set<string>();
+      for (const pathRef of pathRefs) {
+        if (seenOnLine.has(pathRef)) continue;
+        seenOnLine.add(pathRef);
+        const bare = pathRef.startsWith('./') ? pathRef.slice(2) : pathRef;
+        // The id keeps the bare form (stable ids); a `./` form whose line also
+        // names the bare form is told apart by its stated form.
+        const idRef = pathRef !== bare && statedOnLine.has(bare) ? pathRef : bare;
         if (!docPathReferenceResolves(pathRef, doc.abs, projectRoot)) {
           findings.push({
-            id: `missing-path:${doc.rel}:${i + 1}:${bare}`,
+            id: `missing-path:${doc.rel}:${i + 1}:${idRef}`,
             kind: ContradictionKind.MissingPath,
             severity: ContradictionSeverity.Warning,
-            message: `Doc references missing path \`${bare}\`.`,
+            message: `Doc references missing path \`${pathRef}\`.`,
             source: doc.rel,
             line: i + 1,
             reference: bare,
@@ -321,30 +330,42 @@ function collectDocs(projectRoot: string, limit: number): IDocFile[] {
 /**
  * THE precedence for a path a document names (AD-8):
  *  - `./…` or `../…` — beside the document only;
+ *  - `/…` — the repository root only (a root-relative link, as in GitHub
+ *    markdown; a system path such as `/etc/hosts` is therefore reported);
  *  - otherwise, when the path's first segment exists at the repository root —
  *    the root only (a local file never hides a missing root reference);
  *  - otherwise — beside the document.
- * A path that normalizes outside the repository, or an absolute path, never
- * resolves.
+ * A path that leaves the repository never resolves — lexically, or through a
+ * symbolic link.
  */
 export function docPathReferenceResolves(ref: string, docAbs: string, projectRoot: string): boolean {
-  if (ref.length === 0 || nodePath.isAbsolute(ref)) return false;
+  if (ref.length === 0) return false;
   const root = nodePath.resolve(projectRoot);
-  const inside = (abs: string): boolean => {
-    const rel = nodePath.relative(root, abs);
-    return rel === '' || (!rel.startsWith('..') && !nodePath.isAbsolute(rel));
-  };
   let candidate: string;
   if (ref.startsWith('./') || ref.startsWith('../')) {
     candidate = nodePath.resolve(nodePath.dirname(docAbs), ref);
+  } else if (ref.startsWith('/')) {
+    candidate = nodePath.join(root, ref);
+  } else if (nodePath.isAbsolute(ref)) {
+    return false; // a drive path (`C:\…`) names no repository file
   } else {
-    const first = ref.split('/')[0]!;
+    const first = ref.split(/[\\/]/)[0]!;
     candidate =
       first !== '' && first !== '.' && first !== '..' && existsSync(nodePath.join(root, first))
         ? nodePath.resolve(root, ref)
         : nodePath.resolve(nodePath.dirname(docAbs), ref);
   }
-  return inside(candidate) && existsSync(candidate);
+  if (!isInside(root, candidate) || !existsSync(candidate)) return false;
+  try {
+    return isInside(realpathSync(root), realpathSync(candidate));
+  } catch {
+    return false;
+  }
+}
+
+function isInside(root: string, abs: string): boolean {
+  const rel = nodePath.relative(root, abs);
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${nodePath.sep}`) && !nodePath.isAbsolute(rel));
 }
 
 function extractPathReferences(line: string): string[] {
