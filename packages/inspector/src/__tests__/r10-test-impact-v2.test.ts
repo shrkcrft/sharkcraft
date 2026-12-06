@@ -2,10 +2,10 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import { tmpdir } from 'node:os';
 import { describe, expect, it } from 'bun:test';
-import { analyzeTestImpact, inspectSharkcraft } from '../index.ts';
+import { analyzeTestImpact, inspectSharkcraft, wholeSuiteTestCommand } from '../index.ts';
 
-describe('test impact v2', () => {
-  it('emits minimal + full commands and confidence', async () => {
+describe('test impact v2 without a graph walk', () => {
+  it('names a sibling spec, says file-name and NOT VERIFIED, and carries no command', async () => {
     const root = mkdtempSync(nodePath.join(tmpdir(), 'shrk-r10-ti-'));
     try {
       writeFileSync(
@@ -18,10 +18,17 @@ describe('test impact v2', () => {
       writeFileSync(nodePath.join(root, 'tests/foo.spec.ts'), '');
       const inspection = await inspectSharkcraft({ cwd: root });
       const r = analyzeTestImpact(inspection, { files: ['src/foo.ts'] });
-      expect(r.likelyTestFiles).toContain('tests/foo.spec.ts');
-      expect(r.minimalCommands.length).toBeGreaterThan(0);
-      expect(r.fullCommands.length).toBeGreaterThan(0);
-      expect(r.confidence).toBeGreaterThan(0);
+      expect(r.schema).toBe('sharkcraft.test-impact/v2');
+      expect(r.specs.map((s) => s.path)).toEqual(['tests/foo.spec.ts']);
+      expect(r.specs[0]!.reasons).toEqual([{ kind: 'sibling', via: 'src/foo.ts' }]);
+      expect(r.analysis.method).toBe('file-name');
+      expect(r.completeness.status).toBe('partial');
+      expect(r.completeness.reasons.map((c) => c.code)).toContain('method-file-name');
+      expect(r.verdict).toBe('not-verified');
+      // WP5 brings commands; none is invented here.
+      expect(r as unknown as Record<string, unknown>).not.toHaveProperty('commands');
+      expect(r as unknown as Record<string, unknown>).not.toHaveProperty('selection');
+      expect(wholeSuiteTestCommand(inspection).display).toContain('test');
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

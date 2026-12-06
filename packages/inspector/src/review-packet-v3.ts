@@ -4,6 +4,7 @@ import {
   type IReviewPacketV2,
 } from './review-packet-v2.ts';
 import { evaluatePolicy, type IPolicyReport } from './policy-engine.ts';
+import { testImpactSummaryLines } from './test-impact.ts';
 import { readFeatureBundle, type IFeatureBundle } from './feature-bundle.ts';
 import type { ISharkcraftInspection } from './sharkcraft-inspector.ts';
 
@@ -30,6 +31,7 @@ export async function buildReviewPacketV3(
   if (options.files !== undefined) v2Options.files = options.files;
   if (options.ownershipFiles !== undefined) v2Options.ownershipFiles = options.ownershipFiles;
   if (options.qualityBaselineFile !== undefined) v2Options.qualityBaselineFile = options.qualityBaselineFile;
+  if (options.testImpact !== undefined) v2Options.testImpact = options.testImpact;
   const v2 = await buildReviewPacketV2(inspection, v2Options);
 
   const policyInput: { bundleId?: string } = {};
@@ -100,17 +102,7 @@ function renderReviewCommentV3Markdown(
   }
   lines.push('');
   lines.push('## Test impact');
-  lines.push(
-    `- Likely tests: ${v2.testImpact.likelyTestFiles.length}`,
-  );
-  lines.push(`- Missing tests: ${v2.testImpact.missingTestFiles.length}`);
-  if (v2.testImpact.missingTestFiles.length > 0) {
-    for (const m of v2.testImpact.missingTestFiles.slice(0, maxItems)) lines.push(`  - ${m}`);
-  }
-  if ('minimalCommands' in v2.testImpact && v2.testImpact.minimalCommands.length > 0) {
-    lines.push('Minimal commands:');
-    for (const c of v2.testImpact.minimalCommands) lines.push(`- \`${c}\``);
-  }
+  for (const l of testImpactSummaryLines(v2.testImpact, maxItems)) lines.push(`- ${l}`);
   lines.push('');
   lines.push('## Policy');
   lines.push(
@@ -134,7 +126,6 @@ function renderReviewCommentV3Markdown(
   for (const f of v2.base.changedFiles.slice(0, maxFiles)) lines.push(`- ${f}`);
   lines.push('');
   lines.push(`## Suggested commands`);
-  for (const c of v2.testImpact.testCommands.slice(0, maxItems)) lines.push(`- \`${c}\``);
   for (const c of v2.impact.suggestedValidationCommands.slice(0, maxItems)) lines.push(`- \`${c}\``);
   lines.push('');
   lines.push('## AI reviewer instructions');
@@ -180,18 +171,9 @@ function renderReviewCommentV3Html(
   }
 
   parts.push('<h2>Test impact</h2>');
-  parts.push(`<p>Likely tests: ${v2.testImpact.likelyTestFiles.length}; Missing tests: ${v2.testImpact.missingTestFiles.length}</p>`);
-  if (v2.testImpact.missingTestFiles.length > 0) {
-    parts.push('<ul>');
-    for (const m of v2.testImpact.missingTestFiles.slice(0, maxItems)) parts.push(`<li>${esc(m)}</li>`);
-    parts.push('</ul>');
-  }
-  const minimal = 'minimalCommands' in v2.testImpact ? v2.testImpact.minimalCommands : [];
-  if (minimal.length > 0) {
-    parts.push('<p>Minimal commands:</p><ul>');
-    for (const c of minimal) parts.push(`<li><code>${esc(c)}</code></li>`);
-    parts.push('</ul>');
-  }
+  parts.push('<ul>');
+  for (const l of testImpactSummaryLines(v2.testImpact, maxItems)) parts.push(`<li>${esc(l)}</li>`);
+  parts.push('</ul>');
 
   parts.push('<h2>Policy</h2>');
   parts.push(

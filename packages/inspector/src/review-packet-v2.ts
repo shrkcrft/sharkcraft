@@ -1,6 +1,6 @@
 import { buildReviewPacket, type IBuildReviewPacketOptions, type IReviewPacket } from './review-packet.ts';
 import { analyzeImpact, type IImpactAnalysis } from './impact-analysis.ts';
-import { analyzeTestImpact, type ITestImpact } from './test-impact.ts';
+import { analyzeTestImpact, type ITestImpact, type ITestImpactInput } from './test-impact.ts';
 import { buildAreaMap, type IAreaMap } from './area-map.ts';
 import { impactFor, loadOwnershipRules, type IOwnershipImpact, type IOwnershipRule } from './ownership.ts';
 import { evaluatePolicy, type IPolicyReport } from './policy-engine.ts';
@@ -27,6 +27,8 @@ export interface IBuildReviewPacketV2Options extends IBuildReviewPacketOptions {
   ownershipFiles?: readonly string[];
   /** Optional file path to a quality baseline json — when present compare it. */
   qualityBaselineFile?: string;
+  /** The graph walk (or what is known of the index) the caller injects (`@shrkcrft/graph`); without it test impact is by file name and NOT VERIFIED. */
+  testImpact?: Pick<ITestImpactInput, 'graph' | 'index'>;
 }
 
 export async function buildReviewPacketV2(
@@ -39,7 +41,7 @@ export async function buildReviewPacketV2(
     files: base.changedFiles,
     areaMap,
   });
-  const testImpact = analyzeTestImpact(inspection, { files: base.changedFiles });
+  const testImpact = analyzeTestImpact(inspection, { files: base.changedFiles, ...(options.testImpact ?? {}) });
   const { rules } = await loadOwnershipRules(inspection.projectRoot, options.ownershipFiles);
   const ownership = impactFor(base.changedFiles, rules);
   const policy = await evaluatePolicy(inspection);

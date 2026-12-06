@@ -17,7 +17,7 @@
  */
 import type { DelegateGroundingId } from '@shrkcrft/core';
 import { buildTaskRiskReport, type IBuildTaskRiskOptions, type ITaskRiskReport } from './task-risk.ts';
-import { analyzeTestImpact, type ITestImpact } from './test-impact.ts';
+import { analyzeTestImpact, type ITestImpact, type ITestImpactInput } from './test-impact.ts';
 import { simulatePlan, type IPlanSimulationReport } from './plan-simulation.ts';
 import { buildAgentBrief, type IAgentBrief } from './agent-brief.ts';
 import * as nodePath from 'node:path';
@@ -137,6 +137,8 @@ export interface IRunGroundingOptions extends IBuildTaskRiskOptions {
   failure?: IDelegateFailureContext;
   /** Required when grounding on `plan-simulation` — path to a saved plan. */
   planPath?: string;
+  /** Grounding on `test-impact`: the changed files and the graph walk the caller injects (`@shrkcrft/graph`). */
+  testImpact?: Pick<ITestImpactInput, 'files' | 'graph' | 'index'>;
 }
 
 /** The path in a `"path: reason"` conflict string (the citable entity). */
@@ -191,10 +193,10 @@ function groundingEntitiesFromTestImpact(t: ITestImpact): string[] {
   const add = (xs: readonly string[]) => {
     for (const x of xs) if (x && x.trim().length > 0) out.add(x.trim());
   };
-  add(t.inputFiles);
-  add(t.likelyTestFiles);
-  add(t.missingTestFiles);
-  add(t.riskAreas);
+  add(t.inputs.map((i) => i.path));
+  add(t.specs.map((s) => s.path));
+  add(t.impactedProjects.map((p) => p.name));
+  add(t.unclassifiedTestCandidates.map((u) => u.path));
   return [...out];
 }
 
@@ -228,11 +230,14 @@ function compactPlanSimSummary(p: IPlanSimulationReport): string {
 /** A compact ground-truth summary of a test-impact report for the model prompt. */
 function compactTestImpactSummary(t: ITestImpact): string {
   const lines: string[] = [];
-  lines.push(`Test impact for: ${t.task || '(repo)'} (confidence ${t.confidence}).`);
-  if (t.likelyTestFiles.length > 0) lines.push(`Existing tests: ${t.likelyTestFiles.slice(0, 12).join(', ')}.`);
-  if (t.missingTestFiles.length > 0) lines.push(`Missing tests (expected locations): ${t.missingTestFiles.slice(0, 12).join(', ')}.`);
-  if (t.riskAreas.length > 0) lines.push(`Risk areas: ${t.riskAreas.slice(0, 8).join('; ')}.`);
-  if (t.minimalCommands.length > 0) lines.push(`Minimal test command(s): ${t.minimalCommands.join(' ; ')}.`);
+  lines.push(
+    `Test impact (${t.analysis.method}, index ${t.index.state}): ${t.verdict === 'pass' ? 'verified' : 'NOT VERIFIED'}, completeness ${t.completeness.status}.`,
+  );
+  if (t.inputs.length === 0) lines.push('No changed files were given; nothing was analyzed.');
+  if (t.specs.length > 0) lines.push(`Selected specs: ${t.specs.slice(0, 12).map((s) => s.path).join(', ')}.`);
+  if (t.impactedProjects.length > 0) lines.push(`Impacted projects: ${t.impactedProjects.slice(0, 8).map((p) => p.name).join(', ')}.`);
+  for (const c of t.completeness.reasons.slice(0, 6)) lines.push(`Not complete: ${c.code} — ${c.detail}.`);
+  lines.push(`Blind to: ${t.analysis.blindTo.join('; ')}.`);
   return lines.join('\n');
 }
 
@@ -272,7 +277,7 @@ export async function runGroundingReport(
       };
     }
     case 'test-impact': {
-      const t = analyzeTestImpact(inspection, { task });
+      const t = analyzeTestImpact(inspection, { ...(options.testImpact ?? {}) });
       return {
         groundedOn,
         summary: compactTestImpactSummary(t),

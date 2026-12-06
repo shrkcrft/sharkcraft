@@ -112,6 +112,7 @@ export * from './feature-bundle.ts';
 export * from './plan-dependency-graph.ts';
 export * from './impact-analysis.ts';
 export * from './test-impact.ts';
+export * from './test-impact-graph-source.ts';
 export * from './ownership.ts';
 export * from './policy-engine.ts';
 export * from './quality-baseline.ts';
