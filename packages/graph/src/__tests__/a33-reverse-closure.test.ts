@@ -5,6 +5,10 @@ import { dirname, join } from 'node:path';
 import { buildFullIndex } from '../indexer/index-builder.ts';
 import { buildGraphImpactPayload } from '../query/graph-impact-payload.ts';
 import { GraphQueryApi } from '../query/query-api.ts';
+import { EdgeKind } from '../schema/edge-kind.ts';
+import type { IEdge } from '../schema/edge.ts';
+import type { IGraphSnapshot } from '../schema/graph-snapshot.ts';
+import { NodeKind } from '../schema/node-kind.ts';
 import type { INode } from '../schema/node.ts';
 
 /** alpha.33 WP2 — the one reverse closure (plan §14.1; V2.3, V2.4, V12.17, V12.18). */
@@ -125,5 +129,48 @@ describe('alpha.33 one reverse closure', () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe('alpha.33 WP2 review: the closure stays linear in what it reaches', () => {
+  /** 3,000 roots, one hub importing them all, 20,000 files importing the hub. */
+  function hubGraph(roots: number, fanIn: number): { api: GraphQueryApi; roots: INode[] } {
+    const nodes = new Map<string, INode>();
+    const edges = new Map<string, IEdge>();
+    const file = (path: string): INode => {
+      const n: INode = { id: `file:${path}`, kind: NodeKind.File, label: path, path };
+      nodes.set(n.id, n);
+      return n;
+    };
+    const imports = (from: INode, to: INode): void => {
+      const id = `${from.id}->${to.id}`;
+      edges.set(id, { id, from: from.id, to: to.id, kind: EdgeKind.ImportsFile, source: 'test' });
+    };
+    const hub = file('src/hub.ts');
+    const rootNodes: INode[] = [];
+    for (let i = 0; i < roots; i += 1) {
+      const r = file(`src/root${i}.ts`);
+      rootNodes.push(r);
+      imports(hub, r);
+    }
+    for (let i = 0; i < fanIn; i += 1) imports(file(`src/user${i}.ts`), hub);
+    const snap = { manifest: {} as never, nodes, edges, files: new Map() } as IGraphSnapshot;
+    return { api: new GraphQueryApi(snap), roots: rootNodes };
+  }
+
+  test('3,000 roots over a 20,000-file hub: the default walk and the attributed walk finish in bounded time', () => {
+    const { api, roots } = hubGraph(3000, 20000);
+    // Before the fix every reached file carried its own copy of the 3,000-root
+    // set (9 s and 2 GB here); now the sets are shared. The bound is loose
+    // (two orders of magnitude above the measured ~20 ms) so load cannot flake it.
+    let t = performance.now();
+    const plain = api.reverseClosure(roots);
+    expect(performance.now() - t).toBeLessThan(3000);
+    expect(plain.reached.size).toBe(20001);
+    expect(plain.reached.get('file:src/user0.ts')?.via).toBeUndefined();
+    t = performance.now();
+    const attributed = api.reverseClosure(roots, { attribution: true });
+    expect(performance.now() - t).toBeLessThan(3000);
+    expect(attributed.reached.get('file:src/user0.ts')?.viaCount).toBe(3000);
   });
 });

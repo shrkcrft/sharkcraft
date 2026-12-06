@@ -51,7 +51,9 @@ export function analyzeGraphImpact(
   input: IGraphImpactInput,
   options: IAnalyzeOptions,
 ): IGraphImpactAnalysis {
-  const limit = options.limit ?? 200;
+  // A display cap: a positive number (Infinity = every entry); anything else
+  // (NaN, 0, a negative) takes the default rather than an odd slice.
+  const limit = typeof options.limit === 'number' && options.limit > 0 ? options.limit : 200;
   const maxDepth = Math.max(1, Math.min(10, options.maxDepth ?? 5));
   const diagnostics: string[] = [];
   let api = options.api;
@@ -107,7 +109,8 @@ export function analyzeGraphImpact(
     }
   } else {
     const files = changedFilesSince(options.projectRoot, input.ref);
-    if (files.length === 0) diagnostics.push(`no files changed since ${input.ref}`);
+    if (!isSafeGitRevision(input.ref)) diagnostics.push(`refused git revision ${JSON.stringify(input.ref)} (git would read it as an option)`);
+    else if (files.length === 0) diagnostics.push(`no files changed since ${input.ref}`);
     for (const f of files) addFileTarget(f);
   }
 

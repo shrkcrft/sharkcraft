@@ -389,6 +389,7 @@
         "@shrkcrft/plugin-api": "workspace:*",
         "@shrkcrft/presets": "workspace:*",
         "@shrkcrft/rules": "workspace:*",
+        "@shrkcrft/shared": "workspace:*",
         "@shrkcrft/templates": "workspace:*",
         "@shrkcrft/workspace": "workspace:*",
         "typescript": "^5.6.0",
