@@ -14,7 +14,7 @@ export enum ETestReportFormat {
   JestJson = 'jest-json',
 }
 
-export type TestStatus = 'passed' | 'failed' | 'skipped' | 'pending' | 'todo';
+export type TestStatus = 'passed' | 'failed' | 'skipped' | 'pending' | 'todo' | 'disabled';
 
 export interface IParsedTestFile {
   /** The name exactly as the report wrote it (absolute for both runners). */
@@ -33,9 +33,9 @@ export interface IParsedTestReport {
 
 export type ParseTestReportResult =
   | { readonly ok: true; readonly report: IParsedTestReport }
-  | { readonly ok: false; readonly code: 'report-unparseable' | 'report-format-unsupported' | 'report-counters-inconsistent'; readonly detail: string };
+  | { readonly ok: false; readonly code: 'report-unparseable' | 'report-format-unsupported' | 'report-counters-inconsistent' | 'report-incomplete'; readonly detail: string };
 
-const TEST_STATUSES: ReadonlySet<string> = new Set(['passed', 'failed', 'skipped', 'pending', 'todo']);
+const TEST_STATUSES: ReadonlySet<string> = new Set(['passed', 'failed', 'skipped', 'pending', 'todo', 'disabled', 'focused']);
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -75,7 +75,11 @@ function readFiles(doc: Record<string, unknown>): { files: IParsedTestFile[] } |
       if (typeof s !== 'string' || !TEST_STATUSES.has(s)) {
         return { error: `testResults[${i}].assertionResults[${j}] has status ${JSON.stringify(s)}` };
       }
-      tests.push(s as TestStatus);
+      // Jest's `focused` carries no result of its own: it follows its failure messages.
+      if (s === 'focused') {
+        const msgs = isRecord(a) ? a['failureMessages'] : undefined;
+        tests.push(Array.isArray(msgs) && msgs.length > 0 ? 'failed' : 'passed');
+      } else tests.push(s as TestStatus);
     }
     files.push({ name, status, tests });
   }
@@ -101,7 +105,7 @@ function counterMismatch(counters: ICounters, files: readonly IParsedTestFile[])
   if (counters.total !== all.length) return `numTotalTests ${counters.total} against ${all.length} listed tests`;
   if (counters.passed !== count('passed')) return `numPassedTests ${counters.passed} against ${count('passed')} passed`;
   if (counters.failed !== count('failed')) return `numFailedTests ${counters.failed} against ${count('failed')} failed`;
-  const pending = counters.todo === undefined ? count('skipped', 'pending', 'todo') : count('skipped', 'pending');
+  const pending = counters.todo === undefined ? count('skipped', 'pending', 'disabled', 'todo') : count('skipped', 'pending', 'disabled');
   if (counters.pending !== pending) return `numPendingTests ${counters.pending} against ${pending} skipped or pending`;
   if (counters.todo !== undefined && counters.todo !== count('todo')) {
     return `numTodoTests ${counters.todo} against ${count('todo')} todo`;
@@ -116,6 +120,10 @@ function parseCommon(doc: Record<string, unknown>, format: ETestReportFormat): P
   if ('error' in read) return { ok: false, code: 'report-unparseable', detail: read.error };
   const mismatch = counterMismatch(counters, read.files);
   if (mismatch) return { ok: false, code: 'report-counters-inconsistent', detail: mismatch };
+  // A Vitest `pending` test was still queued or running when the reporter wrote the file.
+  if (format === ETestReportFormat.VitestJson && read.files.some((f) => f.tests.includes('pending'))) {
+    return { ok: false, code: 'report-incomplete', detail: 'a test was still pending (queued or running) when the report was written' };
+  }
   return { ok: true, report: { format, startTime: doc['startTime'] as number, files: read.files } };
 }
 

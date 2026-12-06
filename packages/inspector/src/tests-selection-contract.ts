@@ -16,13 +16,21 @@ export interface ITestSelectionSpec {
   readonly sha1: string;
 }
 
-/** A file in the forward import closure of the selected specs, with its stored SHA-1. */
+/**
+ * A file the verification depends on, with its stored SHA-1: every file in the
+ * forward import closure of the selected specs, AND the configuration and
+ * dependency-resolution inputs of the run (the tsconfig file, the runner
+ * config (vitest or jest), the package.json files on the path to the specs and
+ * the lockfile). `tests impact` (WP5c) produces them; `tests confirm` treats
+ * all of them as sources (`sources-changed`).
+ */
 export interface ITestDependencyFile {
   /** Workspace-relative, forward slashes. */
   readonly path: string;
   readonly sha1: string;
 }
 
+/** The dependency digest: see {@link ITestDependencyFile} for what it must hold. */
 export interface ITestDependencyDigest {
   readonly files: readonly ITestDependencyFile[];
 }

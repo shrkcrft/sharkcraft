@@ -47,7 +47,11 @@ attempt, and a workflow that runs the printed commands must check each command's
   `attemptDirectory` and `attemptReportPath` compute paths and create nothing: the CLI creates the directory, the
   MCP server never does. Each command writes its own report path; concurrent attempts never share a path. An
   attempt's commands are run once.
-- **Dependency digest.** The stored SHA-1 of every file in the forward import closure of the selected specs.
+- **Dependency digest.** The stored SHA-1 of every file in the forward import closure of the selected specs, and
+  of the configuration and dependency-resolution inputs of the run: the tsconfig file, the runner config (vitest or
+  jest), the package.json files on the path to the specs and the lockfile. `tests impact` produces them; `tests
+  confirm` treats every digest file as a source (`sources-changed`), so a changed lockfile or runner config is NOT
+  VERIFIED.
 
 ## Four results, settled in this order
 
@@ -58,8 +62,8 @@ the verdict `not-verified` through its selection result.
 
 | # | Result | NOT VERIFIED when | FAIL when |
 |---|---|---|---|
-| 1 | selection | the document does not parse (`selection-unparseable`, `selection-unreadable`); its own verdict is not `pass` (`selection-verdict-not-pass`); no spec (`empty-selection`); specs but no command (`no-commands`); a command is `confirmable: false` (`command-unconfirmable`, with its reason); `--attempt` is not the document's attempt (`attempt-mismatch`); the id does not match the content (`selection-id-mismatch`); the attempt paths are not the computed ones (`attempt-paths-inconsistent`); a selected spec that no command expects (`spec-not-assigned`); the checkout this command runs in is not the selection's workspace root (`workspace-mismatch`); a command expects a spec the selection does not list (`expected-spec-not-selected`) | never |
-| 2 | evidence | a report is not an assigned path (`report-not-assigned`); an assigned report does not exist (`report-missing`); it does not parse (`report-unparseable`); its format is not Vitest or Jest JSON (`report-format-unsupported`); its counters disagree with its listed tests (`report-counters-inconsistent`); its `startTime` is not a finite number, is later than the clock, or is later than the report file's own modification time, each by more than 2 minutes (`report-start-invalid`); its `startTime` is before the attempt's `createdAt` (`report-before-attempt`); the assigned report is a symbolic link or not a regular file (`report-not-regular-file`), resolves outside the attempt directory (`report-outside-attempt`) or is unreadable or over 128 MiB (`report-unreadable`); a file it names is outside the workspace root (`report-file-outside-workspace`); an expected spec's SHA-1 differs from the selection's, or the spec was modified after the report started (`spec-changed`); a dependency-digest file differs from its SHA-1 or was modified after the earliest report started (`sources-changed`) | never |
+| 1 | selection | the document does not parse (`selection-unparseable`, `selection-unreadable`); its own verdict is not `pass` (`selection-verdict-not-pass`); no spec (`empty-selection`); specs but no command (`no-commands`); a command is `confirmable: false` (`command-unconfirmable`, with its reason); `--attempt` is not the document's attempt (`attempt-mismatch`); the id does not match the content (`selection-id-mismatch`); the attempt paths are not the computed ones (`attempt-paths-inconsistent`); a selected spec that no command expects (`spec-not-assigned`); two commands with one `index` (`duplicate-command-index`); a confirmable command with no expected spec (`command-no-expected-specs`); the checkout this command runs in is not the selection's workspace root (`workspace-mismatch`); a command expects a spec the selection does not list (`expected-spec-not-selected`) | never |
+| 2 | evidence | a report is not an assigned path (`report-not-assigned`); an assigned report does not exist (`report-missing`); it does not parse (`report-unparseable`); its format is not Vitest or Jest JSON (`report-format-unsupported`); its counters disagree with its listed tests (`report-counters-inconsistent`); a Vitest report with a test still `pending` (`report-incomplete`); its `startTime` is not a finite number, is later than the clock, or is later than the report file's own modification time, each by more than 2 minutes (`report-start-invalid`); its `startTime` is before the attempt's `createdAt` (`report-before-attempt`); the assigned report is a symbolic link or not a regular file (`report-not-regular-file`), or is unreadable or over 128 MiB (`report-unreadable`); a file it names is outside the workspace root (`report-file-outside-workspace`); an expected spec's SHA-1 differs from the selection's, or the spec was modified after the report started (`spec-changed`); a dependency-digest file differs from its SHA-1 or was modified after the earliest report started (`sources-changed`) | never |
 | 3 | execution | evidence not valid | an expected spec is absent from its own command's report (`missing`), or has no `passed` or `failed` test there (`not-executed`) |
 | 4 | outcome | evidence not valid | an executed test failed, an extra spec included (`test-failed`); a file's status is `failed` with no failing test (`suite-error`); two reports, or two entries, disagree about one spec: one saw a failure, one a pass (`conflicting-results`) |
 
@@ -80,8 +84,9 @@ the verdict `not-verified` through its selection result.
   and not later than the report file's modification time plus 2 minutes; otherwise the post-run checks above could
   be disabled by a report that claims a start in the far future.
 - **Identifiers and paths.** `attempt.id` is letters, digits, `_` and `-`; `selection.id` is 64 hex digits;
-  `workspaceRoot` is absolute. An assigned report must be a regular file (not a symbolic link) whose real path is
-  inside the attempt directory's real path.
+  `workspaceRoot` is absolute. An assigned report must be a regular file, not a symbolic link, at exactly the path the attempt assigned
+  (the attempt directory and every command's report path are recomputed and compared), so a link to another
+  attempt's report is refused.
 - **Reading.** `--selection` (at most 16 MiB) and the reports (at most 128 MiB) are read only when they are regular
   files; a FIFO, device, directory or oversized file is unreadable, never read.
 - **Text output** replaces control characters in report-derived text with `?`; `--json` is raw.
@@ -111,7 +116,7 @@ generation id), `selection.createdAt` and `attempt.createdAt`.
   `numFailedTests`, `numPendingTests`, `numTodoTests`, `startTime`, `testResults[]` with `name`, `status`,
   `assertionResults[].status`). One parser per format; the detector tells them apart by markers (`wasInterrupted` /
   `numRuntimeErrorTestSuites` for Jest, a `snapshot` object for Vitest) and refuses anything else.
-- A test status is `passed`, `failed`, `skipped`, `pending` or `todo`. Counters are checked: the total against the
+- A test status is `passed`, `failed`, `skipped`, `pending`, `todo`, `disabled` (Jest; not executed) or `focused` (Jest; it follows its failure messages: failed when it has any, else passed). A Vitest `pending` test makes the report incomplete. Counters are checked: the total against the
   listed tests, passed, failed, skipped plus pending (plus todo when the report has no `numTodoTests`), and todo.
 
 ## Trust boundary

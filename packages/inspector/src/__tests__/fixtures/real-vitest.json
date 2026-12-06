@@ -1,0 +1,237 @@
+{
+ "numTotalTestSuites": 14,
+ "numPassedTestSuites": 7,
+ "numFailedTestSuites": 7,
+ "numPendingTestSuites": 0,
+ "numTotalTests": 12,
+ "numPassedTests": 4,
+ "numFailedTests": 1,
+ "numPendingTests": 5,
+ "numTodoTests": 2,
+ "snapshot": {
+  "added": 0,
+  "failure": false,
+  "filesAdded": 0,
+  "filesRemoved": 0,
+  "filesRemovedList": [],
+  "filesUnmatched": 0,
+  "filesUpdated": 0,
+  "matched": 0,
+  "total": 0,
+  "unchecked": 0,
+  "uncheckedKeysByFile": [],
+  "unmatched": 0,
+  "updated": 0,
+  "didUpdate": false
+ },
+ "startTime": 1796590448416,
+ "success": false,
+ "testResults": [
+  {
+   "assertionResults": [],
+   "startTime": 1796590448416,
+   "endTime": 1796590448416,
+   "status": "failed",
+   "message": "scrubbed",
+   "name": "@@ROOT@@/empty.spec.js"
+  },
+  {
+   "assertionResults": [
+    {
+     "ancestorTitles": [
+      "f"
+     ],
+     "fullName": "f ok",
+     "status": "passed",
+     "title": "ok",
+     "duration": 0.7312919999999963,
+     "failureMessages": [],
+     "meta": {},
+     "tags": []
+    },
+    {
+     "ancestorTitles": [
+      "f"
+     ],
+     "fullName": "f bad",
+     "status": "failed",
+     "title": "bad",
+     "duration": 1.847416999999993,
+     "failureMessages": [],
+     "meta": {},
+     "tags": []
+    }
+   ],
+   "startTime": 1796590448565,
+   "endTime": 1796590448566.8474,
+   "status": "failed",
+   "message": "scrubbed",
+   "name": "@@ROOT@@/fail.spec.js"
+  },
+  {
+   "assertionResults": [],
+   "startTime": 1796590448416,
+   "endTime": 1796590448416,
+   "status": "failed",
+   "message": "scrubbed",
+   "name": "@@ROOT@@/fails.spec.js"
+  },
+  {
+   "assertionResults": [
+    {
+     "ancestorTitles": [
+      "h"
+     ],
+     "fullName": "h a",
+     "status": "skipped",
+     "title": "a",
+     "failureMessages": [],
+     "meta": {},
+     "tags": []
+    },
+    {
+     "ancestorTitles": [
+      "h"
+     ],
+     "fullName": "h b",
+     "status": "skipped",
+     "title": "b",
+     "failureMessages": [],
+     "meta": {},
+     "tags": []
+    }
+   ],
+   "startTime": 1796590448416,
+   "endTime": 1796590448416,
+   "status": "failed",
+   "message": "scrubbed",
+   "name": "@@ROOT@@/hook.spec.js"
+  },
+  {
+   "assertionResults": [
+    {
+     "ancestorTitles": [
+      "m"
+     ],
+     "fullName": "m p",
+     "status": "passed",
+     "title": "p",
+     "duration": 0.6505840000000092,
+     "failureMessages": [],
+     "meta": {},
+     "tags": []
+    },
+    {
+     "ancestorTitles": [
+      "m"
+     ],
+     "fullName": "m s",
+     "status": "skipped",
+     "title": "s",
+     "failureMessages": [],
+     "meta": {},
+     "tags": []
+    },
+    {
+     "ancestorTitles": [
+      "m"
+     ],
+     "fullName": "m t",
+     "status": "todo",
+     "title": "t",
+     "failureMessages": [],
+     "meta": {},
+     "tags": []
+    },
+    {
+     "ancestorTitles": [
+      "sk"
+     ],
+     "fullName": "sk x",
+     "status": "skipped",
+     "title": "x",
+     "failureMessages": [],
+     "meta": {},
+     "tags": []
+    }
+   ],
+   "startTime": 1796590448568,
+   "endTime": 1796590448568.6506,
+   "status": "passed",
+   "message": "scrubbed",
+   "name": "@@ROOT@@/mixed.spec.js"
+  },
+  {
+   "assertionResults": [
+    {
+     "ancestorTitles": [
+      "o"
+     ],
+     "fullName": "o s",
+     "status": "skipped",
+     "title": "s",
+     "failureMessages": [],
+     "meta": {},
+     "tags": []
+    },
+    {
+     "ancestorTitles": [
+      "o"
+     ],
+     "fullName": "o t",
+     "status": "todo",
+     "title": "t",
+     "failureMessages": [],
+     "meta": {},
+     "tags": []
+    }
+   ],
+   "startTime": 1796590448416,
+   "endTime": 1796590448416,
+   "status": "passed",
+   "message": "scrubbed",
+   "name": "@@ROOT@@/onlyskip.spec.js"
+  },
+  {
+   "assertionResults": [
+    {
+     "ancestorTitles": [
+      "a"
+     ],
+     "fullName": "a p1",
+     "status": "passed",
+     "title": "p1",
+     "duration": 0.6119999999999948,
+     "failureMessages": [],
+     "meta": {},
+     "tags": []
+    },
+    {
+     "ancestorTitles": [
+      "a"
+     ],
+     "fullName": "a p2",
+     "status": "passed",
+     "title": "p2",
+     "duration": 0.1371249999999975,
+     "failureMessages": [],
+     "meta": {},
+     "tags": []
+    }
+   ],
+   "startTime": 1796590448563,
+   "endTime": 1796590448563.612,
+   "status": "passed",
+   "message": "scrubbed",
+   "name": "@@ROOT@@/pass.spec.js"
+  },
+  {
+   "assertionResults": [],
+   "startTime": 1796590448416,
+   "endTime": 1796590448416,
+   "status": "failed",
+   "message": "scrubbed",
+   "name": "@@ROOT@@/suiteerr.spec.js"
+  }
+ ]
+}

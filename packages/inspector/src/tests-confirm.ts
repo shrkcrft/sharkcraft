@@ -241,7 +241,7 @@ function realPathLoose(p: string): string {
 
 function isInside(root: string, p: string): boolean {
   const rel = nodePath.relative(root, p);
-  return rel !== '' && !rel.startsWith('..') && !nodePath.isAbsolute(rel);
+  return rel !== '' && rel !== '..' && !rel.startsWith('..' + nodePath.sep) && !nodePath.isAbsolute(rel);
 }
 
 function toPosix(p: string): string {
@@ -312,7 +312,11 @@ export function confirmTests(input: ITestsConfirmInput): ITestsConfirmOutput {
   if (doc.verdict !== 'pass') selFail('selection-verdict-not-pass', `the selection's own verdict is ${doc.verdict}`);
   if (selection.specs.length === 0) selFail('empty-selection', 'the selection names no spec; an empty selection never authorizes skipping verification');
   else if (commands.length === 0) selFail('no-commands', 'the selection has specs but no command that runs them');
+  const seenIndex = new Set<number>();
   for (const c of commands) {
+    if (seenIndex.has(c.index)) selFail('duplicate-command-index', `command index ${c.index} occurs twice: two commands would share one report path`);
+    seenIndex.add(c.index);
+    if (c.confirmable && c.expectedSpecs.length === 0) selFail('command-no-expected-specs', `command ${c.index} expects no spec, so its report could never be judged`);
     if (!c.confirmable) selFail('command-unconfirmable', `command ${c.index} (${c.project}): ${c.unconfirmableReason ?? 'its runner cannot write a Vitest or Jest JSON report'}`);
   }
   if (input.attemptId !== undefined && input.attemptId !== attempt.id) {
@@ -361,7 +365,6 @@ export function confirmTests(input: ITestsConfirmInput): ITestsConfirmOutput {
   }
   const attemptStart = Date.parse(attempt.createdAt);
   const now = input.now ?? Date.now();
-  const realAttemptDir = realPathLoose(attemptDir);
   const entries: ITestsConfirmReportEntry[] = [];
   const parsed = new Map<number, IParsedTestFile[]>();
   const starts: number[] = [];
@@ -390,8 +393,6 @@ export function confirmTests(input: ITestsConfirmInput): ITestsConfirmOutput {
     }
     if (lst.isSymbolicLink() || !lst.isFile()) {
       rejectReport('report-not-regular-file', `the assigned report of command ${c.index} is a symbolic link or not a regular file`);
-    } else if (!isInside(realAttemptDir, real)) {
-      rejectReport('report-outside-attempt', `the assigned report of command ${c.index} resolves outside the attempt directory`);
     }
     const text = bad.length === 0 ? readCappedRegularFile(real, TESTS_CONFIRM_MAX_REPORT_BYTES) : undefined;
     if (text === undefined) {
