@@ -55,10 +55,12 @@ interface IBuildContext {
 
 const GENERIC_NEXT = 'shrk recommend --from-error <stderr-file>';
 
-function inferFromKeywords(text: string, ws: IWorkspaceCommandContext | undefined): { causes: string[]; recover: string[]; cmds: string[]; constructs: string[]; docs: string[]; humanApproval: boolean; sourceWrite: boolean } {
+function inferFromKeywords(text: string, ws: IWorkspaceCommandContext | undefined): { causes: string[]; recover: string[]; cmds: string[]; nothing: string[]; constructs: string[]; docs: string[]; humanApproval: boolean; sourceWrite: boolean } {
   const causes: string[] = [];
   const recover: string[] = [];
   const cmds: string[] = [];
+  // Gates the repository has no command for: reasons, never commands.
+  const nothing: string[] = [];
   const constructs: string[] = [];
   const docs: string[] = [];
   let humanApproval = false;
@@ -120,7 +122,8 @@ function inferFromKeywords(text: string, ws: IWorkspaceCommandContext | undefine
     causes.push('Dependency missing — node_modules not installed or alias unresolved.');
     recover.push('Install dependencies; do not patch package.json blindly.');
     const install = resolveWorkspaceGates(ws, [WorkspaceGate.Install]);
-    cmds.push(...install.displays, ...install.nothingToRun);
+    cmds.push(...install.displays);
+    nothing.push(...install.nothingToRun);
     cmds.push('shrk doctor');
     humanApproval = false;
   }
@@ -130,7 +133,8 @@ function inferFromKeywords(text: string, ws: IWorkspaceCommandContext | undefine
     causes.push('A verification command failed.');
     recover.push('Re-run the failing command locally and read its output.');
     const gates = resolveWorkspaceGates(ws, [WorkspaceGate.Typecheck, WorkspaceGate.Test]);
-    cmds.push(...gates.displays, ...gates.nothingToRun);
+    cmds.push(...gates.displays);
+    nothing.push(...gates.nothingToRun);
   }
 
   // Release readiness.
@@ -209,7 +213,7 @@ function inferFromKeywords(text: string, ws: IWorkspaceCommandContext | undefine
     cmds.push('cargo check --message-format=short');
   }
 
-  return { causes, recover, cmds, constructs, docs, humanApproval, sourceWrite };
+  return { causes, recover, cmds, nothing, constructs, docs, humanApproval, sourceWrite };
 }
 
 function summarize(text: string, max = 240): string {
@@ -218,7 +222,7 @@ function summarize(text: string, max = 240): string {
 }
 
 function buildPlan(ctx: IBuildContext): IHealingPlan {
-  const suggest = suggestDiagnostic(ctx.text);
+  const suggest = suggestDiagnostic(ctx.text, ctx.workspace);
   const codes = new Set<FailureDiagnosticCode>();
   for (const c of suggest.candidates) codes.add(c.code as FailureDiagnosticCode);
 
@@ -230,10 +234,14 @@ function buildPlan(ctx: IBuildContext): IHealingPlan {
   const detectedDiagnostics: IFailureDiagnostic[] = [];
   for (const code of codes) {
     detectedDiagnostics.push(
-      buildDiagnosticByCode(code, {
-        command: ctx.command ?? '',
-        exitCode: ctx.exitCode ?? -1,
-      }),
+      buildDiagnosticByCode(
+        code,
+        {
+          command: ctx.command ?? '',
+          exitCode: ctx.exitCode ?? -1,
+        },
+        ctx.workspace,
+      ),
     );
   }
 
@@ -245,8 +253,10 @@ function buildPlan(ctx: IBuildContext): IHealingPlan {
 
   // Recommended commands.
   const recommendedCommands: string[] = [];
+  const noCommandNotes: string[] = [...inferred.nothing];
   for (const d of detectedDiagnostics) {
     if (d.nextCommand) recommendedCommands.push(d.nextCommand);
+    else if (d.nextCommandReason) noCommandNotes.push(d.nextCommandReason);
   }
   for (const c of inferred.cmds) recommendedCommands.push(c);
   if (recommendedCommands.length === 0) recommendedCommands.push(GENERIC_NEXT);
@@ -299,6 +309,7 @@ function buildPlan(ctx: IBuildContext): IHealingPlan {
     notes: [
       'Heal output is advisory only. No automatic fixes. No source writes.',
       'CLI is the only write path; MCP stays read-only.',
+      ...noCommandNotes,
     ],
   };
 }

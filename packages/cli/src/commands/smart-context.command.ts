@@ -24,6 +24,7 @@ import {
   inspectSharkcraft,
   renderOverviewText,
   type ISharkcraftInspection,
+  expandKnowledgeEntriesCommands,
 } from '@shrkcrft/inspector';
 import {
   flagBool,
@@ -1873,7 +1874,7 @@ async function buildSmartContextSeed(input: {
   const overview = buildProjectOverview(inspection.workspace, inspection.config?.projectName);
   const overviewText = renderOverviewText(overview);
   const packet = buildTaskPacket(inspection, task, { maxTokens: options.seedTokens });
-  const ctx = buildContext(inspection.knowledgeEntries, {
+  const ctx = buildContext(expandKnowledgeEntriesCommands(inspection.knowledgeEntries, inspection.workspace), {
     task,
     maxTokens: options.seedTokens,
     projectOverview: overviewText,

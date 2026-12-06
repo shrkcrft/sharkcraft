@@ -19,8 +19,10 @@ describe('healing plan', () => {
     const p = buildHealingPlanFromError('Cannot find module @shrkcrft/foo');
     expect(p.detectedDiagnostics.find((d) => d.code === 'missing-node-modules')).toBeDefined();
     // No workspace: the install command is not guessed.
+    // The reason sits in the notes; a command list never holds prose.
     expect(p.recommendedCommands.join(' ')).not.toContain('bun install');
-    expect(p.recommendedCommands.join(' ')).toContain('nothing to run');
+    expect(p.recommendedCommands.join(' ')).not.toContain('nothing to run');
+    expect(p.notes.join('\n')).toContain('nothing to run');
   });
 
   it('missing module diagnostic names the repository\'s own install command', () => {

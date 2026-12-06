@@ -21,7 +21,9 @@ describe('r16 failure diagnostics', () => {
     const d = diagnoseMissingNodeModules();
     expect(d.code).toBe('missing-node-modules');
     // No workspace: no guessed package manager.
-    expect(d.nextCommand).toBe("install the dependencies with the repository's package manager");
+    expect(d.nextCommand).toBeUndefined();
+    expect(d.nextCommandReason).toContain('nothing to run');
+    expect(renderDiagnosticText(d)).not.toContain('Try next');
     const root = makeRepoFixture('yarn');
     expect(diagnoseMissingNodeModules(inspectWorkspaceSync({ startDir: root })).nextCommand).toBe(`cd ${root} && yarn install`);
   });

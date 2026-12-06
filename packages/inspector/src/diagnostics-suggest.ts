@@ -2,6 +2,7 @@
  * Diagnostics suggest — pattern-match stderr against the diagnostics
  * registry and return the most likely diagnostic + next command.
  */
+import type { IWorkspaceCommandContext } from './i-workspace-command-context.ts';
 import { buildDiagnosticByCode, listDiagnostics, type IDiagnosticRegistryEntry } from './failure-diagnostics.ts';
 
 export const DIAGNOSTICS_SUGGEST_SCHEMA = 'sharkcraft.diagnostics-suggest/v1';
@@ -11,7 +12,9 @@ export interface IDiagnosticsSuggestion {
   title: string;
   confidence: 'low' | 'medium' | 'high';
   matchedPattern: string;
-  nextCommand: string;
+  nextCommand?: string;
+  /** Why there is no `nextCommand`. */
+  nextCommandReason?: string;
   docsLink?: string;
 }
 
@@ -48,7 +51,7 @@ function confidenceFromMatches(matches: number): IDiagnosticsSuggestion['confide
   return 'low';
 }
 
-export function suggestDiagnostic(input: string): IDiagnosticsSuggestReport {
+export function suggestDiagnostic(input: string, workspace?: IWorkspaceCommandContext): IDiagnosticsSuggestReport {
   const text = input ?? '';
   const registry = new Map<string, IDiagnosticRegistryEntry>();
   for (const e of listDiagnostics()) registry.set(e.code, e);
@@ -65,13 +68,14 @@ export function suggestDiagnostic(input: string): IDiagnosticsSuggestReport {
       }
     }
     if (hits === 0) continue;
-    const built = buildDiagnosticByCode(entry.code, {});
+    const built = buildDiagnosticByCode(entry.code, {}, workspace);
     candidates.push({
       code: entry.code,
       title: built.problem,
       confidence: confidenceFromMatches(hits),
       matchedPattern: matched,
-      nextCommand: built.nextCommand,
+      ...(built.nextCommand ? { nextCommand: built.nextCommand } : {}),
+      ...(built.nextCommandReason ? { nextCommandReason: built.nextCommandReason } : {}),
       ...(built.docsLink ? { docsLink: built.docsLink } : {}),
     });
   }

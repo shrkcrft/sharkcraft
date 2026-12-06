@@ -44,7 +44,10 @@ export interface IFailureDiagnostic {
   code: FailureDiagnosticCode;
   problem: string;
   likelyCause: string;
-  nextCommand: string;
+  /** A command only; absent when none can be built (then `nextCommandReason` says why). */
+  nextCommand?: string;
+  /** Why there is no `nextCommand`. Prose: never printed as a command. */
+  nextCommandReason?: string;
   docsLink?: string;
   extra?: Record<string, unknown>;
 }
@@ -62,7 +65,7 @@ function make(
     code,
     problem,
     likelyCause,
-    nextCommand,
+    ...(nextCommand ? { nextCommand } : {}),
     ...(docsLink ? { docsLink } : {}),
     ...(extra ? { extra } : {}),
   };
@@ -81,14 +84,17 @@ export function diagnoseMissingSharkcraftConfig(projectRoot: string): IFailureDi
 export function diagnoseMissingNodeModules(ws?: IWorkspaceCommandContext): IFailureDiagnostic {
   // The install command is the repository's own package manager's; without a
   // workspace, or in an ambiguous one, the diagnostic names no command.
-  const install = ws?.projectRoot ? resolveWorkspaceGates(ws, [WorkspaceGate.Install]) : undefined;
-  return make(
+  const install = resolveWorkspaceGates(ws, [WorkspaceGate.Install]);
+  const d = make(
     'missing-node-modules',
     'node_modules/ not found — the package manager cannot resolve the repository\'s packages.',
     'Dependencies have not been installed yet.',
-    install?.displays[0] ?? install?.nothingToRun[0] ?? 'install the dependencies with the repository\'s package manager',
+    install.displays[0] ?? '',
     'docs/quickstart.md',
   );
+  if (install.displays[0] !== undefined) return d;
+  const { nextCommand: _none, ...rest } = d;
+  return { ...rest, nextCommandReason: install.nothingToRun[0] ?? 'install: nothing to run' };
 }
 
 export function diagnosePackHelperMissing(symbol: string, packName: string): IFailureDiagnostic {
@@ -318,7 +324,8 @@ export function renderDiagnosticText(d: IFailureDiagnostic): string {
   const lines: string[] = [];
   lines.push(`⚠️  ${d.problem}`);
   lines.push(`   Likely cause: ${d.likelyCause}`);
-  lines.push(`   Try next:    ${d.nextCommand}`);
+  if (d.nextCommand) lines.push(`   Try next:    ${d.nextCommand}`);
+  else if (d.nextCommandReason) lines.push(`   No command:  ${d.nextCommandReason}`);
   if (d.docsLink) lines.push(`   Docs:        ${d.docsLink}`);
   return lines.join('\n') + '\n';
 }

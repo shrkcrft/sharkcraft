@@ -1,4 +1,4 @@
-import type { ISharkcraftInspection } from '@shrkcrft/inspector';
+import { expandKnowledgeEntriesCommands, type ISharkcraftInspection } from '@shrkcrft/inspector';
 import { aggregateActionHints, KnowledgeType, type IKnowledgeEntry } from '@shrkcrft/knowledge';
 import { priorityWeight } from '@shrkcrft/knowledge';
 
@@ -100,7 +100,7 @@ function renderPathsSection(paths: readonly IKnowledgeEntry[]): string {
 }
 
 function renderAgentActions(inspection: ISharkcraftInspection): string {
-  const agg = aggregateActionHints(inspection.knowledgeEntries);
+  const agg = aggregateActionHints(expandKnowledgeEntriesCommands(inspection.knowledgeEntries, inspection.workspace));
   const lines: string[] = [];
   if (agg.commands.length) {
     lines.push('Run these commands when relevant:');
@@ -225,7 +225,7 @@ function renderSkillBody(inspection: ISharkcraftInspection, options: ExportOptio
     );
   }
 
-  const agg = aggregateActionHints(inspection.knowledgeEntries);
+  const agg = aggregateActionHints(expandKnowledgeEntriesCommands(inspection.knowledgeEntries, inspection.workspace));
   const doDont: string[] = [];
   if (agg.forbiddenActions.length) {
     doDont.push('**Do not:**');

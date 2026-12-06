@@ -4,6 +4,8 @@ import {
   buildProjectOverview,
   renderOverviewText,
   contextTuningBoostFor,
+  expandKnowledgeEntriesCommands,
+  expandPipelineCommands,
 } from '@shrkcrft/inspector';
 import { buildContext } from '@shrkcrft/context';
 import {
@@ -77,11 +79,14 @@ export const pipelinesGetCommand: ICommandHandler = {
       process.stderr.write(`No pipeline with id "${id}".\n`);
       return 1;
     }
+    // Placeholders (`<gate:…>`, `<pm-run>`) are this repository's own commands, or named as not runnable.
+    const shown = expandPipelineCommands(pipeline, inspection.workspace);
     if (flagBool(args, 'json')) {
-      process.stdout.write(asJson(pipeline) + '\n');
+      process.stdout.write(asJson(shown.nothingToRun.length > 0 ? { ...shown.pipeline, nothingToRun: shown.nothingToRun } : shown.pipeline) + '\n');
       return 0;
     }
-    process.stdout.write(formatPipelineFull(pipeline) + '\n');
+    process.stdout.write(formatPipelineFull(shown.pipeline) + '\n');
+    for (const n of shown.nothingToRun) process.stdout.write(`nothing to run — ${n}\n`);
     return 0;
   },
 };
@@ -113,7 +118,7 @@ export const pipelinesContextCommand: ICommandHandler = {
     }
 
     const overview = buildProjectOverview(inspection.workspace, inspection.config?.projectName);
-    const ctxResult = buildContext(inspection.knowledgeEntries, {
+    const ctxResult = buildContext(expandKnowledgeEntriesCommands(inspection.knowledgeEntries, inspection.workspace), {
       task,
       scope,
       maxTokens,
@@ -121,10 +126,12 @@ export const pipelinesContextCommand: ICommandHandler = {
       boostFor: contextTuningBoostFor(inspection, task),
     });
 
+    const shown = expandPipelineCommands(pipeline, inspection.workspace);
     if (flagBool(args, 'json')) {
       process.stdout.write(
         asJson({
-          pipeline,
+          pipeline: shown.pipeline,
+          ...(shown.nothingToRun.length > 0 ? { nothingToRun: shown.nothingToRun } : {}),
           context: ctxResult,
         }) + '\n',
       );
@@ -132,7 +139,8 @@ export const pipelinesContextCommand: ICommandHandler = {
     }
 
     process.stdout.write(header(`Pipeline + context: ${pipeline.id}`));
-    process.stdout.write(formatPipelineFull(pipeline) + '\n');
+    process.stdout.write(formatPipelineFull(shown.pipeline) + '\n');
+    for (const n of shown.nothingToRun) process.stdout.write(`nothing to run — ${n}\n`);
     process.stdout.write('\n');
     process.stdout.write(header(`Task context: ${task}`));
     process.stdout.write(
@@ -162,7 +170,8 @@ export const pipelinesPlanCommand: ICommandHandler = {
       return 1;
     }
 
-    const interpolated = pipeline.steps.map((step) => ({
+    const shown = expandPipelineCommands(pipeline, inspection.workspace);
+    const interpolated = shown.pipeline.steps.map((step) => ({
       id: step.id,
       type: step.type,
       description: step.description,
@@ -183,6 +192,7 @@ export const pipelinesPlanCommand: ICommandHandler = {
           pipeline: { id: pipeline.id, title: pipeline.title, description: pipeline.description },
           task,
           steps: interpolated,
+          ...(shown.nothingToRun.length > 0 ? { nothingToRun: shown.nothingToRun } : {}),
         }) + '\n',
       );
       return 0;
@@ -203,6 +213,7 @@ export const pipelinesPlanCommand: ICommandHandler = {
         process.stdout.write(`     references: ${step.references.join(', ')}\n`);
       }
     }
+    for (const n of shown.nothingToRun) process.stdout.write(`nothing to run — ${n}\n`);
     process.stdout.write('\n');
     return 0;
   },
@@ -230,13 +241,15 @@ export const pipelinesScriptCommand: ICommandHandler = {
       process.stderr.write(`No pipeline with id "${id}".\n`);
       return 1;
     }
-    const interp = interpolatePipeline(pipeline, {
+    const shown = expandPipelineCommands(pipeline, inspection.workspace);
+    const interp = interpolatePipeline(shown.pipeline, {
       task,
       projectRoot: inspection.projectRoot,
       inputs,
       includeOptional: includeOptionalList,
     });
-    const script = renderPipelineScript(interp);
+    // A command this repository cannot run is named in a comment, never run or guessed.
+    const script = [renderPipelineScript(interp), ...shown.nothingToRun.map((n) => `# nothing to run — ${n}`)].join('\n');
     if (flagBool(args, 'json')) {
       process.stdout.write(asJson({ pipelineId: pipeline.id, task, script }) + '\n');
       return 0;
@@ -268,7 +281,8 @@ export const pipelinesNextCommand: ICommandHandler = {
       process.stderr.write(`No pipeline with id "${id}".\n`);
       return 1;
     }
-    const interp = interpolatePipeline(pipeline, {
+    const shownNext = expandPipelineCommands(pipeline, inspection.workspace);
+    const interp = interpolatePipeline(shownNext.pipeline, {
       task,
       projectRoot: inspection.projectRoot,
       inputs,
@@ -289,6 +303,7 @@ export const pipelinesNextCommand: ICommandHandler = {
     if (next.instruction) process.stdout.write(`  instruction: ${next.instruction}\n`);
     if (next.mcpTools.length) process.stdout.write(`  mcpTools: ${next.mcpTools.join(', ')}\n`);
     for (const c of next.cliCommands) process.stdout.write(`  $ ${c}\n`);
+    for (const n of shownNext.nothingToRun.filter((l) => l.startsWith(`${next.id}:`))) process.stdout.write(`  nothing to run — ${n}\n`);
     return 0;
   },
 };

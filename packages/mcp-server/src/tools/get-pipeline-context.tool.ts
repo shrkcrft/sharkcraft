@@ -1,6 +1,6 @@
 import type { IToolDefinition } from '../server/tool-definition.ts';
 import { buildContext } from '@shrkcrft/context';
-import { buildProjectOverview, renderOverviewText } from '@shrkcrft/inspector';
+import { expandKnowledgeEntriesCommands, expandPipelineCommands, buildProjectOverview, renderOverviewText } from '@shrkcrft/inspector';
 import { formatPipelineFull } from '@shrkcrft/pipelines';
 
 export const getPipelineContextTool: IToolDefinition = {
@@ -24,16 +24,18 @@ export const getPipelineContextTool: IToolDefinition = {
     if (!pipeline) return { isError: true, text: `No pipeline with id "${id}".` };
 
     const overview = buildProjectOverview(ctx.inspection.workspace, ctx.inspection.config?.projectName);
-    const result = buildContext(ctx.inspection.knowledgeEntries, {
+    const result = buildContext(expandKnowledgeEntriesCommands(ctx.inspection.knowledgeEntries, ctx.inspection.workspace), {
       task: String(input.task),
       scope: input.scope as string[] | undefined,
       maxTokens: typeof input.maxTokens === 'number' ? input.maxTokens : 3000,
       projectOverview: renderOverviewText(overview),
     });
 
+    const shown = expandPipelineCommands(pipeline, ctx.inspection.workspace);
     return {
       data: {
-        pipeline,
+        pipeline: shown.pipeline,
+        ...(shown.nothingToRun.length > 0 ? { nothingToRun: shown.nothingToRun } : {}),
         context: {
           totalTokens: result.totalTokens,
           maxTokens: result.maxTokens,
@@ -46,7 +48,7 @@ export const getPipelineContextTool: IToolDefinition = {
           })),
         },
       },
-      text: `${formatPipelineFull(pipeline)}\n\n---\n\n${result.body}`,
+      text: `${formatPipelineFull(shown.pipeline)}\n\n---\n\n${result.body}`,
     };
   },
 };

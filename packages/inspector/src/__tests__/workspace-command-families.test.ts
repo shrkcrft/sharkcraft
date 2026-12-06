@@ -13,6 +13,7 @@ import {
   buildAgentContract,
   buildAgentOrchestrationPlan,
   buildCiToolchain,
+  buildHealingPlanFromError,
   buildReviewPacket,
   buildTaskPacket,
   inspectSharkcraft,
@@ -219,5 +220,36 @@ describe('N3 CI scaffold without a manager', () => {
     const r = buildCiToolchain(inspectWorkspaceSync({ startDir: root }));
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.reason).toContain('no lockfile or packageManager field');
+  });
+});
+
+describe('C2 the missing-node-modules diagnostic on every path', () => {
+  test('recommend --from-error: a repository with no lockfile gets no install command and no prose under a command', async () => {
+    const root = npmRepo();
+    rmSync(join(root, 'package-lock.json'));
+    const inspection = await inspectSharkcraft({ cwd: root });
+    const ranked = await rankRecommendationCandidates(inspection, 'fix', { fromError: 'missing-node-modules: node_modules/ not found' });
+    const diag = ranked.candidates.filter((c) => c.sourceId === 'missing-node-modules');
+    expect(diag.length).toBeGreaterThan(0);
+    for (const c of diag) {
+      expect(c.command).not.toContain('install the dependencies');
+      expect(c.command).toBe('shrk doctor');
+      expect(c.why).toContain('nothing to run');
+    }
+    expect(ranked.nextCommand).not.toContain('install the dependencies');
+  });
+
+  test('with a lockfile the install command is the repository\'s own', async () => {
+    const root = npmRepo();
+    const inspection = await inspectSharkcraft({ cwd: root });
+    const ranked = await rankRecommendationCandidates(inspection, 'fix', { fromError: 'missing-node-modules: node_modules/ not found' });
+    expect(ranked.candidates.some((c) => c.command === `cd ${root} && npm install`)).toBe(true);
+  });
+
+  test('healing plan from a command failure keeps prose out of recommendedCommands', () => {
+    const ws = inspectWorkspaceSync({ startDir: npmRepo({}) });
+    const p = buildHealingPlanFromError('typecheck failed: tests failed', ws);
+    expect(p.recommendedCommands.filter((c) => c.includes('nothing to run'))).toEqual([]);
+    expect(p.notes.join('\n')).toContain('nothing to run');
   });
 });

@@ -427,15 +427,19 @@ export async function rankRecommendationCandidates(
   if (opts.fromError && opts.fromError.length > 0) {
     const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     for (const e of listDiagnostics()) {
-      const built = buildDiagnosticByCode(e.code, {});
+      const built = buildDiagnosticByCode(e.code, {}, inspection.workspace);
       const problem = built.problem.slice(0, 20);
       const hit =
         new RegExp(escape(e.code), 'i').test(opts.fromError) ||
         (problem.length > 0 && new RegExp(escape(problem), 'i').test(opts.fromError));
       if (!hit) continue;
+      // No command can be built (e.g. no lockfile to install from): the row stays
+      // as a pointer to `shrk doctor`, and the reason is the reason, never a command.
       push({
-        command: built.nextCommand,
-        why: `Diagnostic match: ${e.code}.`,
+        command: built.nextCommand ?? 'shrk doctor',
+        why: built.nextCommand
+          ? `Diagnostic match: ${e.code}.`
+          : `Diagnostic match: ${e.code}. No command can be built here: ${built.nextCommandReason ?? 'nothing to run'}.`,
         source: RecommendationSource.Diagnostic,
         sourceId: e.code,
         rawScore: 1,

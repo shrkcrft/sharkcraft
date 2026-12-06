@@ -1,4 +1,5 @@
 import type { IToolDefinition } from '../server/tool-definition.ts';
+import { expandPipelineCommands } from '@shrkcrft/inspector';
 import { formatPipelineFull } from '@shrkcrft/pipelines';
 
 export const getPipelineTool: IToolDefinition = {
@@ -13,6 +14,10 @@ export const getPipelineTool: IToolDefinition = {
   async handler(input, ctx) {
     const p = ctx.inspection.pipelineRegistry.get(String(input.id ?? ''));
     if (!p) return { isError: true, text: `No pipeline with id "${input.id}".` };
-    return { data: p, text: formatPipelineFull(p) };
+    const shown = expandPipelineCommands(p, ctx.inspection.workspace);
+    return {
+      data: shown.nothingToRun.length > 0 ? { ...shown.pipeline, nothingToRun: shown.nothingToRun } : shown.pipeline,
+      text: [formatPipelineFull(shown.pipeline), ...shown.nothingToRun.map((n) => `nothing to run — ${n}`)].join('\n'),
+    };
   },
 };

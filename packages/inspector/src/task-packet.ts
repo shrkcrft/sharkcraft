@@ -17,6 +17,7 @@ import { listSearchTuning } from './search-tuning-registry.ts';
 import { contextTuningBoostFor } from './context-tuning.ts';
 import type { ISharkcraftInspection } from './sharkcraft-inspector.ts';
 import { buildProjectOverview, renderOverviewText } from './project-overview.ts';
+import { expandKnowledgeEntriesCommands } from './expand-knowledge-entry-commands.ts';
 import { resolveVerificationCommandSet } from './resolve-verification-commands.ts';
 
 export interface ITaskPacketRecommendedPipeline {
@@ -209,7 +210,7 @@ export function buildTaskPacket(
   const overviewText = renderOverviewText(overview);
 
   const contextBoost = contextTuningBoostFor(inspection, task);
-  const contextResult = buildContext(inspection.knowledgeEntries, {
+  const contextResult = buildContext(expandKnowledgeEntriesCommands(inspection.knowledgeEntries, inspection.workspace), {
     task,
     maxTokens,
     ...(options.scope ? { scope: options.scope as string[] } : {}),
@@ -256,7 +257,10 @@ export function buildTaskPacket(
       (e) => e.priority === 'critical' || e.priority === 'high',
     ),
   ];
-  const actionHintsRaw = aggregateActionHints(hintCorpus);
+  // What is PRINTED has its placeholders expanded (one expansion path); the
+  // verification resolver below reads the RAW text, because it expands it itself.
+  const actionHintsRaw = aggregateActionHints(expandKnowledgeEntriesCommands(hintCorpus, inspection.workspace));
+  const rawVerificationHints = aggregateActionHints(hintCorpus).verificationCommands;
   // Cap each per-field aggregate when compact. Aggregator already
   // priority-sorts entries, so the top-N kept here is the highest-signal
   // slice of each field. `requiresHumanReview` / `writePolicy` /
@@ -312,7 +316,7 @@ export function buildTaskPacket(
   // (e.g. the repository's test / typecheck scripts) instead of a generic fallback.
   const verificationSet = resolveVerificationCommandSet(inspection, {
     pipelineIds: recommendedPipelines.map((p) => p.pipelineId),
-    knowledgeDefaults: actionHints.verificationCommands,
+    knowledgeDefaults: compact ? rawVerificationHints.slice(0, COMPACT_CAPS.verificationCommands) : rawVerificationHints,
   });
   const resolvedVerification = verificationSet.commands;
   const verificationCommands = compact

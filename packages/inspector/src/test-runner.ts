@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import { buildContext } from '@shrkcrft/context';
+import { expandKnowledgeEntriesCommands } from './expand-knowledge-entry-commands.ts';
 import type { ISharkcraftInspection } from './sharkcraft-inspector.ts';
 import { buildTaskPacket } from './task-packet.ts';
 import { rankKnowledgeEntries } from './task-ranker.ts';
@@ -325,7 +326,7 @@ export function runContextTest(
 ): IContextTestResult {
   const overview = buildProjectOverview(inspection.workspace, inspection.config?.projectName);
   const boostFor = contextTuningBoostFor(inspection, test.task);
-  const ctx = buildContext(inspection.knowledgeEntries, {
+  const ctx = buildContext(expandKnowledgeEntriesCommands(inspection.knowledgeEntries, inspection.workspace), {
     task: test.task,
     maxTokens: test.maxTokens ?? 3500,
     projectOverview: renderOverviewText(overview),

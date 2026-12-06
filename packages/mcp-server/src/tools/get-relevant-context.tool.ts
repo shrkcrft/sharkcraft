@@ -1,6 +1,6 @@
 import type { IToolDefinition } from '../server/tool-definition.ts';
 import { buildContext } from '@shrkcrft/context';
-import { buildProjectOverview, renderOverviewText } from '@shrkcrft/inspector';
+import { expandKnowledgeEntriesCommands, buildProjectOverview, renderOverviewText } from '@shrkcrft/inspector';
 import { compressMarkdown } from '@shrkcrft/compress';
 
 export const getRelevantContextTool: IToolDefinition = {
@@ -32,7 +32,7 @@ export const getRelevantContextTool: IToolDefinition = {
   },
   async handler(input, ctx) {
     const overview = buildProjectOverview(ctx.inspection.workspace, ctx.inspection.config?.projectName);
-    const result = buildContext(ctx.inspection.knowledgeEntries, {
+    const result = buildContext(expandKnowledgeEntriesCommands(ctx.inspection.knowledgeEntries, ctx.inspection.workspace), {
       task: String(input.task),
       framework: typeof input.framework === 'string' ? input.framework : undefined,
       area: typeof input.area === 'string' ? input.area : undefined,
