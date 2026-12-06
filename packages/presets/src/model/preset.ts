@@ -106,6 +106,13 @@ export function validatePreset(value: unknown): IPresetValidationResult {
   if (typeof p.description !== 'string' || p.description.length === 0) {
     issues.push({ field: 'description', message: 'description required' });
   }
+  if (Object.prototype.hasOwnProperty.call(p, 'testCommands')) {
+    issues.push({
+      field: 'testCommands',
+      message:
+        'testCommands is local configuration only: a preset cannot carry test commands (it would choose what the repository runs)',
+    });
+  }
   if (!p.includes || typeof p.includes !== 'object') {
     issues.push({ field: 'includes', message: 'includes object required' });
   }
