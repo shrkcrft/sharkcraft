@@ -37,13 +37,14 @@ describe('planChangedPreflight grounding', () => {
     });
     expect(gate(defaulted, 'tests')?.command).toBe(`cd ${fixtureRoot} && npm run test`);
     expect(gate(defaulted, 'typecheck')?.command).toBe(`cd ${fixtureRoot} && npm run typecheck`);
-    // …and with neither, a Skip that says so (no invented command).
+    // …and with neither, a gate the profile wants becomes NotRunnable and the verdict NOT VERIFIED (no invented command, no pass).
     const none = planChangedPreflight({
       projectRoot: '/tmp/does-not-exist',
       changedFiles: ['packages/x/src/a.ts'],
       profile: PreflightProfile.Strict,
     });
-    expect(gate(none, 'tests')?.action).toBe(PreflightAction.Skip);
+    expect(gate(none, 'tests')?.action).toBe(PreflightAction.NotRunnable);
+    expect(none.verdict.action).toBe('not-verified');
     expect(gate(none, 'tests')?.reason).toContain('nothing to run');
   });
 

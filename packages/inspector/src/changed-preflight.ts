@@ -56,6 +56,8 @@ export enum PreflightAction {
   Run = 'run',
   Skip = 'skip',
   Recommend = 'recommend',
+  /** The profile wants this gate but the repository has no command for it: never a pass. */
+  NotRunnable = 'not-runnable',
 }
 
 export interface IPreflightGate {
@@ -69,7 +71,8 @@ export interface IPreflightGate {
 }
 
 export interface IPreflightVerdict {
-  readonly action: 'ok' | 'attention';
+  /** `not-verified`: a gate the profile wants could not run (no command), so the result proves less than it says. */
+  readonly action: 'ok' | 'attention' | 'not-verified';
   readonly summary: string;
 }
 
@@ -453,17 +456,28 @@ export function planChangedPreflight(options: {
   for (let i = 0; i < gates.length; i += 1) {
     const g = gates[i]!;
     const why = g.id === 'tests' ? noCommand.get(WorkspaceGate.Test) : g.id === 'typecheck' ? noCommand.get(WorkspaceGate.Typecheck) : undefined;
-    if (why !== undefined) {
-      gates[i] = { ...g, action: PreflightAction.Skip, reason: why, canFail: true };
+    // A gate that was already a Skip for a reason of its own (no engine change)
+    // stays one. A gate the profile wants (Run / Recommend) with no command is
+    // NotRunnable: it is reported with its reason and settles the verdict as
+    // NOT VERIFIED, never as a pass.
+    if (why !== undefined && g.action !== PreflightAction.Skip) {
+      gates[i] = { ...g, action: PreflightAction.NotRunnable, reason: why, canFail: true };
+    } else if (why !== undefined) {
+      gates[i] = { ...g, reason: `${g.reason}; ${why}` };
     }
   }
 
   const wouldRun = gates.filter((g) => g.action === PreflightAction.Run);
   const wouldSkip = gates.filter((g) => g.action === PreflightAction.Skip);
   const recommended = gates.filter((g) => g.action === PreflightAction.Recommend);
+  const notRunnable = gates.filter((g) => g.action === PreflightAction.NotRunnable);
   const verdict: IPreflightVerdict = {
-    action: wouldRun.length > 0 ? 'attention' : 'ok',
-    summary: `would run ${wouldRun.length}, skip ${wouldSkip.length}, recommend ${recommended.length}`,
+    action: notRunnable.length > 0 ? 'not-verified' : wouldRun.length > 0 ? 'attention' : 'ok',
+    summary:
+      `would run ${wouldRun.length}, skip ${wouldSkip.length}, recommend ${recommended.length}` +
+      (notRunnable.length > 0
+        ? `, NOT RUNNABLE ${notRunnable.length} (${notRunnable.map((g) => g.reason).join('; ')}) — NOT VERIFIED`
+        : ''),
   };
 
   void nodePath;

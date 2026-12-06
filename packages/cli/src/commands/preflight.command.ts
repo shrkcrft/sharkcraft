@@ -27,6 +27,7 @@ import {
   type ParsedArgs,
 } from '../command-registry.ts';
 import { loadProjectConfig } from '@shrkcrft/config';
+import { ExitCode } from '../exit-codes.ts';
 import { asJson, header } from '../output/format-output.ts';
 
 function parseProfile(value: string | undefined): PreflightProfile {
@@ -102,21 +103,32 @@ export const preflightCommand: ICommandHandler = {
 
     if (flagBool(args, 'json')) {
       process.stdout.write(asJson({ plan, scopeMode: changed.mode }) + '\n');
-      return 0;
+      return plan.verdict.action === 'not-verified' ? ExitCode.NotVerified : 0;
     }
 
     process.stdout.write(header(`Changed-only preflight (${profile})`));
     process.stdout.write(renderChangedPreflightText(plan));
 
-    if (explainOnly) return 0;
+    if (explainOnly) return plan.verdict.action === 'not-verified' ? ExitCode.NotVerified : 0;
 
     // Run the `Run` gates sequentially. Track first failure but continue
     // through the rest so the operator sees the full picture, mirroring
     // the dev-cycle orchestrator.
     const runGates = plan.gates.filter((g) => g.action === PreflightAction.Run);
+    const notRunnable = plan.gates.filter((g) => g.action === PreflightAction.NotRunnable);
+    const writeNotRunnable = (): void => {
+      if (notRunnable.length === 0) return;
+      process.stdout.write('\nNOT VERIFIED — gates the profile wants but this repository cannot run:\n');
+      for (const g of notRunnable) process.stdout.write(`  ! ${g.id.padEnd(22)} ${g.reason}\n`);
+    };
     if (runGates.length === 0) {
-      process.stdout.write('\nNo gates need to run for this change-set.\n');
-      return 0;
+      // "No gates need to run" is for the case where no gate applies at all.
+      if (notRunnable.length === 0) {
+        process.stdout.write('\nNo gates need to run for this change-set.\n');
+        return 0;
+      }
+      writeNotRunnable();
+      return ExitCode.NotVerified;
     }
     let firstFailure: { id: string; exitCode: number } | null = null;
     const log: { id: string; exitCode: number; durationMs: number }[] = [];
@@ -141,6 +153,8 @@ export const preflightCommand: ICommandHandler = {
         process.stdout.write(`  • ${r.command}  — ${r.reason}\n`);
       }
     }
-    return firstFailure ? 1 : 0;
+    writeNotRunnable();
+    if (firstFailure) return 1;
+    return notRunnable.length > 0 ? ExitCode.NotVerified : 0;
   },
 };
