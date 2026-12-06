@@ -14,6 +14,12 @@ export interface IPackageManagerInfo {
   manager: PackageManager;
   version?: string;
   evidence: string[];
+  /**
+   * Set only when several managers' lockfiles are present and the
+   * `packageManager` field names none: the managers those lockfiles belong
+   * to. `manager` is then `unknown`.
+   */
+  ambiguous?: readonly PackageManager[];
 }
 
 export function detectPackageManager(projectRoot: string, pkg: IPackageJson | null): IPackageManagerInfo {
@@ -29,26 +35,24 @@ export function detectPackageManager(projectRoot: string, pkg: IPackageJson | nu
     if (manager === 'npm') return { manager: PackageManager.Npm, version, evidence };
   }
 
-  if (existsSync(nodePath.join(projectRoot, 'bun.lockb'))) {
-    evidence.push('bun.lockb present');
-    return { manager: PackageManager.Bun, evidence };
+  const byLockfile: ReadonlyArray<readonly [string, PackageManager]> = [
+    ['bun.lockb', PackageManager.Bun],
+    ['bun.lock', PackageManager.Bun],
+    ['pnpm-lock.yaml', PackageManager.Pnpm],
+    ['yarn.lock', PackageManager.Yarn],
+    ['package-lock.json', PackageManager.Npm],
+  ];
+  const present = byLockfile.filter(([file]) => existsSync(nodePath.join(projectRoot, file)));
+  const managers = [...new Set(present.map(([, manager]) => manager))];
+  for (const [file] of present) evidence.push(`${file} present`);
+
+  // Two managers' lockfiles and no `packageManager` field: the repository does
+  // not say which one it uses. Naming one would invent a command, so the result
+  // is `unknown` and carries the candidates.
+  if (managers.length > 1) {
+    return { manager: PackageManager.Unknown, evidence, ambiguous: managers };
   }
-  if (existsSync(nodePath.join(projectRoot, 'bun.lock'))) {
-    evidence.push('bun.lock present');
-    return { manager: PackageManager.Bun, evidence };
-  }
-  if (existsSync(nodePath.join(projectRoot, 'pnpm-lock.yaml'))) {
-    evidence.push('pnpm-lock.yaml present');
-    return { manager: PackageManager.Pnpm, evidence };
-  }
-  if (existsSync(nodePath.join(projectRoot, 'yarn.lock'))) {
-    evidence.push('yarn.lock present');
-    return { manager: PackageManager.Yarn, evidence };
-  }
-  if (existsSync(nodePath.join(projectRoot, 'package-lock.json'))) {
-    evidence.push('package-lock.json present');
-    return { manager: PackageManager.Npm, evidence };
-  }
+  if (managers.length === 1) return { manager: managers[0]!, evidence };
 
   return { manager: PackageManager.Unknown, evidence };
 }

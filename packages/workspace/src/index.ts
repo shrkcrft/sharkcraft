@@ -11,3 +11,6 @@ export * from './list-workspace-profiles.ts';
 export * from './workspace-summary.ts';
 export * from './workspace-inspector.ts';
 export * from './project-shape.ts';
+export * from './owning-project-source.ts';
+export * from './i-owning-project.ts';
+export * from './resolve-owning-project.ts';
