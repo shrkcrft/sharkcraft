@@ -21,7 +21,12 @@ export function packWorkspaceContext(packageRoot: string): IWorkspaceCommandCont
   return {
     projectRoot: packageRoot,
     packageManager: detectPackageManager(packageRoot, pkg),
-    scripts: pkg?.scripts ?? {},
+    // The pack's package.json is content: a non-object `scripts` is no scripts.
+    scripts: isPlainObject(pkg?.scripts) ? (pkg!.scripts as Record<string, string>) : {},
     profiles: [],
   };
+}
+
+function isPlainObject(v: unknown): boolean {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
 }

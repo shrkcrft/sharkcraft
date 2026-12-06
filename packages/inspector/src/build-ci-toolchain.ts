@@ -65,7 +65,15 @@ export function buildCiToolchain(
 
   // A pinned `packageManager: bun@x` wins; otherwise the default is read from the
   // detected lockfile (a text `bun.lock` needs 1.2 or later).
+  // The detector exposes only a plain semantic version (repository content).
   const pinnedBun = manager === PackageManager.Bun ? ws.packageManager?.version : undefined;
+  // An explicit option is written into CI files too: a plain version only.
+  if (options.bunVersion !== undefined && !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(options.bunVersion)) {
+    return { ok: false, reason: `the Bun version ${JSON.stringify(options.bunVersion)} is not a plain version (x.y.z)` };
+  }
+  if (options.nodeVersion !== undefined && !/^\d+(?:\.\d+){0,2}$/.test(options.nodeVersion)) {
+    return { ok: false, reason: `the Node version ${JSON.stringify(options.nodeVersion)} is not a plain version` };
+  }
   const bunVersion =
     options.bunVersion ??
     pinnedBun ??

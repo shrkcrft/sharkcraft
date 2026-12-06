@@ -25,9 +25,14 @@ export interface IPackageManagerInfo {
 export function detectPackageManager(projectRoot: string, pkg: IPackageJson | null): IPackageManagerInfo {
   const evidence: string[] = [];
 
-  if (pkg?.packageManager) {
-    const [name, version] = pkg.packageManager.split('@');
-    evidence.push(`packageManager field: ${pkg.packageManager}`);
+  // The field is repository content: only a string is read, and its version
+  // only when it is a plain semantic version (corepack's `+sha…` integrity
+  // suffix stripped) — consumers interpolate it into CI files.
+  const field: unknown = pkg?.packageManager;
+  if (typeof field === 'string' && field.length > 0) {
+    const [name, rawVersion] = field.split('@');
+    const version = plainVersion(rawVersion);
+    evidence.push(`packageManager field: ${/^[A-Za-z0-9@.+-]+$/.test(field) ? field : JSON.stringify(field)}`);
     const manager = (name ?? '').toLowerCase();
     if (manager === 'bun') return { manager: PackageManager.Bun, version, evidence };
     if (manager === 'pnpm') return { manager: PackageManager.Pnpm, version, evidence };
@@ -55,4 +60,11 @@ export function detectPackageManager(projectRoot: string, pkg: IPackageJson | nu
   if (managers.length === 1) return { manager: managers[0]!, evidence };
 
   return { manager: PackageManager.Unknown, evidence };
+}
+
+/** `1.2.3` or `1.2.3-pre.1` (a `+build` suffix dropped); anything else is no version. */
+function plainVersion(raw: string | undefined): string | undefined {
+  if (raw === undefined) return undefined;
+  const v = raw.split('+')[0]!;
+  return /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(v) ? v : undefined;
 }
