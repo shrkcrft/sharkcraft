@@ -178,7 +178,7 @@ function openWithoutRefresh(cwd: string, wantJson: boolean | UnusableSink): IGra
  * is part of T1); from this call in a long-lived process (watch mode, an
  * embedding caller, a test runner).
  */
-function readDeadline(): number {
+export function readDeadline(): number {
   const budget = Number(process.env['SHRK_GRAPH_READ_BUDGET_MS'] ?? '') || READ_BUDGET_MS;
   const now = Date.now();
   const origin = performance.timeOrigin;

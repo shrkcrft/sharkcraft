@@ -12,7 +12,7 @@ import {
   type TestImpactIndexState,
 } from '@shrkcrft/inspector';
 import type { ParsedArgs } from '../command-registry.ts';
-import { openGraphForRead } from './graph-read-context.ts';
+import { openGraphForRead, readDeadline } from './graph-read-context.ts';
 
 export interface IRunTestImpactOptions {
   /** The verb name recorded with a refresh (`tests impact`, `impact tests`). */
@@ -33,15 +33,23 @@ export function runTestImpact(
   options: IRunTestImpactOptions,
 ): ITestImpact {
   let unusable: ITestImpactIndex | undefined;
-  const read = openGraphForRead(args, cwd, false, options.verb, (state, message) => {
-    unusable = { state, behind: 0, lastIndexedAt: null, reason: message };
-  });
+  let read: ReturnType<typeof openGraphForRead>;
+  try {
+    read = openGraphForRead(args, cwd, false, options.verb, (state, message) => {
+      unusable = { state, behind: 0, lastIndexedAt: null, reason: message };
+    });
+  } catch (err) {
+    // A store this build cannot read (another schema, a failed load) is a state, never a stack trace.
+    unusable = { state: 'corrupt', behind: 0, lastIndexedAt: null, reason: (err as Error).message };
+    read = undefined;
+  }
   if (!read) {
     return analyzeTestImpact(inspection, {
       files,
       index: unusable ?? { state: 'missing', behind: 0, lastIndexedAt: null },
     });
   }
+  const readDeadlineOnce = readDeadline();
   const snapshot = read.api.snapshot();
   const state = indexStateOf(String(read.index.state));
   const index: ITestImpactIndex = {
@@ -55,7 +63,7 @@ export function runTestImpact(
   let baseline: ReturnType<typeof detectGraphFreshness> | undefined;
   if (state !== 'current' && state !== 'refreshed') {
     try {
-      baseline = detectGraphFreshness(cwd, snapshot.generation ? { generation: snapshot.generation } : {});
+      baseline = detectGraphFreshness(cwd, { ...(snapshot.generation ? { generation: snapshot.generation } : {}), deadline: readDeadlineOnce });
     } catch (err) {
       if (!isGraphDeadlineExceeded(err)) throw err;
     }
@@ -64,6 +72,7 @@ export function runTestImpact(
     projectRoot: cwd,
     api: read.api,
     index,
+    deadline: readDeadlineOnce,
     ...(baseline ? { baseline } : {}),
   });
   return analyzeTestImpact(inspection, { files, graph: source });

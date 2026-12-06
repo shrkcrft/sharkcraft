@@ -60,9 +60,13 @@ export interface ITestImpactObservationResult {
   changes: ReadonlyArray<{
     path: string;
     state: 'added' | 'modified' | 'deleted';
-    /** For an added or modified file: the files its imports resolve to now. */
+    /** For an added or modified file: the files its imports resolve to now; absent when they could not be read. */
     imports?: readonly string[];
+    /** For a deleted file: how many files imported it in the generation analyzed. */
+    importers?: number;
   }>;
+  /** True when the observation did not finish before the deadline. */
+  timedOut?: boolean;
 }
 
 /** The analysis context (AD-3′): a generation and the first observation of its inputs. */

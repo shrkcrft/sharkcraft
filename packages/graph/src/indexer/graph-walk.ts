@@ -1,4 +1,4 @@
-import { type BigIntStats, type Dirent, readdirSync, statSync } from 'node:fs';
+import { type BigIntStats, type Dirent, readdirSync, realpathSync, statSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import { checkGraphDeadline, type GraphDeadline } from './graph-deadline.ts';
 import { isGraphSourcePath, isGraphWalkSkipped } from './graph-source-path.ts';
@@ -45,6 +45,9 @@ export function walkGraphSources(
         isFile = st.isFile();
       }
       if (isDir) {
+        // A symbolic link to a directory that is its own ancestor would be walked
+        // forever (two self-links multiply into phantom files): it is not followed.
+        if (!ent.isDirectory() && linksToAncestor(full, dir)) continue;
         stack.push(full);
         continue;
       }
@@ -63,4 +66,15 @@ export function walkGraphSources(
     }
   }
   return true;
+}
+
+/** True when the directory the link at `link` points to is `parent` or one of its ancestors (by real path). */
+function linksToAncestor(link: string, parent: string): boolean {
+  try {
+    const target = realpathSync(link);
+    const here = realpathSync(parent);
+    return here === target || here.startsWith(target.endsWith(nodePath.sep) ? target : target + nodePath.sep);
+  } catch {
+    return false;
+  }
 }

@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, lstatSync, realpathSync, statSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import type { IVerdictCoverage } from '@shrkcrft/core';
 import { resolveOwningProject } from '@shrkcrft/workspace';
@@ -28,7 +28,9 @@ export type TestImpactCompletenessCode =
   | 'index-not-current'
   | 'graph-inputs-changed'
   | 'unclassified-test-candidates'
-  | 'no-inputs';
+  | 'no-inputs'
+  | 'input-outside-workspace'
+  | 'analysis-timed-out';
 
 export interface ITestImpactInput {
   /** Files that changed (project-relative, or absolute under the project root). */
@@ -172,7 +174,7 @@ interface IMergedEntry extends ITestImpactClosureEntry {
  */
 export function analyzeTestImpact(inspection: ISharkcraftInspection, input: ITestImpactInput): ITestImpact {
   const root = inspection.projectRoot;
-  const files = normalizeInputs(root, input.files ?? []);
+  const { files, refused } = normalizeInputs(root, input.files ?? []);
   const graph = input.graph;
   const reasons: ITestImpactCompletenessReason[] = [];
   const add = (code: TestImpactCompletenessCode, detail: string): void => {
@@ -189,10 +191,12 @@ export function analyzeTestImpact(inspection: ISharkcraftInspection, input: ITes
   const unexamined = new Set<string>();
   let maxDepthReported: number | null = null;
 
-  if (files.length === 0) add('no-inputs', 'no input files were given');
+  if (files.length === 0 && refused.length === 0) add('no-inputs', 'no input files were given');
+  for (const r of refused) add('input-outside-workspace', `${r} resolves outside the workspace root and is not analyzed`);
 
   if (graph) {
-    const maxDepth = input.maxDepth !== undefined && input.maxDepth > 0 ? Math.floor(input.maxDepth) : undefined;
+    const floored = input.maxDepth !== undefined && Number.isFinite(input.maxDepth) ? Math.floor(input.maxDepth) : 0;
+    const maxDepth = floored >= 1 ? floored : undefined;
     maxDepthReported = maxDepth ?? null;
     const currentRoots: string[] = [];
     const deletedRoots: string[] = [];
@@ -207,6 +211,7 @@ export function analyzeTestImpact(inspection: ISharkcraftInspection, input: ITes
       }
     }
     const rootSet = new Set(currentRoots);
+    const historyGroups = new Map<string, { distance: number; via: string; paths: string[] }>();
 
     // The first observation of the analysis context, before the walk.
     const observation = files.length > 0 ? graph.observe(files) : undefined;
@@ -222,27 +227,46 @@ export function analyzeTestImpact(inspection: ISharkcraftInspection, input: ITes
     if (deletedRoots.length > 0) {
       const history = graph.previous();
       const found: string[] = [];
+      // The importers the current generation holds as unresolved imports naming a deleted input
+      // (a file that gained the import after the previous generation) continue from the input.
+      const afterHistory = new Map<string, string[]>();
       for (const p of deletedRoots) {
+        for (const u of graph.unresolvedImportsNaming(p)) {
+          if (!graph.hasFile(u.importer) || rootSet.has(u.importer)) continue;
+          const list = afterHistory.get(p) ?? [];
+          list.push(u.importer);
+          afterHistory.set(p, list);
+        }
         if (history?.hasFile(p)) found.push(p);
         else {
           unexamined.add(p);
-          add('deleted-file-history-unavailable', `${p} is deleted and is in neither retained generation`);
+          add('deleted-file-history-unavailable', `${p} is deleted and is in neither retained generation (or the previous one could not be read)`);
         }
+      }
+      for (const p of afterHistory.keys()) unexamined.delete(p);
+      for (const [p, importers] of afterHistory) {
+        for (const imp of importers) mergeInto(reached, imp, { distance: 1, via: p, viaCount: 1 }, true);
+        const key = `1\0${p}`;
+        const g = historyGroups.get(key) ?? { distance: 1, via: p, paths: [] as string[] };
+        g.paths.push(...importers);
+        historyGroups.set(key, g);
       }
       if (history && found.length > 0) {
         const old = history.closure(found, walkOptions);
         if (old.depthLimited) depthLimited.add('previous generation');
         // Continue in the current generation from the reached files that still
         // exist, with the distance they already have.
-        const groups = new Map<string, { distance: number; via: string; paths: string[] }>();
         for (const [p, e] of old.reached) {
           if (!graph.hasFile(p) || rootSet.has(p)) continue;
           mergeInto(reached, p, e, true);
           const key = `${e.distance}\0${e.via}`;
-          const g = groups.get(key) ?? { distance: e.distance, via: e.via, paths: [] };
+          const g = historyGroups.get(key) ?? { distance: e.distance, via: e.via, paths: [] };
           g.paths.push(p);
-          groups.set(key, g);
+          historyGroups.set(key, g);
         }
+      }
+      {
+        const groups = historyGroups;
         for (const g of [...groups.values()].sort((a, b) => a.distance - b.distance || byCode(a.via, b.via))) {
           const left = maxDepth !== undefined ? maxDepth - g.distance : undefined;
           if (left !== undefined && left <= 0) {
@@ -285,10 +309,16 @@ export function analyzeTestImpact(inspection: ISharkcraftInspection, input: ITes
       if (o2.configuration.length > 0) {
         add('graph-inputs-changed', `a configuration input changed during the analysis: ${[...o2.configuration].sort(byCode).join(', ')}`);
       }
+      if (o2.timedOut) add('analysis-timed-out', 'the second observation did not finish before the deadline');
       for (const ch of o2.changes) {
         if (scope.has(ch.path) || isTest(ch.path)) {
           add('changed-during-analysis', `${ch.path} was ${ch.state} during the analysis`);
-        } else if (ch.state !== 'deleted' && (ch.imports ?? []).some((t) => scope.has(t))) {
+        } else if (ch.state === 'deleted') {
+          // A deleted file can have shadowed an input (`foo.ts` over `foo/index.ts`): one with importers counts.
+          if ((ch.importers ?? 0) > 0) add('changed-during-analysis', `${ch.path} was deleted during the analysis and had importers`);
+        } else if (ch.imports === undefined) {
+          add('changed-during-analysis', `${ch.path} was ${ch.state} during the analysis and its imports could not be read`);
+        } else if (ch.imports.some((t) => scope.has(t))) {
           add('changed-during-analysis', `${ch.path} was ${ch.state} during the analysis and now imports a file of the analysis`);
         }
       }
@@ -312,7 +342,7 @@ export function analyzeTestImpact(inspection: ISharkcraftInspection, input: ITes
   for (const rec of records) {
     if (isTest(rec.path)) continue;
     for (const c of siblingCandidates(rec.path)) {
-      if (c !== rec.path && fileExists(c)) addReason(c, { kind: 'sibling', via: rec.path });
+      if (c !== rec.path && isSpecFileInside(root, c, graph)) addReason(c, { kind: 'sibling', via: rec.path });
     }
   }
   for (const [p, e] of reached) {
@@ -386,10 +416,10 @@ export function analyzeTestImpact(inspection: ISharkcraftInspection, input: ITes
         : 'partial';
   const indexOk = index.state === 'current' || index.state === 'refreshed';
   const verdict: 'pass' | 'not-verified' = indexOk && status === 'complete' ? 'pass' : 'not-verified';
-  const missed = graph ? [...unexamined].sort(byCode) : records.map((r) => r.path);
+  const missed = [...(graph ? [...unexamined] : records.map((r) => r.path)), ...refused].sort(byCode);
   const coverage: IVerdictCoverage = {
     unit: 'input files',
-    expected: records.length,
+    expected: records.length + refused.length,
     examined,
     ...(missed.length > 0 ? { unexamined: missed.slice(0, 20), unexaminedTotal: missed.length } : {}),
     ...(verdict === 'not-verified'
@@ -445,18 +475,62 @@ function mergeInto(into: Map<string, IMergedEntry>, path: string, e: ITestImpact
   });
 }
 
-function normalizeInputs(root: string, files: readonly string[]): string[] {
+/** Inputs resolved against the root; one that leaves it (`..`, absolute elsewhere, or a symlink escape) is refused, not analyzed. */
+function normalizeInputs(root: string, input: readonly string[]): { files: string[]; refused: string[] } {
   const out = new Set<string>();
-  for (const raw of files) {
+  const refused = new Set<string>();
+  let realRoot: string;
+  try {
+    realRoot = realpathSync(root);
+  } catch {
+    realRoot = root;
+  }
+  for (const raw of input) {
     let f = raw.trim().replace(/\\/g, '/');
     if (f.length === 0) continue;
-    if (nodePath.isAbsolute(f)) {
-      const rel = nodePath.relative(root, f).split(nodePath.sep).join('/');
-      if (!rel.startsWith('..')) f = rel;
+    const abs = nodePath.resolve(root, f);
+    const rel = nodePath.relative(root, abs).split(nodePath.sep).join('/');
+    if (rel === '' || rel === '..' || rel.startsWith('../') || nodePath.isAbsolute(rel)) {
+      refused.add(raw.trim());
+      continue;
     }
-    out.add(nodePath.posix.normalize(f).replace(/^\.\//, ''));
+    f = rel;
+    if (!isInsideRealRoot(realRoot, abs)) {
+      refused.add(raw.trim());
+      continue;
+    }
+    out.add(f);
   }
-  return [...out].sort(byCode);
+  return { files: [...out].sort(byCode), refused: [...refused].sort(byCode) };
+}
+
+/** True when `abs` does not exist, or its real path is inside the real root. */
+function isInsideRealRoot(realRoot: string, abs: string): boolean {
+  if (!existsSync(abs)) {
+    // A path that does not exist (a deleted input): its nearest existing parent decides.
+    const parent = nodePath.dirname(abs);
+    return parent === abs ? false : isInsideRealRoot(realRoot, parent);
+  }
+  try {
+    const real = realpathSync(abs);
+    const r = nodePath.relative(realRoot, real);
+    return r === '' || !(r === '..' || r.startsWith('..' + nodePath.sep) || nodePath.isAbsolute(r));
+  } catch {
+    return false;
+  }
+}
+
+/** A sibling spec is a regular file whose real path is inside the root (a symlink out of the root is not one, indexed or not). */
+function isSpecFileInside(root: string, rel: string, graph: ITestImpactGraphSource | undefined): boolean {
+  if (graph !== undefined && !graph.hasFile(rel) && !existsSync(nodePath.join(root, rel))) return false;
+  const abs = nodePath.join(root, rel);
+  try {
+    if (!lstatSync(abs, { throwIfNoEntry: false })) return false;
+    if (!statSync(abs).isFile()) return false;
+    return isInsideRealRoot(realpathSync(root), abs);
+  } catch {
+    return false;
+  }
 }
 
 function siblingCandidates(file: string): string[] {
@@ -495,6 +569,12 @@ export function wholeSuiteTestCommand(inspection: ISharkcraftInspection): { disp
   return r.ok ? { display: r.command.display } : { nothingToRun: `nothing to run — ${r.refusal.reason}` };
 }
 
+/** A repository- or input-derived string made printable: control characters (newline, ESC, …) are written JSON-style, so no input can forge a line or an escape sequence. */
+export function printableTestImpactText(s: string): string {
+  return s.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+}
+const q = printableTestImpactText;
+
 export interface IRenderTestImpactOptions {
   /** Shapes the text only; the JSON carries every list. */
   limit?: number;
@@ -510,7 +590,7 @@ export function renderTestImpactText(
   const out: string[] = [];
   const more = (n: number): string => (n > limit ? `  … ${n - limit} more (all of them in --json)\n` : '');
   out.push(
-    `Test impact: ${r.verdict === 'pass' ? 'PASS' : 'NOT VERIFIED'} (${r.analysis.method}, index ${r.index.state}${r.index.behind > 0 ? `, ${r.index.behind} behind` : ''})\n`,
+    `Test impact: ${r.verdict === 'pass' ? 'PASS' : 'NOT VERIFIED'} (${r.analysis.method}, index ${q(r.index.state)}${r.index.behind > 0 ? `, ${r.index.behind} behind` : ''})\n`,
   );
   out.push(`Inputs: ${r.inputs.length}\n`);
   out.push(`Selected specs: ${r.totals.specs}\n`);
@@ -518,29 +598,29 @@ export function renderTestImpactText(
     const why = s.reasons
       .map((x) =>
         x.kind === 'imports-changed'
-          ? `imports-changed via ${x.via} (distance ${x.distance}${(x.viaCount ?? 1) > 1 ? `, ${x.viaCount} inputs` : ''}${x.historicalEdges ? ', historical' : ''})`
+          ? `imports-changed via ${q(x.via ?? '')} (distance ${x.distance}${(x.viaCount ?? 1) > 1 ? `, ${x.viaCount} inputs` : ''}${x.historicalEdges ? ', historical' : ''})`
           : x.kind === 'sibling'
-            ? `sibling of ${x.via}`
+            ? `sibling of ${q(x.via ?? '')}`
             : 'changed',
       )
       .join('; ');
-    out.push(`  + ${s.path}  [${s.project}] ${why}\n`);
+    out.push(`  + ${q(s.path)}  [${q(s.project)}] ${why}\n`);
   }
   out.push(more(r.specs.length));
   out.push(`Impacted projects: ${r.totals.impactedProjects} (test projects: ${r.totals.testProjects})\n`);
   for (const p of r.impactedProjects.slice(0, limit)) {
-    out.push(`  - ${p.name} (${p.root}) distance ${p.minDistance}, ${p.files} file(s), ${p.selectedSpecs} spec(s)\n`);
+    out.push(`  - ${q(p.name)} (${q(p.root)}) distance ${p.minDistance}, ${p.files} file(s), ${p.selectedSpecs} spec(s)\n`);
   }
   out.push(more(r.impactedProjects.length));
   if (r.unclassifiedTestCandidates.length > 0) {
     out.push(`Files that look like tests but are not classified as such: ${r.unclassifiedTestCandidates.length}\n`);
-    for (const u of r.unclassifiedTestCandidates.slice(0, limit)) out.push(`  ? ${u.path}  [${u.project}] distance ${u.distance}\n`);
+    for (const u of r.unclassifiedTestCandidates.slice(0, limit)) out.push(`  ? ${q(u.path)}  [${q(u.project)}] distance ${u.distance}\n`);
     out.push(more(r.unclassifiedTestCandidates.length));
   }
   out.push(`Completeness: ${r.completeness.status}\n`);
-  for (const c of r.completeness.reasons.slice(0, limit)) out.push(`  ! ${c.code}: ${c.detail}\n`);
+  for (const c of r.completeness.reasons.slice(0, limit)) out.push(`  ! ${c.code}: ${q(c.detail)}\n`);
   out.push(more(r.completeness.reasons.length));
-  out.push(`Blind to: ${r.analysis.blindTo.join('; ')}.\n`);
+  out.push(`Blind to: ${r.analysis.blindTo.map(q).join('; ')}.\n`);
   if (r.completeness.status === 'complete' && r.specs.length === 0) {
     out.push(
       'No spec imports the changed files, in the graph as indexed. This is an observation about static imports only; it never authorizes skipping verification.\n',
@@ -551,8 +631,8 @@ export function renderTestImpactText(
   const whole = wholeSuiteTestCommand(inspection);
   out.push(
     whole.display
-      ? `Whole-suite test command (not a targeted one): $ ${whole.display}\n`
-      : `Whole-suite test command: ${whole.nothingToRun ?? 'nothing to run'}\n`,
+      ? `Whole-suite test command (not a targeted one): $ ${q(whole.display)}\n`
+      : `Whole-suite test command: ${q(whole.nothingToRun ?? 'nothing to run')}\n`,
   );
   return out.join('');
 }
@@ -563,9 +643,9 @@ export function testImpactSummaryLines(r: ITestImpact, max: number): string[] {
     `Verdict: ${r.verdict === 'pass' ? 'pass' : 'NOT VERIFIED'} (${r.analysis.method}, index ${r.index.state}, completeness ${r.completeness.status})`,
     `Selected specs: ${r.totals.specs}; impacted projects: ${r.totals.impactedProjects}`,
   ];
-  for (const s of r.specs.slice(0, max)) lines.push(`${s.path} [${s.project}]`);
+  for (const s of r.specs.slice(0, max)) lines.push(`${q(s.path)} [${q(s.project)}]`);
   if (r.specs.length > max) lines.push(`… ${r.specs.length - max} more spec(s)`);
-  for (const c of r.completeness.reasons.slice(0, max)) lines.push(`not complete — ${c.code}: ${c.detail}`);
+  for (const c of r.completeness.reasons.slice(0, max)) lines.push(`not complete — ${c.code}: ${q(c.detail)}`);
   return lines;
 }
 

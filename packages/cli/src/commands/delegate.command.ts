@@ -61,6 +61,7 @@ import {
 } from '@shrkcrft/generator';
 import {
   flagBool,
+  flagList,
   flagString,
   resolveCwd,
   type ICommandHandler,
@@ -1089,7 +1090,7 @@ async function runDelegateAnalyze(args: ParsedArgs): Promise<number> {
   const inspection = await inspectSharkcraft({ cwd: resolved.projectRoot });
   const facts = await runGroundingReport(recipe.groundedOn, task, inspection, {
     ...(planPath ? { planPath } : {}),
-    ...(recipe.groundedOn === 'test-impact' ? { testImpact: testImpactInjectionReadOnly(inspection.projectRoot) } : {}),
+    ...(recipe.groundedOn === 'test-impact' ? { testImpact: { ...testImpactInjectionReadOnly(inspection.projectRoot), files: flagList(args, 'files') } } : {}),
   });
   const providerKind = flagString(args, 'provider') ?? recipe.provider ?? 'auto';
   const { provider } = selectAiProvider(providerKind);
@@ -1395,7 +1396,7 @@ export const delegateCommand: ICommandHandler = {
     'Hand a mechanical, deterministically-verifiable edit to a local-LLM worker. The engine verifies the result (config verificationCommands) and auto-reverts on failure — a bad generation costs a retry, never a wrong write. Local-only.',
   usage:
     'shrk delegate run "<task>" --recipe <id> [--apply] [--assisted-retry] [--provider auto|ollama|llamacpp] [--json]\n' +
-    'shrk delegate analyze "<task>" --recipe <id> [--strict-grounding] [--plan <p>] [--escalate] [--save] [--provider ...] [--json]  — read-only grounded analysis (no write)\n' +
+    'shrk delegate analyze "<task>" --recipe <id> [--strict-grounding] [--plan <p>] [--files a,b] [--escalate] [--save] [--provider ...] [--json]  — read-only grounded analysis (no write)\n' +
     'shrk delegate brief "<task>" --recipe <id> [--json]\n' +
     'shrk delegate list [--json]                 — recipes + whether each is safely delegatable\n' +
     'shrk delegate explain <id> [--json]         — the full fence for one recipe',

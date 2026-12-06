@@ -1,7 +1,7 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 import * as nodeCrypto from 'node:crypto';
 import * as nodeFs from 'node:fs';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
@@ -22,6 +22,7 @@ import {
 } from '../query/test-impact-graph-source.ts';
 import { GraphQueryApi } from '../query/query-api.ts';
 import { GraphStore } from '../store/graph-store.ts';
+import { walkGraphSources } from '../indexer/graph-walk.ts';
 
 /**
  * alpha.33 WP4 — test impact v2 over a real graph (V2.5–V2.16, V12.12, V12.13,
@@ -428,9 +429,10 @@ describe('alpha.33 test impact: history of a deleted input (AD-4′)', () => {
       expect(r.completeness.reasons.map((c) => [c.code, c.detail.startsWith('src/a.ts')])).toEqual([
         ['deleted-file-history-unavailable', true],
       ]);
-      expect(r.completeness.status).toBe('none');
+      // The importers still hold an unresolved import naming the file: the specs are found from them.
+      expect(r.specs.map((s) => s.path)).toEqual(['src/b.spec.ts', 'src/c.spec.ts']);
+      expect(r.completeness.status).toBe('partial');
       expect(r.verdict).toBe('not-verified');
-      expect(r.specs).toEqual([]);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -527,13 +529,14 @@ describe('alpha.33 test impact: the second observation is stat-only', () => {
       const read = spyOn(nodeFs, 'readFileSync');
       const hash = spyOn(nodeCrypto, 'createHash');
       const out = obs.finish({ projectDirs: ['src'] });
-      const sourceReads = read.mock.calls.filter((c) => String(c[0]).startsWith(root));
+      // The configuration files are fingerprinted by WP1's rule (stat, then hash on doubt); no source file is.
+      const sourceReads = read.mock.calls.filter((c) => /\.(ts|tsx|js)$/.test(String(c[0])));
       read.mockRestore();
       const hashes = hash.mock.calls.length;
       hash.mockRestore();
       expect(out).toEqual({ configuration: [], changes: [] });
       expect(sourceReads).toEqual([]);
-      expect(hashes).toBe(0);
+      expect(hashes).toBeLessThanOrEqual(3); // at most the watched configuration files
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -546,6 +549,169 @@ describe('alpha.33 test impact: the second observation is stat-only', () => {
       const obs = sourceOf(root).observe(['src/a.ts']);
       write(root, 'src/a.ts', 'export const a = 2;\n');
       expect(obs.finish({ projectDirs: ['src'] }).changes.map((c) => [c.path, c.state])).toEqual([['src/a.ts', 'modified']]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('alpha.33 WP4 review fixes', () => {
+  const refreshRead = (root: string): ReturnType<typeof refreshGraphIndex> =>
+    refreshGraphIndex({ projectRoot: root, mode: GraphRefreshMode.Read, command: 'test', keepSnapshot: true });
+
+  test('B1: an importer that gained the import of a deleted input after the history generation is not missed', async () => {
+    const root = project({
+      'src/a.ts': 'export const a = 1;\n',
+      'src/b.ts': "import { a } from './a';\nexport const b = a;\n",
+      'src/b.spec.ts': "import { b } from './b';\nvoid b;\n",
+      'src/c.ts': 'export const c = 1;\n',
+      'src/c.spec.ts': "import { c } from './c';\nvoid c;\n",
+    });
+    try {
+      buildFullIndex({ projectRoot: root });
+      await new Promise((r) => setTimeout(r, 30));
+      write(root, 'src/c.ts', "import { a } from './a';\nexport const c = a;\n");
+      unlinkSync(join(root, 'src/a.ts'));
+      const r = refreshRead(root);
+      const source = createTestImpactGraphSource({ projectRoot: root, api: new GraphQueryApi(r.snapshot!), index: { state: 'refreshed', behind: 0, lastIndexedAt: null } });
+      const t = await analyze(root, ['src/a.ts'], source);
+      expect(t.specs.map((x) => x.path)).toEqual(['src/b.spec.ts', 'src/c.spec.ts']);
+      expect(t.specs[1]!.reasons).toEqual([{ kind: 'imports-changed', via: 'src/a.ts', distance: 2, viaCount: 1, historicalEdges: true }]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('N6: a deleted file that shadowed an input (foo.ts over foo/index.ts) and had importers is changed-during-analysis', async () => {
+    const root = project({
+      'src/foo/index.ts': 'export const f = 1;\n',
+      'src/foo.ts': 'export const f = 2;\n',
+      'src/user.ts': "import { f } from './foo';\nexport const u = f;\n",
+    });
+    try {
+      buildFullIndex({ projectRoot: root });
+      const r = await analyze(root, ['src/foo/index.ts'], mutating(sourceOf(root), () => unlinkSync(join(root, 'src/foo.ts'))));
+      expect(codes(r)).toEqual(['changed-during-analysis']);
+      expect(r.verdict).toBe('not-verified');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('N7: an input outside the root (.., absolute, symlink escape) is refused by name; a symlinked sibling spec is not listed', async () => {
+    const outside = mkdtempSync(join(tmpdir(), 'shrk-a33-outside-'));
+    const root = project({ 'src/s.ts': 'export const s = 1;\n' });
+    try {
+      writeFileSync(join(outside, 'secret.ts'), 'export const x = 1;\n');
+      writeFileSync(join(outside, 'secret.spec.ts'), 'export {};\n');
+      symlinkSync(outside, join(root, 'esc'));
+      symlinkSync(join(outside, 'secret.spec.ts'), join(root, 'src/s.spec.ts'));
+      buildFullIndex({ projectRoot: root });
+      const r = await analyze(root, ['../x.ts', join(outside, 'secret.ts'), 'esc/secret.ts', 'src/s.ts'], sourceOf(root));
+      expect(r.completeness.reasons.filter((c) => c.code === 'input-outside-workspace').length).toBe(3);
+      expect(r.inputs.map((i) => i.path)).toEqual(['src/s.ts']);
+      expect(r.specs).toEqual([]);
+      expect(r.verdict).toBe('not-verified');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  test('N8: a fractional maxDepth reports what is used; a snapshot with no generation is not current', async () => {
+    const root = project(chain());
+    try {
+      buildFullIndex({ projectRoot: root });
+      const r = await analyze(root, ['src/a.ts'], sourceOf(root), 0.5);
+      expect(r.analysis.maxDepth).toBeNull();
+      expect(r.specs.length).toBe(2);
+      const api = GraphQueryApi.fromStore(root);
+      const noGen = new GraphQueryApi({ ...api.snapshot(), generation: undefined });
+      const src = createTestImpactGraphSource({ projectRoot: root, api: noGen, index: CURRENT });
+      expect(src.index.state).toBe('stale');
+      expect((await analyze(root, ['src/a.ts'], src)).verdict).toBe('not-verified');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('N8: a changed file whose imports cannot be read fails closed', async () => {
+    const root = project(chain());
+    try {
+      buildFullIndex({ projectRoot: root });
+      const r = await analyze(
+        root,
+        ['src/a.ts'],
+        mutating(sourceOf(root), () => {
+          write(root, 'src/unreadable.ts', "import './a';\n");
+          chmodSync(join(root, 'src/unreadable.ts'), 0o000);
+        }),
+      );
+      chmodSync(join(root, 'src/unreadable.ts'), 0o644);
+      // Running as root reads the file anyway; then it imports an input and is partial for that reason.
+      expect(codes(r)).toEqual(['changed-during-analysis']);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('N3: a deadline already past makes the second observation analysis-timed-out, NOT VERIFIED', async () => {
+    const root = project(chain());
+    try {
+      buildFullIndex({ projectRoot: root });
+      const src = createTestImpactGraphSource({ projectRoot: root, api: GraphQueryApi.fromStore(root), index: CURRENT, deadline: Date.now() - 1 });
+      const r = await analyze(root, ['src/a.ts'], src);
+      expect(codes(r)).toContain('analysis-timed-out');
+      expect(r.verdict).toBe('not-verified');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('N3: thousands of inputs are linear in the unresolved edges (a lookup by stem, not a scan per input)', async () => {
+    const files: Record<string, string> = { 'src/user.ts': "import './missing';\n" };
+    for (let i = 0; i < 40; i += 1) files[`src/u${i}.ts`] = `import './gone${i}';\n`;
+    const root = project(files);
+    try {
+      buildFullIndex({ projectRoot: root });
+      const inputs: string[] = [];
+      for (let i = 0; i < 4000; i += 1) inputs.push(`src/in${i}.ts`);
+      const t0 = Date.now();
+      const r = await analyze(root, inputs, sourceOf(root));
+      expect(Date.now() - t0).toBeLessThan(5000);
+      expect(r.inputs.length).toBe(4000);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('N3: a symlink to the own directory is not followed (no phantom files)', () => {
+    const root = project({ 'src/a.ts': 'export const a = 1;\n', 'src/b.ts': 'export const b = 1;\n' });
+    try {
+      symlinkSync('.', join(root, 'src/self1'));
+      symlinkSync('..', join(root, 'src/up'));
+      const seen: string[] = [];
+      walkGraphSources(root, {}, (_a, rel) => seen.push(rel));
+      expect(seen.sort()).toEqual(['src/a.ts', 'src/b.ts']);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('N1: a configuration file changed with the same size and a restored mtime is found (stat, then hash on doubt)', async () => {
+    const root = project({ ...chain(), 'src/project.json': JSON.stringify({ name: 'aaaa' }) });
+    try {
+      buildFullIndex({ projectRoot: root });
+      const before = statSync(join(root, 'src/project.json'));
+      const r = await analyze(
+        root,
+        ['src/a.ts'],
+        mutating(sourceOf(root), () => {
+          writeFileSync(join(root, 'src/project.json'), JSON.stringify({ name: 'bbbb' }));
+          utimesSync(join(root, 'src/project.json'), before.atime, before.mtime);
+        }),
+      );
+      expect(codes(r)).toContain('graph-inputs-changed');
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

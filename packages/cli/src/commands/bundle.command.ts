@@ -849,11 +849,11 @@ async function bundleValidate(args: ParsedArgs): Promise<number> {
       const { analyzeTestImpactReadOnly } = await import('@shrkcrft/graph');
       const files = bundle.plans.flatMap((p) => p.expectedTargets);
       const ti = analyzeTestImpactReadOnly(inspection, { files });
-      // Only fail under --strict when the analysis is not verified.
-      const fail = strict && ti.verdict !== 'pass';
+      // A NOT VERIFIED analysis never reads as passed, with or without --strict.
+      void strict;
       commandsRun.push({
         command: 'test-impact',
-        passed: !fail,
+        passed: ti.verdict === 'pass',
         note: `specs=${ti.totals.specs} verdict=${ti.verdict} completeness=${ti.completeness.status}${ti.completeness.reasons.length > 0 ? ` (${[...new Set(ti.completeness.reasons.map((r) => r.code))].join(', ')})` : ''}`,
       });
     } catch (e) {
