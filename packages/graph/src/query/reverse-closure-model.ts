@@ -3,10 +3,10 @@ export interface IReverseClosureEntry {
   id: string;
   /** Edges on the shortest path from a root (1 = a direct dependent). */
   distance: number;
-  /** The root it was reached from at that distance; among tied roots, the smallest id. */
-  via: string;
-  /** How many roots reach it at that same distance. */
-  viaCount: number;
+  /** With attribution: the root it was reached from at that distance; among tied roots, the smallest id. */
+  via?: string;
+  /** With attribution: how many roots reach it at that same distance. */
+  viaCount?: number;
 }
 
 /** What `GraphQueryApi.reverseClosure` returns. */

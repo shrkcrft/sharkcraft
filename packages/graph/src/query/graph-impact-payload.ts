@@ -55,7 +55,9 @@ export function buildGraphImpactPayload(
   };
   const direct = closure.layers[0] ?? [];
   const transitive = closure.layers.slice(1).flat();
-  const cap = Number.isFinite(opts.limit) && opts.limit > 0 ? opts.limit : Number.POSITIVE_INFINITY;
+  // Infinity (or 0 / negative from `--limit 0`) is unbounded; NaN is not a
+  // request for everything — it takes the default cap.
+  const cap = Number.isNaN(opts.limit) ? 200 : opts.limit > 0 ? opts.limit : Number.POSITIVE_INFINITY;
   const { distance: _d, ...anchorSummary } = { ...summariseNode(anchor), distance: 0 };
   return {
     closure,

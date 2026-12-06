@@ -36,8 +36,8 @@ export const getGraphImpactTool: IToolDefinition = {
         error: { code: 'invalid-input', message: 'target is required' },
       };
     }
-    const maxDepth = clamp(args.maxDepth ?? 5, 1, 10);
-    const limit = clamp(args.limit ?? 200, 1, 2000);
+    const maxDepth = clamp(args.maxDepth, 1, 10, 5);
+    const limit = clamp(args.limit, 1, 2000, 200);
     const store = new GraphStore(ctx.inspection.projectRoot);
     if (!store.exists()) {
       return {
@@ -98,6 +98,8 @@ function resolveAnchor(api: GraphQueryApi, target: string): INode | undefined {
 
 
 
-function clamp(n: number, lo: number, hi: number): number {
-  return Math.max(lo, Math.min(hi, n));
+/** Clamp a numeric input; anything that is not a finite number (`"abc"`, NaN) takes the default. */
+function clamp(n: unknown, lo: number, hi: number, fallback: number): number {
+  const v = typeof n === 'number' && Number.isFinite(n) ? n : fallback;
+  return Math.max(lo, Math.min(hi, Math.floor(v)));
 }

@@ -193,6 +193,11 @@ export class GraphQueryApi {
     this.inByTo = inByTo;
   }
 
+  /** The snapshot this API answers from (read-only), e.g. to build a joined view over the same generation. */
+  snapshot(): IGraphSnapshot {
+    return this.snap;
+  }
+
   /**
    * Load a snapshot from disk and construct the query API. Propagates the typed
    * corrupt-store error from {@link GraphStore.loadSnapshot} (one bad JSONL line
@@ -791,16 +796,22 @@ export class GraphQueryApi {
    *  - a package reaches the packages that depend on it, at every depth; package
    *    walks never cross into files.
    *
-   * Distance is the shortest number of edges from any root; `via` is the root
-   * at that distance (the smallest id among ties, `viaCount` tied roots). The
-   * seen set ends cycles; `maxDepth` is optional. There is no display limit:
-   * callers cap what they print and report the true totals.
+   * Distance is the shortest number of edges from any root. With
+   * `attribution`, `via` is the root at that distance (the smallest id among
+   * ties) and `viaCount` the number of tied roots; without it the walk is
+   * linear in the edges it crosses. The seen set ends cycles; `maxDepth` is
+   * optional. There is no display limit: callers cap what they print and
+   * report the true totals.
    */
-  reverseClosure(roots: readonly INode[], opts: { maxDepth?: number } = {}): IReverseClosure {
+  reverseClosure(roots: readonly INode[], opts: { maxDepth?: number; attribution?: boolean } = {}): IReverseClosure {
     const maxDepth = opts.maxDepth !== undefined && opts.maxDepth > 0 ? Math.floor(opts.maxDepth) : Number.POSITIVE_INFINITY;
+    const attribution = opts.attribution === true;
     const rootIds = new Set(roots.map((r) => r.id));
-    const rootsOf = new Map<string, Set<string>>();
     const distanceOf = new Map<string, number>();
+    // Root sets only when attribution is asked for. A node reached from one
+    // parent shares that parent's set; only a union across parents copies, so
+    // a fan-out from one hub costs one set, not one per node.
+    const rootsOf = new Map<string, ReadonlySet<string>>();
     const layers: string[][] = [];
     const next = (node: INode, isRoot: boolean): readonly INode[] => {
       if (node.kind === NodeKind.Package) return this.packageDependents(node.id.replace(/^package:/, ''));
@@ -808,9 +819,10 @@ export class GraphQueryApi {
       if (node.kind === NodeKind.File) return this.importersOf(node.id);
       return [];
     };
-    let frontier: Array<{ node: INode; roots: Set<string>; isRoot: boolean }> = roots.map((r) => ({
+    const EMPTY: ReadonlySet<string> = new Set();
+    let frontier: Array<{ node: INode; roots: ReadonlySet<string>; isRoot: boolean }> = roots.map((r) => ({
       node: r,
-      roots: new Set([r.id]),
+      roots: attribution ? new Set([r.id]) : EMPTY,
       isRoot: true,
     }));
     let depth = 0;
@@ -822,13 +834,28 @@ export class GraphQueryApi {
         );
         break;
       }
-      const layer = new Map<string, { node: INode; roots: Set<string> }>();
+      const layer = new Map<string, { node: INode; roots: ReadonlySet<string>; owned: boolean }>();
       for (const { node, roots: from, isRoot } of frontier) {
         for (const dep of next(node, isRoot)) {
           if (rootIds.has(dep.id) || distanceOf.has(dep.id)) continue;
           const cur = layer.get(dep.id);
-          if (cur) for (const r of from) cur.roots.add(r);
-          else layer.set(dep.id, { node: dep, roots: new Set(from) });
+          if (!cur) {
+            layer.set(dep.id, { node: dep, roots: from, owned: false });
+          } else if (attribution && cur.roots !== from) {
+            let missing = false;
+            for (const r of from) {
+              if (!cur.roots.has(r)) {
+                missing = true;
+                break;
+              }
+            }
+            if (missing) {
+              const union = cur.owned ? (cur.roots as Set<string>) : new Set(cur.roots);
+              for (const r of from) union.add(r);
+              cur.roots = union;
+              cur.owned = true;
+            }
+          }
         }
       }
       depth += 1;
@@ -836,14 +863,26 @@ export class GraphQueryApi {
       if (ids.length > 0) layers.push(ids);
       for (const [id, { roots: rs }] of layer) {
         distanceOf.set(id, depth);
-        rootsOf.set(id, rs);
+        if (attribution) rootsOf.set(id, rs);
       }
       frontier = [...layer.values()].map(({ node, roots: rs }) => ({ node, roots: rs, isRoot: false }));
     }
     const reached = new Map<string, IReverseClosureEntry>();
+    const viaCache = new Map<ReadonlySet<string>, { via: string; viaCount: number }>();
     for (const [id, d] of distanceOf) {
-      const rs = [...rootsOf.get(id)!].sort();
-      reached.set(id, { id, distance: d, via: rs[0]!, viaCount: rs.length });
+      if (!attribution) {
+        reached.set(id, { id, distance: d });
+        continue;
+      }
+      const rs = rootsOf.get(id)!;
+      let v = viaCache.get(rs);
+      if (!v) {
+        let min: string | undefined;
+        for (const r of rs) if (min === undefined || r < min) min = r;
+        v = { via: min!, viaCount: rs.size };
+        viaCache.set(rs, v);
+      }
+      reached.set(id, { id, distance: d, via: v.via, viaCount: v.viaCount });
     }
     return { reached, layers, depthLimited };
   }

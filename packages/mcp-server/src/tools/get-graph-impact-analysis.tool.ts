@@ -41,13 +41,15 @@ export const getGraphImpactAnalysisTool: IToolDefinition = {
     }
     const analysis = analyzeGraphImpact(resolved, {
       projectRoot: ctx.inspection.projectRoot,
-      limit: clamp(args.limit ?? 200, 1, 2000),
-      maxDepth: clamp(args.maxDepth ?? 5, 1, 10),
+      limit: clamp(args.limit, 1, 2000, 200),
+      maxDepth: clamp(args.maxDepth, 1, 10, 5),
     });
     return { data: formatObjectArrays(analysis, input) };
   },
 };
 
-function clamp(n: number, lo: number, hi: number): number {
-  return Math.max(lo, Math.min(hi, n));
+/** Clamp a numeric input; anything that is not a finite number (`"abc"`, NaN) takes the default. */
+function clamp(n: unknown, lo: number, hi: number, fallback: number): number {
+  const v = typeof n === 'number' && Number.isFinite(n) ? n : fallback;
+  return Math.max(lo, Math.min(hi, Math.floor(v)));
 }

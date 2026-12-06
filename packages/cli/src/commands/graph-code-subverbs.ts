@@ -1060,8 +1060,10 @@ export async function runGraphImpact(args: ParsedArgs): Promise<number> {
     }
     process.stdout.write(header(`Graph impact (full): ${target}`));
     process.stdout.write(kv('risk', analysis.risk) + '\n');
-    process.stdout.write(kv('direct', String(analysis.directDependents.length)) + '\n');
-    process.stdout.write(kv('transitive', String(analysis.transitiveDependents.length)) + '\n');
+    process.stdout.write(kv('direct', String(analysis.totalDirect)) + '\n');
+    process.stdout.write(
+      kv('transitive', `${analysis.totalTransitive}${analysis.depthLimited ? ' (depth-limited: a lower bound)' : ''}`) + '\n',
+    );
     process.stdout.write(kv('symbols', String(analysis.affectedSymbols.length)) + '\n');
     process.stdout.write(kv('caller files', String(analysis.affectedCallerFiles.length)) + '\n');
     process.stdout.write(kv('packages', String(analysis.affectedPackages.length)) + '\n');
@@ -1116,8 +1118,11 @@ export async function runGraphImpact(args: ParsedArgs): Promise<number> {
     return read.settle(0);
   }
   process.stdout.write(header(`Graph impact: ${anchor.label}`));
-  process.stdout.write(kv('direct', String(liveDirect.length)) + '\n');
-  process.stdout.write(kv('transitive', String(liveTransitive.length)) + '\n');
+  // A capped list prints its true total too (the count is never the cap).
+  const countOf = (shown: number, total: number): string =>
+    impact.truncated && total > shown ? `${total} (${shown} shown)` : String(shown);
+  process.stdout.write(kv('direct', countOf(liveDirect.length, impact.totalDirect)) + '\n');
+  process.stdout.write(kv('transitive', countOf(liveTransitive.length, impact.totalTransitive)) + '\n');
   process.stdout.write(kv('max-depth', String(maxDepth)) + '\n');
   if (impact.truncated) process.stdout.write(kv('truncated', 'yes') + '\n');
   if (impact.depthLimited) process.stdout.write(kv('depth-limited', `yes (dependents beyond --max-depth ${maxDepth})`) + '\n');

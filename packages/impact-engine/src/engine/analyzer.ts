@@ -9,7 +9,7 @@ import {
   BridgeStore,
   RuleGraphQueryApi,
 } from '@shrkcrft/rule-graph';
-import { runGitLines } from '@shrkcrft/shared';
+import { isSafeGitRevision, runGitLines } from '@shrkcrft/shared';
 import {
   GRAPH_IMPACT_SCHEMA,
   type IAffectedAssetRef,
@@ -63,10 +63,13 @@ export function analyzeGraphImpact(
     api = GraphQueryApi.fromStore(options.projectRoot);
   }
 
+  // The bridge joins the code graph this analysis already holds (never a
+  // second load of the current one): rules, paths and templates come from the
+  // same generation as the dependents.
   let bridgeApi: RuleGraphQueryApi | undefined;
   const bridgeStore = new BridgeStore(options.projectRoot);
   if (bridgeStore.exists()) {
-    bridgeApi = RuleGraphQueryApi.fromStores(options.projectRoot);
+    bridgeApi = new RuleGraphQueryApi(api.snapshot(), bridgeStore.loadSnapshot());
   } else {
     diagnostics.push("bridge store missing — `shrk rule-graph index` for affectedRules/Templates");
   }
@@ -237,7 +240,7 @@ export function analyzeGraphImpact(
   }
 
   // Risk + validation scope.
-  const { risk, reasons } = classifyRisk({
+  const scored = classifyRisk({
     directCount: allDirect.length,
     transitiveCount: allTransitive.length,
     packagesTouched: affectedPackages.length,
@@ -246,6 +249,12 @@ export function analyzeGraphImpact(
     publicApiTouched,
     callerFilesCount: callerFilesTotal,
   });
+  const risk = scored.risk;
+  // A walk stopped by maxDepth gives lower bounds: said in the reasons, so a
+  // reader of `risk` alone is not told the blast radius is complete.
+  const reasons = closure.depthLimited
+    ? [...scored.reasons, `dependents beyond maxDepth ${maxDepth} not walked — counts are a lower bound`]
+    : scored.reasons;
   const validationScope = deriveValidationScope({
     risk,
     affectedRules: affectedRules.length,
@@ -260,6 +269,9 @@ export function analyzeGraphImpact(
     normalizedTargets,
     directDependents: direct,
     transitiveDependents: transitive,
+    totalDirect: allDirect.length,
+    totalTransitive: allTransitive.length,
+    depthLimited: closure.depthLimited,
     affectedSymbols,
     affectedCallerFiles,
     affectedPackages,
@@ -346,6 +358,9 @@ function missingGraphPayload(
     normalizedTargets: [],
     directDependents: [],
     transitiveDependents: [],
+    totalDirect: 0,
+    totalTransitive: 0,
+    depthLimited: false,
     affectedSymbols: [],
     affectedCallerFiles: [],
     affectedPackages: [],
@@ -365,6 +380,8 @@ function missingGraphPayload(
 function changedFilesSince(projectRoot: string, ref: string): readonly string[] {
   // Shell-free + high-maxBuffer: a large changeset no longer ENOBUFS-crashes
   // the gitref impact analysis. Failure → [] (caller degrades cleanly).
+  // A ref that git would read as an option (`--output=<file>`) is refused.
+  if (!isSafeGitRevision(ref)) return [];
   return runGitLines(projectRoot, ['diff', '--name-only', ref]).lines;
 }
 

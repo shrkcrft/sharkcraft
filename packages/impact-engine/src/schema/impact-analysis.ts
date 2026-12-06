@@ -45,10 +45,16 @@ export interface IGraphImpactAnalysis {
   inputKind: 'files' | 'symbol' | 'gitref';
   /** Original normalised targets (file paths or `symbol:` ids). */
   normalizedTargets: readonly string[];
-  /** Files importing a target directly (1-hop). */
+  /** Files importing a target directly (1-hop), display-capped (`totalDirect` is the true count). */
   directDependents: readonly IAffectedNodeRef[];
-  /** Files reachable via repeated reverse-import walk (capped). */
+  /** Files reachable beyond one hop, display-capped (`totalTransitive` is the true count). */
   transitiveDependents: readonly IAffectedNodeRef[];
+  /** True count of direct dependents. */
+  totalDirect: number;
+  /** True count of transitive dependents. */
+  totalTransitive: number;
+  /** `maxDepth` stopped the walk while dependents remained beyond it: the counts are a lower bound. */
+  depthLimited: boolean;
   /** Symbols *declared by* the targets. */
   affectedSymbols: readonly IAffectedNodeRef[];
   /** Files that call/reference any affected symbol. */

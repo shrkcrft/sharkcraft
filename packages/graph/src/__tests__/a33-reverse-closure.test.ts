@@ -101,7 +101,7 @@ describe('alpha.33 one reverse closure', () => {
     try {
       buildFullIndex({ projectRoot: root });
       const api = GraphQueryApi.fromStore(root);
-      const c = api.reverseClosure([node(api, 'file:src/b.ts'), node(api, 'file:src/a.ts')]);
+      const c = api.reverseClosure([node(api, 'file:src/b.ts'), node(api, 'file:src/a.ts')], { attribution: true });
       expect(c.reached.get('file:src/spec.spec.ts')).toEqual({ id: 'file:src/spec.spec.ts', distance: 1, via: 'file:src/a.ts', viaCount: 2 });
     } finally {
       rmSync(root, { recursive: true, force: true });
