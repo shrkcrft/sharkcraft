@@ -1,3 +1,4 @@
+import { realpathSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import {
   parseTestCommandArg,
@@ -25,6 +26,14 @@ function safeText(text: string): string {
   return text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, (c) =>
     `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`,
   );
+}
+
+function realOrSelf(p: string): string {
+  try {
+    return realpathSync(p);
+  } catch {
+    return p;
+  }
 }
 
 function isUnsafeSpecPath(spec: string): boolean {
@@ -82,8 +91,9 @@ export function renderTestCommands(input: IRenderTestCommandsInput): TestCommand
       ),
     );
   }
-  const workspace = nodePath.resolve(input.workspaceRoot);
-  const projectRel = nodePath.relative(workspace, nodePath.resolve(project.absoluteRoot));
+  // Real paths: a project directory that is a symlink out of the workspace is outside it.
+  const workspace = realOrSelf(nodePath.resolve(input.workspaceRoot));
+  const projectRel = nodePath.relative(workspace, realOrSelf(nodePath.resolve(project.absoluteRoot)));
   if (projectRel === '..' || projectRel.startsWith(`..${nodePath.sep}`) || nodePath.isAbsolute(projectRel)) {
     return uncommanded(
       new Refusal(TestCommandRefusalCode.UnsafePath, `the root of ${safeText(project.name)} is not inside the workspace root`),

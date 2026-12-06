@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import type { IPreset } from '../model/preset.ts';
 import {
@@ -149,12 +149,25 @@ function previewFromSynthesized(
 export function applyPresetPlan(plan: IPresetApplyPlan): {
   written: string[];
   skipped: string[];
+  /** Entries refused at write time (the plan is not trusted: each target is checked again, now). */
+  refused: string[];
 } {
   const written: string[] = [];
   const skipped: string[] = [];
+  const refused: string[] = [];
   for (const entry of plan.entries) {
     if (entry.status === 'skip-existing') {
       skipped.push(entry.relPath);
+      continue;
+    }
+    // The preview may be stale or hand-made: re-check right before the write.
+    const refusal = presetTargetRefusal(
+      plan.sharkcraftDir,
+      nodePath.relative(plan.sharkcraftDir, entry.targetPath),
+      entry.kind === 'config',
+    );
+    if (refusal !== undefined) {
+      refused.push(entry.relPath);
       continue;
     }
     const dir = nodePath.dirname(entry.targetPath);
@@ -163,10 +176,30 @@ export function applyPresetPlan(plan: IPresetApplyPlan): {
       const previous = readFileSync(entry.targetPath, 'utf8');
       const banner = `\n\n// --- merged from preset ${plan.presetId} ---\n`;
       writeFileSync(entry.targetPath, previous + banner + entry.content, 'utf8');
+    } else if (entry.status === 'create' || !lstatExists(entry.targetPath)) {
+      // `wx`: a new file is created, never opened through whatever now sits there.
+      try {
+        writeFileSync(entry.targetPath, entry.content, { encoding: 'utf8', flag: 'wx' });
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === 'EEXIST') {
+          refused.push(entry.relPath);
+          continue;
+        }
+        throw e;
+      }
     } else {
       writeFileSync(entry.targetPath, entry.content, 'utf8');
     }
     written.push(entry.relPath);
   }
-  return { written, skipped };
+  return { written, skipped, refused };
+}
+
+function lstatExists(p: string): boolean {
+  try {
+    lstatSync(p);
+    return true;
+  } catch {
+    return false;
+  }
 }

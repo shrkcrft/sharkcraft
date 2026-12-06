@@ -5,7 +5,7 @@
  */
 import { afterEach, describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import * as nodePath from 'node:path';
 import { TestCommandScope, type ITestCommandTemplate } from '@shrkcrft/config';
@@ -325,5 +325,21 @@ describe('containment and untrusted text (security review)', () => {
   test('a spec starting with = is quoted in display (zsh)', () => {
     const [c] = commandsOf(render({ templates: [tpl('workspace')], specs: ['=ls'] }));
     expect(c!.display.endsWith(" t '=ls'")).toBe(true);
+  });
+
+  test('a project directory that is a symlink out of the workspace is refused (real paths)', () => {
+    const base = mkdtempSync(nodePath.join(tmpdir(), 'shrk-wp5a-link-'));
+    try {
+      mkdirSync(nodePath.join(base, 'ws', 'libs'), { recursive: true });
+      mkdirSync(nodePath.join(base, 'outside'));
+      symlinkSync(nodePath.join(base, 'outside'), nodePath.join(base, 'ws', 'libs', 'a'));
+      const r = render({
+        workspaceRoot: nodePath.join(base, 'ws'),
+        project: { ...project, absoluteRoot: nodePath.join(base, 'ws', 'libs', 'a') },
+      });
+      expect(r).toMatchObject({ ok: false, uncommanded: { code: 'unsafe-path' } });
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
   });
 });

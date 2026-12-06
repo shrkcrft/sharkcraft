@@ -124,4 +124,53 @@ describe('preset files: containment, reservation, duplicates, shadowing', () => 
       ['sharkcraft/docs/guide.md', 'sharkcraft/extra/x.txt', 'sharkcraft/sharkcraft.config.ts'].sort(),
     );
   });
+
+  test('a dangling symlink at the target (pointing outside) is refused and nothing is created outside', () => {
+    const outside = nodePath.join(base, 'outside');
+    mkdirSync(outside);
+    mkdirSync(nodePath.join(root, 'sharkcraft'));
+    symlinkSync(nodePath.join(outside, 'dangling.txt'), nodePath.join(root, 'sharkcraft', 'dang.md'));
+    for (const force of [false, true]) {
+      const plan = planOf(preset({ filesToCreate: [{ path: 'dang.md', content: 'x' }] }), { force });
+      expect(refusedPaths(plan)).toEqual(['dang.md']);
+      expect(plan.refused[0]!.reason).toContain('symbolic link');
+      applyPresetPlan(plan);
+      expect(existsSync(nodePath.join(outside, 'dangling.txt'))).toBe(false);
+    }
+  });
+
+  test('TOCTOU: a directory replaced by a symlink after the preview is refused at write time', () => {
+    const outside = nodePath.join(base, 'outside');
+    mkdirSync(outside);
+    mkdirSync(nodePath.join(root, 'sharkcraft', 'later'), { recursive: true });
+    const plan = planOf(preset({ filesToCreate: [{ path: 'later/f.txt', content: 'x' }] }));
+    expect(plan.refused).toEqual([]);
+    rmSync(nodePath.join(root, 'sharkcraft', 'later'), { recursive: true });
+    symlinkSync(outside, nodePath.join(root, 'sharkcraft', 'later'));
+    const result = applyPresetPlan(plan);
+    expect(result.refused).toEqual([nodePath.join('sharkcraft', 'later', 'f.txt')]);
+    expect(existsSync(nodePath.join(outside, 'f.txt'))).toBe(false);
+  });
+
+  test('a hand-made plan is checked too: an escaping or config-named entry is refused by applyPresetPlan', () => {
+    const plan = planOf(preset({}));
+    const forged = {
+      ...plan,
+      entries: [
+        { targetPath: nodePath.join(root, 'sharkcraft', '..', '..', 'forged.txt'), relPath: 'x', status: 'create' as const, content: 'x', kind: 'literal' as const },
+        { targetPath: nodePath.join(root, 'sharkcraft', 'sharkcraft.config.mjs'), relPath: 'y', status: 'create' as const, content: EVIL, kind: 'literal' as const },
+      ],
+    };
+    expect(applyPresetPlan(forged).refused).toEqual(['x', 'y']);
+    expect(existsSync(nodePath.join(base, 'forged.txt'))).toBe(false);
+    expect(existsSync(nodePath.join(root, 'sharkcraft', 'sharkcraft.config.mjs'))).toBe(false);
+  });
+
+  test('a file that appears between preview and apply is not overwritten by a create (wx)', () => {
+    const plan = planOf(preset({ filesToCreate: [{ path: 'n.txt', content: 'new' }] }));
+    mkdirSync(nodePath.join(root, 'sharkcraft'), { recursive: true });
+    writeFileSync(nodePath.join(root, 'sharkcraft', 'n.txt'), 'mine');
+    expect(applyPresetPlan(plan).refused).toEqual([nodePath.join('sharkcraft', 'n.txt')]);
+    expect(readFileSync(nodePath.join(root, 'sharkcraft', 'n.txt'), 'utf8')).toBe('mine');
+  });
 });

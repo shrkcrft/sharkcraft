@@ -1,26 +1,21 @@
-import { existsSync, realpathSync } from 'node:fs';
+import { lstatSync } from 'node:fs';
 import * as nodePath from 'node:path';
 
 /** The config files the loader reads (`sharkcraft.config.*`): only a preset's one synthesized config may carry the name. */
 const RESERVED_CONFIG_BASENAME = /^sharkcraft\.config\./i;
 
-/** Real path of the longest existing prefix of `p`, with the missing rest appended. */
-function realpathOfExistingPrefix(p: string): string {
-  let existing = p;
-  const rest: string[] = [];
-  while (!existsSync(existing)) {
-    const parent = nodePath.dirname(existing);
-    if (parent === existing) return p;
-    rest.unshift(nodePath.basename(existing));
-    existing = parent;
+/** The first component of `target` below `root` that is a symbolic link (dangling or not), if any. */
+function firstSymlinkBelow(root: string, target: string): string | undefined {
+  let current = root;
+  for (const part of nodePath.relative(root, target).split(nodePath.sep)) {
+    current = nodePath.join(current, part);
+    try {
+      if (lstatSync(current).isSymbolicLink()) return current;
+    } catch {
+      return undefined; // this component does not exist yet; nothing below it does either
+    }
   }
-  let real = existing;
-  try {
-    real = realpathSync(existing);
-  } catch {
-    /* keep as is */
-  }
-  return nodePath.join(real, ...rest);
+  return undefined;
 }
 
 function inside(root: string, target: string): boolean {
@@ -32,7 +27,7 @@ function inside(root: string, target: string): boolean {
  * Why a preset file's target must not be written, or `undefined` when it may.
  * The path is relative to the sharkcraft dir and must stay inside it (decided
  * on the lexical path and on real paths, so a symlink cannot leave it), and
- * only the preset's own synthesized config (`isSynthesizedConfig`) may be named
+ * only the preset's own synthesized config (`isSynthesizedConfig`, and then only `sharkcraft.config.ts`) may be named
  * `sharkcraft.config.*`: a preset that could write that file would choose what
  * the repository runs.
  */
@@ -48,10 +43,13 @@ export function presetTargetRefusal(
   const target = nodePath.resolve(sharkcraftDir, relPath);
   const root = nodePath.resolve(sharkcraftDir);
   if (!inside(root, target)) return 'the path leaves the sharkcraft directory';
-  if (!inside(realpathOfExistingPrefix(root), realpathOfExistingPrefix(target))) {
-    return 'the path leaves the sharkcraft directory through a symbolic link';
+  // lstat, not exists/realpath: a dangling link reads as absent to those. Any link on the way
+  // (a directory, or the target itself) is refused, whatever it points at.
+  if (firstSymlinkBelow(root, target) !== undefined) {
+    return 'the path goes through a symbolic link: a preset file is never written through one';
   }
-  if (!isSynthesizedConfig && RESERVED_CONFIG_BASENAME.test(nodePath.basename(target))) {
+  const isConfigName = nodePath.basename(target).toLowerCase() === 'sharkcraft.config.ts';
+  if (isSynthesizedConfig ? !isConfigName : RESERVED_CONFIG_BASENAME.test(nodePath.basename(target))) {
     return 'sharkcraft.config.* is reserved: a preset cannot write the configuration file';
   }
   return undefined;
