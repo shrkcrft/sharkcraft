@@ -8,7 +8,8 @@ import type { IWorkspaceCommandContext } from './i-workspace-command-context.ts'
  * entry) with the repository's manager. This is the substitution half of the
  * workspace-command builder: the manager's spelling lives in one place.
  *
- * `<pm-run>` → the run-prefix (`bun run`, `npm run`, `pnpm`, `yarn`); `<pm>` →
+ * `<pm-run>` → the run-prefix (`bun run`, `npm run`, `pnpm run`, `yarn run` — with `run`,
+ * so a script named like a manager built-in such as `publish` is run as the script); `<pm>` →
  * the bare manager name. A template without a `<pm` token is returned as it is
  * and the workspace is not read. Returns `undefined` when the repository's
  * manager is ambiguous (several lockfiles, no `packageManager` field): no
@@ -33,9 +34,9 @@ function runPrefix(manager: PackageManager): string {
     case PackageManager.Bun:
       return 'bun run';
     case PackageManager.Pnpm:
-      return 'pnpm';
+      return 'pnpm run';
     case PackageManager.Yarn:
-      return 'yarn';
+      return 'yarn run';
     default:
       return 'npm run';
   }

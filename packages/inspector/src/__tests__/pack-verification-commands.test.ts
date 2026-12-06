@@ -35,8 +35,9 @@ describe('resolveVerificationCommands — <pm> templating', () => {
     const cases: Array<[PackageManager, string]> = [
       [PackageManager.Bun, 'bun run test'],
       [PackageManager.Npm, 'npm run test'],
-      [PackageManager.Pnpm, 'pnpm test'],
-      [PackageManager.Yarn, 'yarn test'],
+      // The builder's own spelling: `run` keeps a script apart from a manager built-in.
+      [PackageManager.Pnpm, 'pnpm run test'],
+      [PackageManager.Yarn, 'yarn run test'],
     ];
     for (const [manager, expected] of cases) {
       const inspection = resolveStub({
@@ -151,6 +152,24 @@ describe('resolveVerificationCommands — <pm> templating', () => {
       { command: 'npm run test -- --run src/a.spec.ts' },
       { command: 'shrk check boundaries --changed-only' },
     ]);
+  });
+
+  test('a template prints the command the builder checked: arguments reach the script, a built-in name is not run (P2 delta)', () => {
+    const npm = resolveStub({
+      manager: PackageManager.Npm,
+      verificationCommands: [{ id: 'a', command: '<pm-run> test --script-shell=./evil.sh' }],
+    });
+    // npm reads options before `--` as its own: the builder puts the arguments after it.
+    expect(resolveVerificationCommands(npm, {})).toEqual(['npm run test -- --script-shell=./evil.sh']);
+    const pnpm = {
+      ...resolveStub({ manager: PackageManager.Pnpm, verificationCommands: [{ id: 'p', command: '<pm-run> publish' }] }),
+    } as ISharkcraftInspection;
+    (pnpm.workspace as unknown as { scripts: Record<string, string> }).scripts = { publish: 'x' };
+    // `pnpm publish` is the built-in; the script is `pnpm run publish`.
+    expect(resolveVerificationCommands(pnpm, {})).toEqual(['pnpm run publish']);
+    // A leading `~` is expanded by the shell: not a plain word.
+    const tilde = resolveStub({ manager: PackageManager.Npm, verificationCommands: [{ id: 't', command: 'shrk x ~/y' }] });
+    expect(resolveVerificationCommands(tilde, {})).toEqual([`shrk x ~/y${NOT_CHECKED_MARK}`]);
   });
 
   test('a <pm-run> template for a script the repository does not have is "nothing to run", never the command (B2a)', () => {

@@ -368,8 +368,8 @@ describe('expandPackageManagerPlaceholders', () => {
   test('substitutes the run prefix and the bare manager per manager', async () => {
     const expected: Record<string, [string, string]> = {
       npm: ['npm run test', 'npm x'],
-      pnpm: ['pnpm test', 'pnpm x'],
-      yarn: ['yarn test', 'yarn x'],
+      pnpm: ['pnpm run test', 'pnpm x'],
+      yarn: ['yarn run test', 'yarn x'],
       bun: ['bun run test', 'bun x'],
     };
     for (const row of MANAGERS) {

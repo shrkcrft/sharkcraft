@@ -1,4 +1,5 @@
 import { PipelineStepType } from '@shrkcrft/pipelines';
+import { renderPosixCommand } from '@shrkcrft/shared';
 import { ambiguousPackageManagerReason } from './ambiguous-package-manager-reason.ts';
 import { expandPackageManagerPlaceholders } from './expand-package-manager-placeholders.ts';
 import type { IVerificationCommandEntry, IVerificationCommandSet } from './i-verification-command-set.ts';
@@ -67,7 +68,10 @@ export function resolveVerificationCommandSet(
    *    (built);
    *  - `<pm-run> <script> [args]` / `<pm> run <script> [args]`: the script must
    *    exist in package.json (the builder's check); a missing one is "nothing
-   *    to run";
+   *    to run". What is printed is the builder's own command for that script,
+   *    not the template's text, so the arguments reach the script (npm gets
+   *    them after `--`; a template's own leading `--` is dropped) and a script
+   *    named like a manager built-in (`publish`) is run as the script;
    *  - `shrk [args]`: a SharkCraft verb, not a workspace command.
    *
    * The arguments must be plain words (single spaces, no shell metacharacters),
@@ -94,12 +98,14 @@ export function resolveVerificationCommandSet(
     const scriptAt = words[0] === '<pm-run>' ? 1 : words[0] === '<pm>' && words[1] === 'run' ? 2 : -1;
     const script = scriptAt > 0 ? words[scriptAt] : undefined;
     if (script !== undefined && !script.startsWith('-') && wsContext?.projectRoot) {
-      const built = buildWorkspaceCommand(wsContext, { kind: WorkspaceCommandKind.Script, name: script });
+      const args = words.slice(scriptAt + 1);
+      if (args[0] === '--') args.shift();
+      const built = buildWorkspaceCommand(wsContext, { kind: WorkspaceCommandKind.Script, name: script, args });
       if (!built.ok) {
         nothingToRun.push(`${raw}: nothing to run — ${built.refusal.reason}`);
         return undefined;
       }
-      return { command: pm };
+      return { command: renderPosixCommand(built.command.argv) };
     }
     if (words[0] === 'shrk') return { command: pm };
     return marked();
@@ -157,7 +163,8 @@ export function resolveVerificationCommands(
   return [...resolveVerificationCommandSet(inspection, options).commands];
 }
 
-const PLAIN_WORD = /^(?:<pm-run>|<pm>|[A-Za-z0-9_@%+=:,./~-]+)$/;
+// No `~`: a shell expands a leading one (and one after `=` or `:`).
+const PLAIN_WORD = /^(?:<pm-run>|<pm>|[A-Za-z0-9_@%+=:,./-]+)$/;
 
 /**
  * The words of a command text when it is plain: words separated by single
