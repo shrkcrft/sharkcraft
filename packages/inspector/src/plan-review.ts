@@ -14,6 +14,7 @@ import {
   type ISavedPlan,
 } from '@shrkcrft/generator';
 import { matchAffectedConventions } from '@shrkcrft/paths';
+import { expandGatePlaceholdersInline } from './expand-gate-placeholders-inline.ts';
 import type { ISharkcraftInspection } from './sharkcraft-inspector.ts';
 
 export interface IPlanReviewFile {
@@ -268,12 +269,10 @@ export function reviewSavedPlan(
     potentialBoundaryConcerns,
     planIntroducedBoundaryConcerns,
     ...(boundaryShortfalls.length > 0 ? { boundaryShortfalls } : {}),
-    verificationCommands: [
-      'shrk doctor',
-      'shrk check boundaries',
-      'bun x tsc -p tsconfig.base.json --noEmit',
-      'bun test',
-    ],
+    verificationCommands: expandGatePlaceholdersInline(
+      ['shrk doctor', 'shrk check boundaries', '<gate:typecheck>', '<gate:test>'],
+      inspection.workspace,
+    ),
     humanApprovalReminder:
       'The MCP server never writes. A human must run `shrk apply <plan> --verify-signature` after reviewing this report.',
   };

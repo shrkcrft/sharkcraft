@@ -53,6 +53,7 @@ function compactTaskPacket(p: ITaskPacket): Record<string, unknown> {
     recommendedCliCommands: p.recommendedCliCommands,
     forbiddenActions: p.forbiddenActions,
     verificationCommands: p.verificationCommands,
+    ...(p.verificationNothingToRun ? { verificationNothingToRun: p.verificationNothingToRun } : {}),
     humanReviewPoints: p.humanReviewPoints,
     tokenEstimate: p.tokenEstimate,
     contextTokens: p.context.totalTokens,
@@ -87,6 +88,7 @@ function minimalTaskPacket(p: ITaskPacket): Record<string, unknown> {
       ...templateRemainderSummary(t),
     })),
     verificationCommands: p.verificationCommands,
+    ...(p.verificationNothingToRun ? { verificationNothingToRun: p.verificationNothingToRun } : {}),
     recommendedMcpTools: p.recommendedMcpTools,
     recommendedCliCommands: p.recommendedCliCommands,
   };
@@ -343,9 +345,10 @@ export const taskCommand: ICommandHandler = {
       process.stdout.write('\nForbidden actions:\n');
       for (const f of packet.forbiddenActions) process.stdout.write(`  • ${f}\n`);
     }
-    if (packet.verificationCommands.length) {
+    if (packet.verificationCommands.length || packet.verificationNothingToRun?.length) {
       process.stdout.write('\nVerification commands:\n');
       for (const v of packet.verificationCommands) process.stdout.write(`  $ ${v}\n`);
+      for (const n of packet.verificationNothingToRun ?? []) process.stdout.write(`  ${n}\n`);
     }
     if (packet.humanReviewPoints.length) {
       process.stdout.write('\nHuman-review checkpoints:\n');

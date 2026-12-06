@@ -17,6 +17,11 @@ export interface InspectWorkspaceOptions {
 export async function inspectWorkspace(
   options: InspectWorkspaceOptions = {},
 ): Promise<IWorkspaceSummary> {
+  return inspectWorkspaceSync(options);
+}
+
+/** The same inspection as {@link inspectWorkspace}, for callers that cannot await (it never did any async work). */
+export function inspectWorkspaceSync(options: InspectWorkspaceOptions = {}): IWorkspaceSummary {
   const startDir = options.startDir ?? process.cwd();
   const sharkcraftDirName = options.sharkcraftDirName ?? 'sharkcraft';
 

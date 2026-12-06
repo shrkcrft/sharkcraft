@@ -25,12 +25,19 @@ const GATE_SCRIPTS: Readonly<Record<Exclude<WorkspaceGate, WorkspaceGate.Install
  * <files>`), which the repository's test script may or may not honour.
  */
 export function resolveWorkspaceGates(
-  ws: IWorkspaceCommandContext,
+  ws: IWorkspaceCommandContext | undefined,
   gates: readonly WorkspaceGate[],
   options: { readonly files?: readonly string[] } = {},
 ): IWorkspaceGateCommands {
   const commands: IWorkspaceCommand[] = [];
   const nothingToRun: string[] = [];
+  if (!ws?.projectRoot) {
+    return {
+      commands,
+      displays: [],
+      nothingToRun: [...new Set(gates)].map((g) => `${g}: nothing to run — no workspace was inspected`),
+    };
+  }
   const seen = new Set<string>();
   for (const gate of gates) {
     if (seen.has(gate)) continue;

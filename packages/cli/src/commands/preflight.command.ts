@@ -18,6 +18,7 @@ import {
   renderChangedPreflightText,
   resolveChangedFiles,
 } from '@shrkcrft/inspector';
+import { inspectWorkspace } from '@shrkcrft/workspace';
 import {
   flagBool,
   flagString,
@@ -77,7 +78,7 @@ export const preflightCommand: ICommandHandler = {
     const changed = resolveChangedFiles(resolveOpts);
 
     // Ground the test/typecheck gates in the project's declared verification
-    // commands when present, rather than the generic `bun test` / tsc defaults.
+    // commands when present, rather than the workspace's own test / typecheck scripts.
     // Best-effort: a repo without sharkcraft/ config keeps the defaults.
     let testCommand: string | undefined;
     let typecheckCommand: string | undefined;
@@ -94,6 +95,7 @@ export const preflightCommand: ICommandHandler = {
       projectRoot: cwd,
       changedFiles: changed.files,
       profile,
+      workspace: await inspectWorkspace({ startDir: cwd }),
       ...(testCommand ? { testCommand } : {}),
       ...(typecheckCommand ? { typecheckCommand } : {}),
     });

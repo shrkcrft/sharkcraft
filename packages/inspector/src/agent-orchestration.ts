@@ -12,6 +12,8 @@
  * - balanced: dev session + plan review + apply hint
  * - aggressive: still no auto-apply, but suggests bundle/dev flow faster
  */
+import { expandGatePlaceholdersInline } from './expand-gate-placeholders-inline.ts';
+import type { IWorkspaceCommandContext } from './i-workspace-command-context.ts';
 import { classifyChangeIntent, ChangeIntentKind, type IChangeIntent } from './change-intent.ts';
 import { computeRiskSignals, RiskLevel, type IRiskSignals } from './risk-signals.ts';
 import { buildTaskRiskReport, TaskRiskLevel, type ITaskRiskReport } from './task-risk.ts';
@@ -161,17 +163,15 @@ function applyPhase(intent: IChangeIntent, mode: OrchestrationMode): IOrchestrat
   };
 }
 
-function validationPhase(intent: IChangeIntent): IOrchestrationPhase {
+function validationPhase(intent: IChangeIntent, ws: IWorkspaceCommandContext): IOrchestrationPhase {
   return {
     id: 'validate',
     title: 'Validate',
     purpose: 'Run typecheck + tests + readiness sweep.',
-    recommendedCommands: [
-      'bun x tsc -p tsconfig.base.json --noEmit',
-      'bun test',
-      'shrk release readiness',
-      `shrk impact --since main`,
-    ],
+    recommendedCommands: expandGatePlaceholdersInline(
+      ['<gate:typecheck>', '<gate:test>', 'shrk release readiness', `shrk impact --since main`],
+      ws,
+    ),
     mcpTools: ['get_release_readiness', 'get_quality_report'],
     expectedArtifacts: ['test output', 'readiness report'],
     humanApprovalRequired: false,
@@ -240,7 +240,7 @@ export async function buildAgentOrchestrationPlan(
     planPhase(intent, mode),
     reviewPhase(intent, mode),
     applyPhase(intent, mode),
-    validationPhase(intent),
+    validationPhase(intent, inspection.workspace),
   ];
 
   // Inject a risk-review phase between discovery and plan when either
@@ -275,11 +275,10 @@ export async function buildAgentOrchestrationPlan(
     phases,
     firstCommand: phases[0]?.recommendedCommands[0] ?? 'shrk start-here',
     forbiddenActions: FORBIDDEN_ACTIONS,
-    validationCommands: [
-      'bun x tsc -p tsconfig.base.json --noEmit',
-      'bun test',
-      'shrk release readiness',
-    ],
+    validationCommands: expandGatePlaceholdersInline(
+      ['<gate:typecheck>', '<gate:test>', 'shrk release readiness'],
+      inspection.workspace,
+    ),
     reviewCheckpoints,
     ...(risk ? { risk } : {}),
     ...(taskRisk ? { taskRisk } : {}),

@@ -7,6 +7,9 @@
  */
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import * as nodePath from 'node:path';
+import { inspectWorkspaceSync, PackageManager } from '@shrkcrft/workspace';
+import { resolveWorkspaceGates } from '../resolve-workspace-gates.ts';
+import { WorkspaceGate } from '../workspace-gate.ts';
 import { LanguageId } from './language-id.ts';
 
 export const LANGUAGE_PROFILE_SCHEMA = 'sharkcraft.language-profile/v1';
@@ -111,11 +114,12 @@ function detectJsTs(root: string, files: readonly string[]): ILanguageProfile[] 
   const hasTsconfig = existsSync(tsconfig);
   const out: ILanguageProfile[] = [];
   if (tsFiles.length > 0 || hasTsconfig) {
-    let packageManager: string | undefined;
-    if (existsSync(nodePath.join(root, 'bun.lockb'))) packageManager = 'bun';
-    else if (existsSync(nodePath.join(root, 'pnpm-lock.yaml'))) packageManager = 'pnpm';
-    else if (existsSync(nodePath.join(root, 'yarn.lock'))) packageManager = 'yarn';
-    else if (existsSync(nodePath.join(root, 'package-lock.json'))) packageManager = 'npm';
+    // The workspace detector is THE package-manager authority (it also reads the
+    // `packageManager` field and reports an ambiguous pair of lockfiles).
+    const ws = inspectWorkspaceSync({ startDir: root });
+    const detected = ws.packageManager.manager;
+    const packageManager = detected === PackageManager.Unknown ? undefined : detected;
+    const gates = resolveWorkspaceGates(ws, [WorkspaceGate.Test, WorkspaceGate.Typecheck]);
 
     out.push({
       schema: LANGUAGE_PROFILE_SCHEMA,
@@ -130,14 +134,12 @@ function detectJsTs(root: string, files: readonly string[]): ILanguageProfile[] 
       ...(packageManager ? { buildTool: packageManager } : {}),
       testFrameworks: detectJsTestFrameworks(root, pkgJson),
       frameworkSignals: detectJsFrameworks(root, pkgJson),
-      likelyCommands: [
-        packageManager === 'bun' ? 'bun test' : 'npm test',
-        'bun x tsc --noEmit',
-      ],
-      riskNotes: [],
+      likelyCommands: [...gates.displays],
+      riskNotes: [...gates.nothingToRun],
     });
   }
   if (jsFiles.length > 0 && tsFiles.length === 0) {
+    const jsGates = resolveWorkspaceGates(inspectWorkspaceSync({ startDir: root }), [WorkspaceGate.Test]);
     out.push({
       schema: LANGUAGE_PROFILE_SCHEMA,
       language: LanguageId.JavaScript,
@@ -149,8 +151,8 @@ function detectJsTs(root: string, files: readonly string[]): ILanguageProfile[] 
       dependencyFiles: hasPkg ? ['package.json'] : [],
       testFrameworks: detectJsTestFrameworks(root, pkgJson),
       frameworkSignals: detectJsFrameworks(root, pkgJson),
-      likelyCommands: ['npm test'],
-      riskNotes: [],
+      likelyCommands: [...jsGates.displays],
+      riskNotes: [...jsGates.nothingToRun],
     });
   }
   return out;

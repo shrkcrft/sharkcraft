@@ -30,6 +30,7 @@ import { classifyQueryIntent, intentAdmitsSourceWrites } from './query-intent.ts
 import { QueryIntent } from './query-intent-kind.ts';
 import type { IQueryIntentResult } from './query-intent-result.ts';
 import type { IRankedRecommendations } from './ranked-recommendations.ts';
+import { expandGatePlaceholders } from './expand-gate-placeholders.ts';
 import { matchRecommendRecipe, RECOMMEND_RECIPES } from './recommend-recipes.ts';
 import type { IRecommendationCandidate } from './recommendation-candidate.ts';
 import type { IRecommendationConfidence } from './recommendation-confidence.ts';
@@ -486,8 +487,12 @@ export async function rankRecommendationCandidates(
       const matched = matchRecommendRecipe(recipe, termQuery, trimmed);
       if (matched.length === 0) continue;
       for (const rec of recipe.recommendations) {
+        // A `<gate:…>` command is the repository's own script for that gate; a
+        // repository without one gets no such row (never a guessed command).
+        const [command] = expandGatePlaceholders([rec.command], inspection.workspace).entries;
+        if (command === undefined) continue;
         push({
-          command: rec.command,
+          command,
           why: rec.why,
           source: RecommendationSource.Recipe,
           sourceId: recipe.id,

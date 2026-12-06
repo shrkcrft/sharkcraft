@@ -1,6 +1,8 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import { WorkspaceProfile, type IWorkspaceSummary } from '@shrkcrft/workspace';
+import { buildWorkspaceCommand } from './build-workspace-command.ts';
+import { WorkspaceCommandKind } from './workspace-command-kind.ts';
 
 export interface IMonorepoPackage {
   /** Package root relative to project root, e.g. "apps/web", "packages/core". */
@@ -27,7 +29,7 @@ export interface IMonorepoVerificationHint {
   packagePath: string;
   /** Script id (e.g. test, lint). */
   script: string;
-  /** Suggested command, e.g. "bun --cwd packages/core run test". */
+  /** Suggested command, built for the repository's package manager by `buildWorkspaceCommand`. */
   command: string;
 }
 
@@ -130,23 +132,29 @@ export function buildMonorepoSummary(
 
   const rootVerificationCommands = buildRootVerificationCommands(ws);
   const perPackageVerificationHints: IMonorepoVerificationHint[] = [];
+  const hintNothingToRun: string[] = [];
   for (const list of Object.values(groups)) {
     for (const p of list) {
       for (const [name, value] of Object.entries(p.scripts)) {
         if (!TRACKED_SCRIPTS.has(name)) continue;
         if (typeof value !== 'string' || !value) continue;
-        perPackageVerificationHints.push({
-          packagePath: p.path,
-          script: name,
-          command: buildPackageRunCommand(ws, p.path, name),
+        const run = buildWorkspaceCommand(ws, {
+          kind: WorkspaceCommandKind.Script,
+          name,
+          member: p.path,
         });
+        if (run.ok) {
+          perPackageVerificationHints.push({ packagePath: p.path, script: name, command: run.command.display });
+        } else {
+          hintNothingToRun.push(`${p.path} ${name}: nothing to run — ${run.refusal.reason}`);
+        }
       }
     }
   }
 
   const boundaryCandidates = buildBoundaryCandidates(groups);
   const presetRecommendations = buildPresetRecommendations(ws);
-  const notes = buildNotes(ws, groups);
+  const notes = [...buildNotes(ws, groups), ...hintNothingToRun];
 
   return {
     rootPath: ws.projectRoot,
@@ -299,57 +307,17 @@ function describePackage(
 
 function buildRootVerificationCommands(ws: IWorkspaceSummary): string[] {
   const out: string[] = [];
-  const runner = pickRunner(ws);
   for (const name of ['test', 'typecheck', 'lint', 'build']) {
-    const v = ws.scripts[name];
-    if (typeof v === 'string' && v.length > 0) {
-      out.push(`${runner} ${name}`);
-    }
+    const r = buildWorkspaceCommand(ws, { kind: WorkspaceCommandKind.Script, name });
+    if (r.ok) out.push(r.command.display);
   }
   if (out.length === 0) {
     // Even with no scripts, suggest the deterministic checks the engine knows
     // about so the user has *something* to run.
-    out.push('bun x tsc -p tsconfig.base.json --noEmit');
     out.push('shrk doctor');
     out.push('shrk check boundaries');
   }
   return [...new Set(out)];
-}
-
-function buildPackageRunCommand(
-  ws: IWorkspaceSummary,
-  pkgPath: string,
-  script: string,
-): string {
-  // We do not assume a specific monorepo runner. Emit a `--cwd` invocation
-  // when the manager supports it; otherwise emit a doc-friendly fallback.
-  switch (ws.packageManager.manager) {
-    case 'bun':
-      return `bun --cwd ${pkgPath} run ${script}`;
-    case 'pnpm':
-      return `pnpm --filter ./${pkgPath} run ${script}`;
-    case 'yarn':
-      return `yarn workspace ${pkgPath} ${script}`;
-    case 'npm':
-      return `npm run ${script} --workspace ${pkgPath}`;
-    default:
-      return `(cd ${pkgPath} && npm run ${script})`;
-  }
-}
-
-function pickRunner(ws: IWorkspaceSummary): string {
-  switch (ws.packageManager.manager) {
-    case 'bun':
-      return 'bun run';
-    case 'pnpm':
-      return 'pnpm';
-    case 'yarn':
-      return 'yarn';
-    case 'npm':
-      return 'npm run';
-    default:
-      return 'npm run';
-  }
 }
 
 function buildBoundaryCandidates(

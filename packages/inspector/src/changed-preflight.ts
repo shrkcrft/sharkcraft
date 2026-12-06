@@ -13,6 +13,9 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import * as nodePath from 'node:path';
+import type { IWorkspaceCommandContext } from './i-workspace-command-context.ts';
+import { resolveWorkspaceGates } from './resolve-workspace-gates.ts';
+import { WorkspaceGate } from './workspace-gate.ts';
 
 export const CHANGED_PREFLIGHT_SCHEMA = 'sharkcraft.changed-preflight/v1';
 
@@ -165,11 +168,15 @@ export function planChangedPreflight(options: {
   readonly projectRoot: string;
   readonly changedFiles: ReadonlyArray<string>;
   readonly profile?: PreflightProfile;
-  /** Override the test gate command (defaults to `bun test`). Grounded in the
-   *  project's declared verification commands by the CLI caller. */
+  /** Override the test gate command. Grounded in the project's declared
+   *  verification commands by the CLI caller. Without it the gate is the
+   *  workspace's own `test` script. */
   readonly testCommand?: string;
-  /** Override the typecheck gate command (defaults to the base-tsconfig run). */
+  /** Override the typecheck gate command. Without it the gate is the
+   *  workspace's own `typecheck` script. */
   readonly typecheckCommand?: string;
+  /** The workspace the default test / typecheck gates are built for. */
+  readonly workspace?: IWorkspaceCommandContext;
   /** Extra path prefixes that count as engine source (e.g. config-declared). */
   readonly sourceGlobs?: readonly string[];
 }): IChangedPreflightPlan {
@@ -178,8 +185,22 @@ export function planChangedPreflight(options: {
     projectRoot: options.projectRoot,
     ...(options.sourceGlobs ? { sourceGlobs: options.sourceGlobs } : {}),
   });
-  const testCmd = options.testCommand ?? 'bun test';
-  const typecheckCmd = options.typecheckCommand ?? 'bun x tsc -p tsconfig.base.json --noEmit';
+  // A gate with neither an override nor a script of the workspace's own has no
+  // command: it is a Skip whose reason says "nothing to run", never an invented one.
+  const noCommand = new Map<string, string>();
+  const gateCommand = (gate: WorkspaceGate, override: string | undefined): string => {
+    if (override !== undefined) return override;
+    if (!options.workspace?.projectRoot) {
+      noCommand.set(gate, `${gate}: nothing to run — no workspace was inspected`);
+      return '';
+    }
+    const r = resolveWorkspaceGates(options.workspace, [gate]);
+    if (r.displays[0] !== undefined) return r.displays[0];
+    noCommand.set(gate, r.nothingToRun[0] ?? `${gate}: nothing to run`);
+    return '';
+  };
+  const testCmd = gateCommand(WorkspaceGate.Test, options.testCommand);
+  const typecheckCmd = gateCommand(WorkspaceGate.Typecheck, options.typecheckCommand);
   const explanations: string[] = [];
 
   const gates: IPreflightGate[] = [];
@@ -359,7 +380,7 @@ export function planChangedPreflight(options: {
   if (profile === PreflightProfile.Strict && cls.anyEngineSource) {
     gates.push({
       id: 'tests',
-      title: 'Bun test suite (focused subset where possible)',
+      title: 'Test suite (focused subset where possible)',
       command: testCmd,
       action: PreflightAction.Run,
       reason: 'strict profile + engine src changed',
@@ -368,7 +389,7 @@ export function planChangedPreflight(options: {
   } else if (cls.anyEngineSource || cls.anyTests) {
     gates.push({
       id: 'tests',
-      title: 'Bun test suite',
+      title: 'Test suite',
       command: testCmd,
       action: PreflightAction.Recommend,
       reason: 'engine src or tests changed; full suite not auto-run',
@@ -377,7 +398,7 @@ export function planChangedPreflight(options: {
   } else {
     gates.push({
       id: 'tests',
-      title: 'Bun test suite',
+      title: 'Test suite',
       command: testCmd,
       action: PreflightAction.Skip,
       reason: 'no engine src or test changes',
@@ -427,6 +448,14 @@ export function planChangedPreflight(options: {
     explanations.push('strict profile: tests + safety audit run on engine-affecting changes.');
   } else {
     explanations.push('standard profile: type / boundary / hygiene / self-config gates run; tests recommended.');
+  }
+
+  for (let i = 0; i < gates.length; i += 1) {
+    const g = gates[i]!;
+    const why = g.id === 'tests' ? noCommand.get(WorkspaceGate.Test) : g.id === 'typecheck' ? noCommand.get(WorkspaceGate.Typecheck) : undefined;
+    if (why !== undefined) {
+      gates[i] = { ...g, action: PreflightAction.Skip, reason: why, canFail: true };
+    }
   }
 
   const wouldRun = gates.filter((g) => g.action === PreflightAction.Run);

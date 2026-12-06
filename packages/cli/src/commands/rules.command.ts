@@ -12,6 +12,7 @@ import {
   RuleScaffoldKind,
 } from '@shrkcrft/inspector';
 import { formatRuleCompact, formatRuleFull, formatRulesForAi } from '@shrkcrft/rules';
+import { inspectWorkspace } from '@shrkcrft/workspace';
 import {
   flagBool,
   flagNumber,
@@ -163,6 +164,7 @@ export const rulesScaffoldCommand: ICommandHandler = {
     const result = buildRuleScaffold({
       id,
       kind,
+      workspace: await inspectWorkspace({ startDir: resolveCwd(args) }),
       title: flagString(args, 'title') ?? undefined,
       rationale: flagString(args, 'rationale') ?? undefined,
       owner: flagString(args, 'owner') ?? undefined,

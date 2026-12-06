@@ -17,7 +17,7 @@ import { listSearchTuning } from './search-tuning-registry.ts';
 import { contextTuningBoostFor } from './context-tuning.ts';
 import type { ISharkcraftInspection } from './sharkcraft-inspector.ts';
 import { buildProjectOverview, renderOverviewText } from './project-overview.ts';
-import { resolveVerificationCommands } from './resolve-verification-commands.ts';
+import { resolveVerificationCommandSet } from './resolve-verification-commands.ts';
 
 export interface ITaskPacketRecommendedPipeline {
   pipelineId: string;
@@ -63,6 +63,8 @@ export interface ITaskPacket {
   forbiddenActions: readonly string[];
   /** Commands that should be run after the change. */
   verificationCommands: readonly string[];
+  /** Gates this repository has no command for, and why: "nothing to run", never an invented command. */
+  verificationNothingToRun?: readonly string[];
   /** Step ids that require human review (sourced from recommended pipelines). */
   humanReviewPoints: readonly string[];
   /** Rough token estimate for the packet body. */
@@ -305,11 +307,12 @@ export function buildTaskPacket(
   // Verification commands: prefer the matched pipeline's declared gates, then
   // the config's trusted gate set, then the knowledge action-hint defaults —
   // so the packet tells the agent to run the gates the pack actually declares
-  // (e.g. `bun test` / `bun x tsc … --noEmit`) instead of a generic fallback.
-  const resolvedVerification = resolveVerificationCommands(inspection, {
+  // (e.g. the repository's test / typecheck scripts) instead of a generic fallback.
+  const verificationSet = resolveVerificationCommandSet(inspection, {
     pipelineIds: recommendedPipelines.map((p) => p.pipelineId),
     knowledgeDefaults: actionHints.verificationCommands,
   });
+  const resolvedVerification = verificationSet.commands;
   const verificationCommands = compact
     ? resolvedVerification.slice(0, COMPACT_CAPS.verificationCommands)
     : resolvedVerification;
@@ -387,6 +390,7 @@ export function buildTaskPacket(
     humanReviewPoints,
     tokenEstimate,
   };
+  if (verificationSet.nothingToRun.length > 0) packet.verificationNothingToRun = verificationSet.nothingToRun;
   if (rankingReasons) packet.rankingReasons = rankingReasons;
   if (suggestedGen) packet.suggestedGen = suggestedGen;
   return packet;

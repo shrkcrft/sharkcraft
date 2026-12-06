@@ -1,4 +1,6 @@
 import { describe, expect, test } from 'bun:test';
+import { inspectWorkspaceSync } from '@shrkcrft/workspace';
+import { makeRepoFixture } from './ci-toolchain-fixture.ts';
 import { buildReviewPacket } from '../review-packet.ts';
 import type { ISharkcraftInspection } from '../sharkcraft-inspector.ts';
 
@@ -25,15 +27,28 @@ describe('review packet verification commands', () => {
       { files: ['src/foo.ts'] },
     );
     expect(packet.verificationCommands).toContain('make verify');
-    expect(packet.verificationCommands).not.toContain('bun x tsc -p tsconfig.base.json --noEmit');
+    expect(packet.verificationCommands).not.toContain('<gate:typecheck>');
     // SharkCraft's own engine meta-checks stay as a generic prefix.
     expect(packet.verificationCommands).toContain('shrk doctor');
     expect(packet.verificationCommands).toContain('shrk check boundaries');
   });
 
-  test('falls back to the generic tsc/test pair when nothing is configured', () => {
-    const packet = buildReviewPacket(stub(null), { files: ['src/foo.ts'] });
-    expect(packet.verificationCommands).toContain('bun x tsc -p tsconfig.base.json --noEmit');
-    expect(packet.verificationCommands).toContain('bun test');
+  test('falls back to the repository\'s own typecheck/test scripts when nothing is configured', () => {
+    const root = makeRepoFixture('npm', { scripts: { test: 'true', typecheck: 'true' } });
+    const inspection = stub(null);
+    (inspection as { workspace: unknown }).workspace = inspectWorkspaceSync({ startDir: root });
+    const packet = buildReviewPacket(inspection, { files: ['src/foo.ts'] });
+    expect(packet.verificationCommands).toContain(`cd ${root} && npm run typecheck`);
+    expect(packet.verificationCommands).toContain(`cd ${root} && npm run test`);
+    expect(packet.verificationCommands.join(' ')).not.toContain('bun');
+  });
+
+  test('a repository with no such scripts gets "nothing to run", never a guessed command', () => {
+    const root = makeRepoFixture('npm', { scripts: {} });
+    const inspection = stub(null);
+    (inspection as { workspace: unknown }).workspace = inspectWorkspaceSync({ startDir: root });
+    const packet = buildReviewPacket(inspection, { files: ['src/foo.ts'] });
+    expect(packet.verificationCommands).toEqual(['shrk doctor', 'shrk check boundaries']);
+    expect(packet.verificationNothingToRun?.join('\n')).toContain('nothing to run');
   });
 });

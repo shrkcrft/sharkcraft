@@ -1,6 +1,8 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import { GraphQueryApi, GraphStore } from '@shrkcrft/graph';
+import { expandGatePlaceholdersInline } from '@shrkcrft/inspector';
+import { inspectWorkspace } from '@shrkcrft/workspace';
 import { flagBool, type ICommandHandler, type ParsedArgs, resolveCwd } from '../command-registry.ts';
 import { asJson, header } from '../output/format-output.ts';
 
@@ -219,12 +221,10 @@ export const movePlanCommand: ICommandHandler = {
       },
     ];
 
-    const validationCommands = [
-      'bun x tsc -p tsconfig.base.json --noEmit',
-      'shrk check boundaries',
-      'shrk check imports',
-      'bun test',
-    ];
+    const validationCommands = expandGatePlaceholdersInline(
+      ['<gate:typecheck>', 'shrk check boundaries', 'shrk check imports', '<gate:test>'],
+      await inspectWorkspace({ startDir: cwd }),
+    );
 
     const status =
       importsToRewrite.length === 0 && exportsToUpdate.length === 0

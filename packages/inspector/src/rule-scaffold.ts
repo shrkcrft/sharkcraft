@@ -12,6 +12,8 @@
  *   - Advisory rules opt out of `verificationCommands` requirements via
  *     `metadata: { advisory: true }`.
  */
+import { expandGatePlaceholders } from './expand-gate-placeholders.ts';
+import type { IWorkspaceCommandContext } from './i-workspace-command-context.ts';
 
 export const RULE_SCAFFOLD_SCHEMA = 'sharkcraft.rule-scaffold/v1';
 
@@ -38,6 +40,8 @@ export interface IRuleScaffoldInput {
   owner?: string;
   /** Optional priority — defaults to medium for advisory, high otherwise. */
   priority?: 'critical' | 'high' | 'medium' | 'low';
+  /** The workspace the default verification commands are built for (its own test / typecheck scripts). */
+  workspace?: IWorkspaceCommandContext;
   /** Optional verification commands — strings copied verbatim. */
   verificationCommands?: readonly string[];
   /** Optional forbidden actions list. */
@@ -83,7 +87,22 @@ function deriveTitle(id: string): string {
     .join(' ');
 }
 
-function defaultsForKind(kind: RuleScaffoldKind): {
+/**
+ * The kind's default verification commands, with `<gate:…>` tokens replaced by
+ * the workspace's own command for that gate. A gate it has no script for, or a
+ * scaffold made without a workspace, contributes no default (the "declare
+ * verificationCommands" warning then fires): no command is invented.
+ */
+function resolveDefaultVerification(
+  entries: readonly string[],
+  ws: IWorkspaceCommandContext | undefined,
+): readonly string[] {
+  const gates = entries.filter((e) => e.startsWith('<gate:'));
+  const plain = entries.filter((e) => !e.startsWith('<gate:'));
+  return [...(ws ? expandGatePlaceholders(gates, ws).entries : []), ...plain];
+}
+
+function defaultsForKind(kind: RuleScaffoldKind, ws?: IWorkspaceCommandContext): {
   priority: 'critical' | 'high' | 'medium' | 'low';
   tags: readonly string[];
   appliesWhen: readonly string[];
@@ -116,7 +135,7 @@ function defaultsForKind(kind: RuleScaffoldKind): {
         tags: ['style'],
         appliesWhen: ['generate-code', 'review-code'],
         forbiddenActions: [],
-        verification: ['bun x tsc -p tsconfig.base.json --noEmit'],
+        verification: resolveDefaultVerification(['<gate:typecheck>'], ws),
         advisory: false,
       };
     case RuleScaffoldKind.Governance:
@@ -143,7 +162,7 @@ function defaultsForKind(kind: RuleScaffoldKind): {
         tags: ['testing'],
         appliesWhen: ['generate-test', 'create-feature', 'review-code'],
         forbiddenActions: ['Disable a test instead of fixing the cause.'],
-        verification: ['bun test'],
+        verification: resolveDefaultVerification(['<gate:test>'], ws),
         advisory: false,
       };
     case RuleScaffoldKind.Advisory:
@@ -304,7 +323,7 @@ export function buildRuleScaffold(input: IRuleScaffoldInput): IRuleScaffoldResul
       `id "${input.id}" does not match the recommended pattern <namespace>.<kebab-id>; got "${input.id}".`,
     );
   }
-  const defaults = defaultsForKind(input.kind);
+  const defaults = defaultsForKind(input.kind, input.workspace);
   if (!defaults.advisory && (input.verificationCommands?.length ?? 0) === 0 && defaults.verification.length === 0) {
     warnings.push(
       'Enforceable rules should declare verificationCommands. Default kind suggestion was empty — fill before adopting.',

@@ -20,6 +20,7 @@ import {
   type IConstruct,
   type IImportGraphAnalysis,
   type IRepositoryKnowledgeModel,
+  expandGatePlaceholdersInline,
 } from '@shrkcrft/inspector';
 import {
   flagBool,
@@ -158,11 +159,10 @@ export const validateChangeCommand: ICommandHandler = {
       generatedHits,
       missingTests,
       docContradictions: docContradictions.map((c) => ({ source: c.source, line: c.line, message: c.message })),
-      requiredValidations: [
-        'bun x tsc -p tsconfig.base.json --noEmit',
-        'bun test',
-        'shrk check boundaries',
-      ],
+      requiredValidations: expandGatePlaceholdersInline(
+        ['<gate:typecheck>', '<gate:test>', 'shrk check boundaries'],
+        inspection.workspace,
+      ),
       verdict: boundaryHits.length === 0 && generatedHits.length === 0 ? 'pass' : 'review',
     };
 

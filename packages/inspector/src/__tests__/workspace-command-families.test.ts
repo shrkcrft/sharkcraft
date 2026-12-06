@@ -1,0 +1,198 @@
+/**
+ * V3.10 — each family of command printers, on an npm fixture: no `bun`
+ * command, and every command grounded (its script exists in the fixture's
+ * package.json). Where the fixture has no script for a gate, the printer says
+ * "nothing to run" instead of inventing one.
+ */
+import { describe, expect, test } from 'bun:test';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { inspectWorkspaceSync } from '@shrkcrft/workspace';
+import {
+  analyzeImpact,
+  buildAgentContract,
+  buildAgentOrchestrationPlan,
+  buildCiToolchain,
+  buildReviewPacket,
+  buildTaskPacket,
+  inspectSharkcraft,
+  planChangedPreflight,
+  analyzeTestImpact,
+  renderBundleReplayWorkflow,
+  renderGitlabCiWorkflow,
+  renderQualityCiWorkflow,
+  resolveContractTemplate,
+  AI_AGENT_SAFE_CHANGE_TEMPLATE,
+  RELEASE_TASK_TEMPLATE,
+  rankRecommendationCandidates,
+  RECOMMEND_RECIPES,
+} from '../index.ts';
+import { makeRepoFixture } from './ci-toolchain-fixture.ts';
+
+const SCRIPTS = { test: 'node --test', typecheck: 'tsc --noEmit' };
+
+/** An npm repository with `test` and `typecheck` scripts and a source file with a test beside it. */
+function npmRepo(scripts: Record<string, string> = SCRIPTS): string {
+  const root = makeRepoFixture('npm', {
+    scripts,
+    files: {
+      'src/a.ts': 'export const a = 1;\n',
+      'src/a.test.ts': "import { a } from './a.ts';\n",
+    },
+  });
+  mkdirSync(join(root, 'sharkcraft'), { recursive: true });
+  writeFileSync(join(root, 'sharkcraft', 'sharkcraft.config.ts'), 'export default {};\n');
+  return root;
+}
+
+const BUN = /\bbun\b(?!\.lock)/;
+function noBun(text: string, what: string): void {
+  const hit = text.split('\n').find((l) => BUN.test(l));
+  expect(hit === undefined ? '' : `${what}: ${hit}`).toBe('');
+}
+
+describe('V3.10 task packet', () => {
+  test('a declared gate resolves to the fixture\'s own script', async () => {
+    const root = npmRepo();
+    writeFileSync(
+      join(root, 'sharkcraft', 'sharkcraft.config.ts'),
+      "export default { verificationCommands: [{ id: 'tc', command: '<gate:typecheck>' }, { id: 't', command: '<pm-run> test' }] };\n",
+    );
+    const inspection = await inspectSharkcraft({ cwd: root });
+    const packet = buildTaskPacket(inspection, 'add a feature to a');
+    const text = packet.verificationCommands.join('\n');
+    noBun(text, 'task packet');
+    expect(text).toContain(`cd ${root} && npm run typecheck`);
+    expect(text).toContain('npm run test');
+  });
+  test('a declared gate the repository has no script for: nothing to run, and why', async () => {
+    const root = npmRepo({});
+    writeFileSync(
+      join(root, 'sharkcraft', 'sharkcraft.config.ts'),
+      "export default { verificationCommands: [{ id: 'tc', command: '<gate:typecheck>' }] };\n",
+    );
+    const inspection = await inspectSharkcraft({ cwd: root });
+    const packet = buildTaskPacket(inspection, 'add a feature to a');
+    expect(packet.verificationCommands.filter((c) => /npm|bun/.test(c))).toEqual([]);
+    expect(packet.verificationNothingToRun?.join('\n')).toContain('typecheck: nothing to run');
+  });
+});
+
+describe('V3.10 review packet', () => {
+  test('gates come from the fixture', async () => {
+    const root = npmRepo();
+    const inspection = await inspectSharkcraft({ cwd: root });
+    const packet = buildReviewPacket(inspection, { files: ['src/a.ts'] });
+    const text = packet.verificationCommands.join('\n');
+    noBun(text, 'review packet');
+    expect(text).toContain('npm run test');
+  });
+});
+
+describe('V3.10 impact', () => {
+  test('suggested commands are built, the minimal one names the real test file', async () => {
+    const root = npmRepo();
+    const inspection = await inspectSharkcraft({ cwd: root });
+    const impact = await analyzeImpact(inspection, { files: ['src/a.ts'] } as never);
+    const all = [...impact.suggestedTestCommands, ...impact.suggestedValidationCommands, ...impact.suggestedFullTestCommands].join('\n');
+    noBun(all, 'impact');
+    expect(all).toContain('npm run test -- ');
+    const t = analyzeTestImpact(inspection, { files: ['src/a.ts'] });
+    noBun([...t.testCommands, ...t.verificationCommands].join('\n'), 'tests impact');
+    expect(t.minimalCommands[0]).toContain('npm run test -- src/a.test.ts');
+  });
+  test('a repository without a test script prints nothing to run', async () => {
+    const root = npmRepo({});
+    const inspection = await inspectSharkcraft({ cwd: root });
+    const t = analyzeTestImpact(inspection, { files: ['src/a.ts'] });
+    expect(t.testCommands.filter((c) => /npm|bun/.test(c))).toEqual([]);
+    expect(t.nothingToRun?.join('\n')).toContain('nothing to run');
+  });
+});
+
+describe('V3.10 delegate / agent contract / orchestration', () => {
+  test('contract validations are the fixture\'s', async () => {
+    const root = npmRepo();
+    const inspection = await inspectSharkcraft({ cwd: root });
+    const contract = await buildAgentContract('add a feature to a', inspection, {});
+    noBun(contract.requiredValidations.join('\n'), 'agent contract');
+    expect(contract.requiredValidations.join('\n')).toContain('npm run typecheck');
+    const plan = await buildAgentOrchestrationPlan('add a feature to a', inspection, {} as never);
+    noBun(plan.validationCommands.join('\n'), 'orchestration');
+  });
+});
+
+describe('V3.10 recommend recipes', () => {
+  test('the release recipe has no literal bun command', () => {
+    for (const r of RECOMMEND_RECIPES) {
+      for (const rec of r.recommendations) noBun(rec.command, `recipe ${r.id}`);
+    }
+  });
+  test('ranked candidates for a release task carry the fixture\'s command or none', async () => {
+    const root = npmRepo({ ...SCRIPTS, 'release:preflight': 'node preflight.js' });
+    const inspection = await inspectSharkcraft({ cwd: root });
+    const ranked = await rankRecommendationCandidates(inspection, 'publish a release');
+    const cmds = ranked.candidates.map((c) => c.command).join('\n');
+    noBun(cmds, 'recommend');
+    expect(cmds).toContain('npm run release:preflight');
+    const bare = await inspectSharkcraft({ cwd: npmRepo() });
+    const none = await rankRecommendationCandidates(bare, 'publish a release');
+    expect(none.candidates.map((c) => c.command).join('\n')).not.toContain('release:preflight');
+  });
+});
+
+describe('V3.10 preflight and contract templates', () => {
+  test('changed-only preflight gates are the fixture\'s scripts, or a Skip that says why', () => {
+    const root = npmRepo();
+    const ws = inspectWorkspaceSync({ startDir: root });
+    const plan = planChangedPreflight({ projectRoot: root, changedFiles: ['packages/x/src/a.ts'], workspace: ws });
+    const tests = plan.gates.find((g) => g.id === 'tests');
+    expect(tests?.command).toBe(`cd ${root} && npm run test`);
+    const bare = inspectWorkspaceSync({ startDir: npmRepo({}) });
+    const plan2 = planChangedPreflight({ projectRoot: root, changedFiles: ['packages/x/src/a.ts'], workspace: bare });
+    const t2 = plan2.gates.find((g) => g.id === 'tests');
+    expect(t2?.command).toBe('');
+    expect(t2?.reason).toContain('nothing to run');
+  });
+  test('contract templates carry gate tokens, expanded per repository', () => {
+    const ws = inspectWorkspaceSync({ startDir: npmRepo() });
+    const t = resolveContractTemplate(AI_AGENT_SAFE_CHANGE_TEMPLATE, ws);
+    noBun(JSON.stringify(t), 'contract template');
+    expect(t.defaultRequiredValidations[0]).toContain('npm run test');
+    const bare = resolveContractTemplate(AI_AGENT_SAFE_CHANGE_TEMPLATE, inspectWorkspaceSync({ startDir: npmRepo({}) }));
+    expect(bare.defaultRequiredValidations).toEqual(['shrk doctor']);
+    expect(bare.requiredValidationsNothingToRun?.join('\n')).toContain('nothing to run');
+    const release = resolveContractTemplate(RELEASE_TASK_TEMPLATE, ws);
+    noBun(JSON.stringify(release), 'release template');
+  });
+});
+
+describe('V3.10 CI scaffold', () => {
+  test('GitHub, GitLab and bundle-replay files on an npm fixture run npm, never bun', () => {
+    const root = npmRepo();
+    const r = buildCiToolchain(inspectWorkspaceSync({ startDir: root }));
+    if (!r.ok) throw new Error(r.reason);
+    const t = r.toolchain;
+    const gh = renderQualityCiWorkflow({ toolchain: t, withQuality: true, withPolicy: true, withImpact: true, withNodeCompat: true });
+    const gl = renderGitlabCiWorkflow({ toolchain: t, withQuality: true });
+    const replay = renderBundleReplayWorkflow({ toolchain: t, schedule: 'weekly' });
+    for (const [what, body] of [['github', gh], ['gitlab', gl], ['replay', replay]] as const) noBun(body, what);
+    expect(gh).toContain('npm ci');
+    expect(gh).toContain('actions/setup-node@v4');
+    expect(gh).toContain('npm exec --no -- shrk doctor');
+    expect(gh).not.toContain('compat:node');
+    expect(gl).toContain('image: node:22');
+  });
+  test('no shrk binary and no shrk script: no scaffold, with the reason', () => {
+    const root = makeRepoFixture('npm', { shrkBin: false });
+    const r = buildCiToolchain(inspectWorkspaceSync({ startDir: root }));
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.reason).toContain('CI cannot run shrk here');
+  });
+  test('two lockfiles: no scaffold', () => {
+    const root = makeRepoFixture('npm', { files: { 'bun.lock': '' } });
+    const r = buildCiToolchain(inspectWorkspaceSync({ startDir: root }));
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.reason).toContain('packageManager');
+  });
+});

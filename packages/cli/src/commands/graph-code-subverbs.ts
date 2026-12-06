@@ -23,6 +23,7 @@ import {
 } from '@shrkcrft/graph';
 import type { IImporterEdge, INode } from '@shrkcrft/graph';
 import { analyzeGraphImpact } from '@shrkcrft/impact-engine';
+import { createGateCommandResolver } from '@shrkcrft/inspector';
 import { BridgeStore, RuleGraphQueryApi } from '@shrkcrft/rule-graph';
 import { FrameworkQueryApi, FrameworkStore } from '@shrkcrft/framework-scanners';
 import { existsSync } from 'node:fs';
@@ -1035,7 +1036,12 @@ export async function runGraphImpact(args: ParsedArgs): Promise<number> {
     const input = isSymbol && !target.includes('/')
       ? { kind: 'symbol' as const, symbolId: target }
       : { kind: 'files' as const, files: [target] };
-    const raw = analyzeGraphImpact(input, { projectRoot: cwd, limit, maxDepth });
+    const raw = analyzeGraphImpact(input, {
+      projectRoot: cwd,
+      limit,
+      maxDepth,
+      gateCommand: createGateCommandResolver(cwd),
+    });
     // Drop dependents/tests whose file was deleted on disk so a stale index
     // never tells the agent a dead file is in the blast radius or routes it to
     // run a test that no longer exists.

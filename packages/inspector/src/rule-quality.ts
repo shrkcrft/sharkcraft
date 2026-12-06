@@ -147,7 +147,7 @@ function whyThisMatters(code: RuleQualityCode): string {
     case RuleQualityCode.AdvisoryHasUnusedVerification:
       return 'Advisory rules ship verificationCommands they intend to be aspirational. Mark the rule advisory or move the commands into a real check.';
     case RuleQualityCode.VerificationReferencesUnknown:
-      return 'verificationCommands strings should be either standard project scripts (`bun test`, `shrk …`) or live in `sharkcraft.config.ts` — otherwise they bit-rot.';
+      return 'verificationCommands strings should be either standard project scripts (a `test` script, `shrk …`) or live in `sharkcraft.config.ts` — otherwise they bit-rot.';
   }
 }
 

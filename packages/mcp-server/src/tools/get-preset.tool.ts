@@ -1,3 +1,4 @@
+import { expandGatePlaceholdersInline } from '@shrkcrft/inspector';
 import type { IToolDefinition } from '../server/tool-definition.ts';
 
 export const getPresetTool: IToolDefinition = {
@@ -17,6 +18,10 @@ export const getPresetTool: IToolDefinition = {
     return {
       data: {
         ...preset,
+        recommendedNextCommands: expandGatePlaceholdersInline(
+          preset.recommendedNextCommands ?? [],
+          ctx.inspection.workspace,
+        ),
         source: ctx.inspection.presetSources.get(id) ?? null,
       },
     };

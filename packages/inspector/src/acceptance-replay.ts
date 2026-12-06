@@ -14,6 +14,9 @@
  */
 
 import { ChangeArea, type IChangesSummaryReport } from './changes-summary.ts';
+import type { IWorkspaceCommandContext } from './i-workspace-command-context.ts';
+import { resolveWorkspaceGates } from './resolve-workspace-gates.ts';
+import { WorkspaceGate } from './workspace-gate.ts';
 
 export const ACCEPTANCE_REPLAY_SCHEMA = 'sharkcraft.acceptance-replay/v1';
 
@@ -57,7 +60,10 @@ export interface IAcceptanceReplayReport {
 }
 
 interface IGateDefinition {
-  command: string;
+  /** A literal command (a `shrk` verb, or one of SharkCraft's own scripts). */
+  command?: string;
+  /** Or a gate resolved to THIS repository's command (`buildWorkspaceCommand`). */
+  gate?: WorkspaceGate;
   category: 'baseline' | 'gate';
   reason: ReplayReason;
   /** Predicate over the changes-summary report. */
@@ -66,13 +72,13 @@ interface IGateDefinition {
 
 const BASELINE_GATES: ReadonlyArray<IGateDefinition> = [
   {
-    command: 'bun x tsc -p tsconfig.base.json --noEmit',
+    gate: WorkspaceGate.Typecheck,
     category: 'baseline',
     reason: ReplayReason.AlwaysOn,
     trigger: () => true,
   },
   {
-    command: 'bun test',
+    gate: WorkspaceGate.Test,
     category: 'baseline',
     reason: ReplayReason.AlwaysOn,
     trigger: () => true,
@@ -168,6 +174,27 @@ export interface IBuildAcceptanceReplayInput {
   readonly summary: IChangesSummaryReport;
   readonly profile?: ReplayProfile;
   readonly roundLabel?: string;
+  /** The workspace the gates are built for. Without it no typecheck / test gate can be built. */
+  readonly workspace?: IWorkspaceCommandContext;
+}
+
+/** One gate's command text, or the line saying why there is none. */
+function gateCommand(
+  g: IGateDefinition,
+  workspace: IWorkspaceCommandContext | undefined,
+): { command: string } | { name: string; why: string } {
+  if (g.command !== undefined) return { command: g.command };
+  const gate = g.gate!;
+  if (!workspace?.projectRoot) return { name: gate, why: `${gate}: nothing to run — no workspace was inspected` };
+  const r = resolveWorkspaceGates(workspace, [gate]);
+  return r.displays[0] !== undefined
+    ? { command: r.displays[0] }
+    : { name: gate, why: r.nothingToRun[0] ?? `${gate}: nothing to run` };
+}
+
+/** `shrk …` verbs only read; everything else is a shell command of the repository's. */
+function safetyOf(command: string): 'runs-shell' | 'read-only' {
+  return command.startsWith('shrk ') ? 'read-only' : 'runs-shell';
 }
 
 export function buildAcceptanceReplay(
@@ -181,43 +208,53 @@ export function buildAcceptanceReplay(
   // Baselines — always on, but in changed-only mode if zero files we skip
   // type/test gates (purely a UX courtesy).
   for (const g of BASELINE_GATES) {
+    const built = gateCommand(g, input.workspace);
+    if (!('command' in built)) {
+      skipped.push({ command: built.name, reason: built.why });
+      continue;
+    }
     if (profile === ReplayProfile.ChangedOnly && summary.totalFiles === 0 && g.command !== 'shrk doctor') {
-      skipped.push({ command: g.command, reason: 'no changed files; baseline skipped under changed-only profile' });
+      skipped.push({ command: built.command, reason: 'no changed files; baseline skipped under changed-only profile' });
       continue;
     }
     commands.push({
-      command: g.command,
+      command: built.command,
       reasons: [g.reason],
       expectedExitCode: 0,
       category: g.category,
-      safety: g.command.startsWith('bun ') ? 'runs-shell' : 'read-only',
+      safety: safetyOf(built.command),
     });
   }
 
   // Conditional gates — only when the change set demands.
   for (const g of CONDITIONAL_GATES) {
+    const built = gateCommand(g, input.workspace);
+    if (!('command' in built)) {
+      skipped.push({ command: built.name, reason: built.why });
+      continue;
+    }
     const fired = g.trigger(summary);
     if (fired) {
       commands.push({
-        command: g.command,
+        command: built.command,
         reasons: [g.reason],
         expectedExitCode: 0,
         category: g.category,
-        safety: g.command.startsWith('bun ') ? 'runs-shell' : 'read-only',
+        safety: safetyOf(built.command),
       });
     } else if (profile === ReplayProfile.Strict) {
       // Strict profile runs everything regardless.
       commands.push({
-        command: g.command,
+        command: built.command,
         reasons: [ReplayReason.AlwaysOn],
         expectedExitCode: 0,
         category: g.category,
-        safety: g.command.startsWith('bun ') ? 'runs-shell' : 'read-only',
+        safety: safetyOf(built.command),
       });
     } else if (profile === ReplayProfile.Standard) {
       // Standard profile reports the skip with explicit reason.
       skipped.push({
-        command: g.command,
+        command: built.command,
         reason: `not triggered by change set (reason=${g.reason})`,
       });
     }
@@ -233,7 +270,7 @@ export function buildAcceptanceReplay(
       reasons: [ReplayReason.AlwaysOn],
       expectedExitCode: 0,
       category: 'suggested',
-      safety: s.startsWith('bun ') ? 'runs-shell' : 'read-only',
+      safety: safetyOf(s),
     });
   }
 

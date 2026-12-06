@@ -54,6 +54,7 @@ export const getAcceptanceReplayTool: IToolDefinition = {
     const summary = await buildChangesSummary(ctx.inspection, opts);
     const data = buildAcceptanceReplay({
       summary,
+      workspace: ctx.inspection.workspace,
       profile,
       ...(roundLabel ? { roundLabel } : {}),
     });

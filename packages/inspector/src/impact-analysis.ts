@@ -1,7 +1,11 @@
 import { existsSync, readFileSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import { boundaryRuleSeverity, scanImports, loadTsconfigPaths } from '@shrkcrft/boundaries';
+import { buildWorkspaceCommand } from './build-workspace-command.ts';
+import { resolveWorkspaceGates } from './resolve-workspace-gates.ts';
 import type { ISharkcraftInspection } from './sharkcraft-inspector.ts';
+import { WorkspaceCommandKind } from './workspace-command-kind.ts';
+import { WorkspaceGate } from './workspace-gate.ts';
 import type { IAreaMap } from './area-map.ts';
 import {
   AreaKind,
@@ -147,6 +151,8 @@ export interface IImpactAnalysis {
   suggestedTestCommands: readonly string[];
   suggestedFullTestCommands: readonly string[];
   suggestedValidationCommands: readonly string[];
+  /** Gates this repository has no command for, and why. */
+  suggestedCommandsNothingToRun?: readonly string[];
   suggestedReviewCommands: readonly string[];
   /** Related rules / templates for the task. */
   relatedRules: readonly { id: string; title: string }[];
@@ -818,22 +824,32 @@ export async function analyzeImpact(
   const minimalTests = unique([...likelyTests, ...dependentTests]);
 
   // Per-target test suggestion (minimal commands).
+  // Every command comes from the repository's own scripts (`buildWorkspaceCommand`);
+  // a gate it has no script for is reported in `suggestedCommandsNothingToRun`.
+  const testGate = resolveWorkspaceGates(inspection.workspace, [WorkspaceGate.Test]);
+  const typecheckGate = resolveWorkspaceGates(inspection.workspace, [WorkspaceGate.Typecheck]);
+  const minimalRun =
+    minimalTests.length > 0
+      ? buildWorkspaceCommand(inspection.workspace, {
+          kind: WorkspaceCommandKind.Script,
+          name: 'test',
+          paths: minimalTests.slice(0, 12),
+        })
+      : null;
   const suggestedTestCommands = unique([
-    ...(minimalTests.length > 0 ? [`bun test ${minimalTests.slice(0, 12).join(' ')}`] : []),
-    'bun test',
+    ...(minimalRun?.ok ? [minimalRun.command.display] : []),
+    ...testGate.displays,
   ]);
 
-  const suggestedFullTestCommands = unique([
-    'bun test',
-    'bun x tsc -p tsconfig.base.json --noEmit',
-  ]);
+  const suggestedFullTestCommands = unique([...testGate.displays, ...typecheckGate.displays]);
 
   const suggestedValidationCommands = unique([
     'shrk check boundaries',
     'shrk policy run',
-    'bun x tsc -p tsconfig.base.json --noEmit',
-    'bun test',
+    ...typecheckGate.displays,
+    ...testGate.displays,
   ]);
+  const suggestedCommandsNothingToRun = unique([...testGate.nothingToRun, ...typecheckGate.nothingToRun]);
 
   const suggestedReviewCommands = unique([
     'shrk review packet --v3',
@@ -957,6 +973,7 @@ export async function analyzeImpact(
     suggestedTestCommands,
     suggestedFullTestCommands,
     suggestedValidationCommands,
+    ...(suggestedCommandsNothingToRun.length > 0 ? { suggestedCommandsNothingToRun } : {}),
     suggestedReviewCommands,
     relatedRules,
     relatedTemplates,

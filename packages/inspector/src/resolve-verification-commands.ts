@@ -3,8 +3,7 @@ import { ambiguousPackageManagerReason } from './ambiguous-package-manager-reaso
 import { expandPackageManagerPlaceholders } from './expand-package-manager-placeholders.ts';
 import type { IVerificationCommandSet } from './i-verification-command-set.ts';
 import type { IWorkspaceCommandContext } from './i-workspace-command-context.ts';
-import { resolveWorkspaceGates } from './resolve-workspace-gates.ts';
-import type { WorkspaceGate } from './workspace-gate.ts';
+import { expandGatePlaceholders } from './expand-gate-placeholders.ts';
 import type { ISharkcraftInspection } from './sharkcraft-inspector.ts';
 
 /**
@@ -13,16 +12,15 @@ import type { ISharkcraftInspection } from './sharkcraft-inspector.ts';
  *
  *   1. The matched pipeline's command-type gate steps — the gates the pipeline
  *      author actually declared for this class of work (e.g. the engine
- *      `feature-dev` pipeline's `bun x tsc … --noEmit` + `bun test`).
+ *      `feature-dev` pipeline's typecheck and test steps).
  *   2. The project's `sharkcraft.config.ts verificationCommands[]` — the
  *      trusted, repo-wide gate set (the same source `apply --validate` runs).
  *   3. The caller-supplied knowledge action-hint defaults — used only when
  *      neither of the above declares anything.
- *   4. The repository's own scripts for the `fallbackGates` the caller names
- *      (its `test` script, its `typecheck` script …), built by
- *      `buildWorkspaceCommand` — used only when nothing above produced a
- *      command. A gate with no script yields no command and a line in
- *      `nothingToRun`; no generic command is invented.
+ *      A default may be a `<gate:test>` / `<gate:typecheck>` … token: it
+ *      becomes the repository's own script for that gate, built by
+ *      `buildWorkspaceCommand`. A gate with no script yields no command and a
+ *      line in `nothingToRun`; no generic command is invented.
  *
  * A pipeline gate is a `command`-type step that is required and carries a
  * concrete command (no `<placeholder>` tokens) — this excludes optional review
@@ -47,17 +45,20 @@ export function resolveVerificationCommandSet(
   options: {
     readonly pipelineIds?: readonly string[];
     readonly knowledgeDefaults?: readonly string[];
-    readonly fallbackGates?: readonly WorkspaceGate[];
   } = {},
 ): IVerificationCommandSet {
   const ws = inspection.workspace;
   const nothingToRun: string[] = [];
   const expand = (raw: string): string | undefined => {
-    const out = expandPackageManagerPlaceholders(raw, ws);
-    if (out === undefined) {
+    const pm = expandPackageManagerPlaceholders(raw, ws);
+    if (pm === undefined) {
       nothingToRun.push(`${raw}: nothing to run — ${ambiguousPackageManagerReason(ws)}`);
+      return undefined;
     }
-    return out;
+    // A `<gate:…>` token is the repository's own script for that gate.
+    const gated = expandGatePlaceholders([pm], ws as IWorkspaceCommandContext | undefined);
+    nothingToRun.push(...gated.nothingToRun);
+    return gated.entries[0];
   };
 
   const fromPipelines: string[] = [];
@@ -85,21 +86,12 @@ export function resolveVerificationCommandSet(
   }
   if (fromConfig.length > 0) return { commands: dedupe(fromConfig), nothingToRun };
 
+  // Tier 3: the caller's defaults. A `<gate:…>` token in them is the repository's
+  // own command for that gate (`expandGatePlaceholders`), or a "nothing to run" line.
   const fromDefaults = (options.knowledgeDefaults ?? [])
     .map((c) => expand(c))
     .filter((c): c is string => c !== undefined);
-  if (fromDefaults.length > 0 || (options.fallbackGates ?? []).length === 0) {
-    return { commands: dedupe(fromDefaults), nothingToRun };
-  }
-
-  if (!ws?.projectRoot) {
-    return {
-      commands: [],
-      nothingToRun: [...nothingToRun, 'no workspace was inspected, so no gate command can be built'],
-    };
-  }
-  const gates = resolveWorkspaceGates(ws as IWorkspaceCommandContext, options.fallbackGates ?? []);
-  return { commands: dedupe(gates.displays), nothingToRun: [...nothingToRun, ...gates.nothingToRun] };
+  return { commands: dedupe(fromDefaults), nothingToRun };
 }
 
 /** The commands of {@link resolveVerificationCommandSet}, for callers that print no "nothing to run" line. */
@@ -108,7 +100,6 @@ export function resolveVerificationCommands(
   options: {
     readonly pipelineIds?: readonly string[];
     readonly knowledgeDefaults?: readonly string[];
-    readonly fallbackGates?: readonly WorkspaceGate[];
   } = {},
 ): string[] {
   return [...resolveVerificationCommandSet(inspection, options).commands];

@@ -8,6 +8,9 @@
  *
  * Pure data — no I/O, no shell calls, no writes. Safe to call from MCP.
  */
+import type { IWorkspaceCommandContext } from './i-workspace-command-context.ts';
+import { resolveWorkspaceGates } from './resolve-workspace-gates.ts';
+import { WorkspaceGate } from './workspace-gate.ts';
 
 export const FAILURE_DIAGNOSTIC_SCHEMA = 'sharkcraft.failure-diagnostic/v1';
 
@@ -75,12 +78,15 @@ export function diagnoseMissingSharkcraftConfig(projectRoot: string): IFailureDi
   );
 }
 
-export function diagnoseMissingNodeModules(): IFailureDiagnostic {
+export function diagnoseMissingNodeModules(ws?: IWorkspaceCommandContext): IFailureDiagnostic {
+  // The install command is the repository's own package manager's; without a
+  // workspace, or in an ambiguous one, the diagnostic names no command.
+  const install = ws?.projectRoot ? resolveWorkspaceGates(ws, [WorkspaceGate.Install]) : undefined;
   return make(
     'missing-node-modules',
-    'node_modules/ not found — Bun cannot resolve workspace packages.',
+    'node_modules/ not found — the package manager cannot resolve the repository\'s packages.',
     'Dependencies have not been installed yet.',
-    'bun install',
+    install?.displays[0] ?? install?.nothingToRun[0] ?? 'install the dependencies with the repository\'s package manager',
     'docs/quickstart.md',
   );
 }
@@ -418,6 +424,7 @@ export function getDiagnosticEntry(code: string): IDiagnosticRegistryEntry | nul
 export function buildDiagnosticByCode(
   code: FailureDiagnosticCode,
   context: Record<string, unknown> = {},
+  workspace?: IWorkspaceCommandContext,
 ): IFailureDiagnostic {
   const s = (k: string, fallback = '(unknown)'): string => {
     const v = context[k];
@@ -427,7 +434,7 @@ export function buildDiagnosticByCode(
     case 'missing-sharkcraft-config':
       return diagnoseMissingSharkcraftConfig(s('projectRoot', '(unknown)'));
     case 'missing-node-modules':
-      return diagnoseMissingNodeModules();
+      return diagnoseMissingNodeModules(workspace);
     case 'pack-helper-missing':
       return diagnosePackHelperMissing(s('symbol'), s('packName'));
     case 'mcp-cache-miss':

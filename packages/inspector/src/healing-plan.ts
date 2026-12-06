@@ -12,6 +12,9 @@ import {
   type IFailureDiagnostic,
 } from './failure-diagnostics.ts';
 import { suggestDiagnostic } from './diagnostics-suggest.ts';
+import type { IWorkspaceCommandContext } from './i-workspace-command-context.ts';
+import { resolveWorkspaceGates } from './resolve-workspace-gates.ts';
+import { WorkspaceGate } from './workspace-gate.ts';
 
 export const HEALING_PLAN_SCHEMA = 'sharkcraft.healing-plan/v1';
 
@@ -47,11 +50,12 @@ interface IBuildContext {
   text: string;
   exitCode?: number;
   command?: string;
+  workspace?: IWorkspaceCommandContext;
 }
 
 const GENERIC_NEXT = 'shrk recommend --from-error <stderr-file>';
 
-function inferFromKeywords(text: string): { causes: string[]; recover: string[]; cmds: string[]; constructs: string[]; docs: string[]; humanApproval: boolean; sourceWrite: boolean } {
+function inferFromKeywords(text: string, ws: IWorkspaceCommandContext | undefined): { causes: string[]; recover: string[]; cmds: string[]; constructs: string[]; docs: string[]; humanApproval: boolean; sourceWrite: boolean } {
   const causes: string[] = [];
   const recover: string[] = [];
   const cmds: string[] = [];
@@ -115,7 +119,8 @@ function inferFromKeywords(text: string): { causes: string[]; recover: string[];
   if (lower.includes('cannot find module') || lower.includes('module_not_found')) {
     causes.push('Dependency missing — node_modules not installed or alias unresolved.');
     recover.push('Install dependencies; do not patch package.json blindly.');
-    cmds.push('bun install');
+    const install = resolveWorkspaceGates(ws, [WorkspaceGate.Install]);
+    cmds.push(...install.displays, ...install.nothingToRun);
     cmds.push('shrk doctor');
     humanApproval = false;
   }
@@ -124,8 +129,8 @@ function inferFromKeywords(text: string): { causes: string[]; recover: string[];
   if (lower.includes('verification failed') || lower.includes('tests failed') || lower.includes('typecheck failed')) {
     causes.push('A verification command failed.');
     recover.push('Re-run the failing command locally and read its output.');
-    cmds.push('bun x tsc -p tsconfig.base.json --noEmit');
-    cmds.push('bun test');
+    const gates = resolveWorkspaceGates(ws, [WorkspaceGate.Typecheck, WorkspaceGate.Test]);
+    cmds.push(...gates.displays, ...gates.nothingToRun);
   }
 
   // Release readiness.
@@ -232,7 +237,7 @@ function buildPlan(ctx: IBuildContext): IHealingPlan {
     );
   }
 
-  const inferred = inferFromKeywords(ctx.text);
+  const inferred = inferFromKeywords(ctx.text, ctx.workspace);
 
   // Confidence.
   const top = suggest.topSuggestion?.confidence ?? (detectedDiagnostics.length > 0 ? 'medium' : 'low');
@@ -298,17 +303,19 @@ function buildPlan(ctx: IBuildContext): IHealingPlan {
   };
 }
 
-export function buildHealingPlanFromError(errorText: string): IHealingPlan {
+export function buildHealingPlanFromError(errorText: string, workspace?: IWorkspaceCommandContext): IHealingPlan {
   return buildPlan({
+    ...(workspace ? { workspace } : {}),
     inputKind: HealingInputKind.Error,
     inputSummary: summarize(errorText, 120),
     text: errorText,
   });
 }
 
-export function buildHealingPlanFromFile(filePath: string): IHealingPlan {
+export function buildHealingPlanFromFile(filePath: string, workspace?: IWorkspaceCommandContext): IHealingPlan {
   if (!existsSync(filePath)) {
     return buildPlan({
+      ...(workspace ? { workspace } : {}),
       inputKind: HealingInputKind.File,
       inputSummary: `(missing file) ${filePath}`,
       text: '',
@@ -316,15 +323,17 @@ export function buildHealingPlanFromFile(filePath: string): IHealingPlan {
   }
   const text = readFileSync(filePath, 'utf8');
   return buildPlan({
+    ...(workspace ? { workspace } : {}),
     inputKind: HealingInputKind.File,
     inputSummary: filePath,
     text,
   });
 }
 
-export function buildHealingPlanFromReport(reportPath: string): IHealingPlan {
+export function buildHealingPlanFromReport(reportPath: string, workspace?: IWorkspaceCommandContext): IHealingPlan {
   if (!existsSync(reportPath)) {
     return buildPlan({
+      ...(workspace ? { workspace } : {}),
       inputKind: HealingInputKind.Report,
       inputSummary: `(missing report) ${reportPath}`,
       text: '',
@@ -339,6 +348,7 @@ export function buildHealingPlanFromReport(reportPath: string): IHealingPlan {
     /* not JSON */
   }
   return buildPlan({
+    ...(workspace ? { workspace } : {}),
     inputKind: HealingInputKind.Report,
     inputSummary: reportPath,
     text,
@@ -349,8 +359,10 @@ export function buildHealingPlanFromCommand(
   command: string,
   exitCode: number,
   stderrText: string,
+  workspace?: IWorkspaceCommandContext,
 ): IHealingPlan {
   return buildPlan({
+    ...(workspace ? { workspace } : {}),
     inputKind: HealingInputKind.Command,
     inputSummary: `${command} (exit ${exitCode})`,
     text: stderrText,

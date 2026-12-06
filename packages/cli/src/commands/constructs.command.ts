@@ -6,6 +6,7 @@ import {
   buildDeclaredXrefReport,
   buildConstructAdoptionPlan,
   buildSearchIndex,
+  expandGatePlaceholdersInline,
   ConstructAdoptionCategory,
   ContributionKind,
   evaluateAdoptionCheckpoint,
@@ -405,9 +406,10 @@ export const constructsImpactCommand: ICommandHandler = {
      */
     const registryTouchPoints: string[] = [];
     const verificationCommands: string[] = [
-      'shrk check boundaries --changed-only',
-      'shrk doctor',
-      'bun x tsc -p tsconfig.base.json --noEmit',
+      ...expandGatePlaceholdersInline(
+        ['shrk check boundaries --changed-only', 'shrk doctor', '<gate:typecheck>'],
+        inspection.workspace,
+      ),
     ];
     const verCfg = inspection.config?.verificationCommands ?? [];
     for (const v of verCfg.slice(0, 3)) verificationCommands.push(v.command);

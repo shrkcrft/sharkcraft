@@ -19,6 +19,8 @@
  */
 import type { IKnowledgeEntry } from '@shrkcrft/knowledge';
 import type { ICustomCheckReport } from './custom-checks.ts';
+import { expandGatePlaceholdersInline } from './expand-gate-placeholders-inline.ts';
+import type { IWorkspaceCommandContext } from './i-workspace-command-context.ts';
 import { knowledgeRenameCommand } from './knowledge-rename-command.ts';
 import { KnowledgeRenameVerb } from './knowledge-rename-verb.ts';
 
@@ -45,6 +47,8 @@ export interface ICodemodAffectedFile {
 
 export interface ICodemodAssistInput {
   rule: IKnowledgeEntry;
+  /** The workspace the validation commands are built for (its own test / typecheck scripts). */
+  workspace?: IWorkspaceCommandContext;
   /**
    * Optional list of files that match the rule's check (typically
    * supplied from a parsed `sharkcraft.custom-check/v1` report).
@@ -254,12 +258,10 @@ export function buildCodemodAssistReport(input: ICodemodAssistInput): ICodemodAs
     description: 'After rewriting, re-run the rule\'s custom check + boundaries + tests.',
     suggestedCommand: `shrk checks run codemod-${fileSafeId(rule.id)} --execute`,
   });
-  const validation = [
-    'shrk doctor',
-    'shrk check boundaries',
-    'bun x tsc -p tsconfig.base.json --noEmit',
-    'bun test',
-  ];
+  const validation = expandGatePlaceholdersInline(
+    ['shrk doctor', 'shrk check boundaries', '<gate:typecheck>', '<gate:test>'],
+    input.workspace,
+  );
   return {
     schema: CODEMOD_ASSIST_SCHEMA,
     generatedAt: new Date().toISOString(),

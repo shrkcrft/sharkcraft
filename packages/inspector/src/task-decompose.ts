@@ -1,3 +1,4 @@
+import { expandGatePlaceholdersInline } from './expand-gate-placeholders-inline.ts';
 import type { ISharkcraftInspection } from './sharkcraft-inspector.ts';
 import { rankAll } from './task-ranker.ts';
 
@@ -150,12 +151,12 @@ export function decomposeTask(
     ranking.paths.slice(0, 5).map((p) => p.item.id),
   );
 
-  const validationSuggestions = uniqueStrings([
-    'shrk doctor',
-    'shrk check boundaries',
-    'bun x tsc -p tsconfig.base.json --noEmit',
-    'bun test',
-  ]);
+  const validationSuggestions = uniqueStrings(
+    expandGatePlaceholdersInline(
+      ['shrk doctor', 'shrk check boundaries', '<gate:typecheck>', '<gate:test>'],
+      inspection.workspace,
+    ),
+  );
 
   const recommendedOrder = subtasks.map((s) => s.id);
 

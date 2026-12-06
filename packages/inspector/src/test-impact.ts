@@ -1,6 +1,11 @@
 import { existsSync, readFileSync } from 'node:fs';
 import * as nodePath from 'node:path';
+import { buildWorkspaceCommand } from './build-workspace-command.ts';
+import type { IWorkspaceCommandContext } from './i-workspace-command-context.ts';
+import { resolveWorkspaceGates } from './resolve-workspace-gates.ts';
 import type { ISharkcraftInspection } from './sharkcraft-inspector.ts';
+import { WorkspaceCommandKind } from './workspace-command-kind.ts';
+import { WorkspaceGate } from './workspace-gate.ts';
 
 export const TEST_IMPACT_SCHEMA = 'sharkcraft.test-impact/v1';
 
@@ -23,6 +28,8 @@ export interface ITestImpact {
   verificationCommands: readonly string[];
   /** Per-workspace-package suggestions, when detectable. */
   packageCommands: readonly { packageName: string; commands: readonly string[] }[];
+  /** What this repository has no command for, and why: "nothing to run", never an invented command. */
+  nothingToRun?: readonly string[];
   riskAreas: readonly string[];
   confidence: number;
   explanation: string;
@@ -50,17 +57,6 @@ const TEST_PATTERNS: Array<(f: string) => string | null> = [
     return nodePath.join(parsed.dir, '__tests__', `${parsed.name}.spec${parsed.ext}`);
   },
 ];
-
-function readPackageScripts(cwd: string): Record<string, string> {
-  const pkg = nodePath.join(cwd, 'package.json');
-  if (!existsSync(pkg)) return {};
-  try {
-    return (JSON.parse(readFileSync(pkg, 'utf8')) as { scripts?: Record<string, string> })
-      .scripts ?? {};
-  } catch {
-    return {};
-  }
-}
 
 export function analyzeTestImpact(
   inspection: ISharkcraftInspection,
@@ -91,29 +87,42 @@ export function analyzeTestImpact(
     }
   }
 
-  const scripts = readPackageScripts(inspection.projectRoot);
+  const ws: IWorkspaceCommandContext = inspection.workspace;
+  const nothingToRun: string[] = [];
   const fullCommands: string[] = [];
   for (const k of ['test', 'test:unit', 'test:int', 'test:e2e']) {
-    if (scripts[k]) fullCommands.push(`bun run ${k}`);
+    const r = buildWorkspaceCommand(ws, { kind: WorkspaceCommandKind.Script, name: k });
+    if (r.ok) fullCommands.push(r.command.display);
   }
-  if (fullCommands.length === 0) fullCommands.push('bun test');
+  if (fullCommands.length === 0) {
+    nothingToRun.push('test: nothing to run — package.json has no "test" script');
+  }
 
-  // Minimal commands: target the specific test files we found on disk.
+  // Minimal commands: target the specific test files we found on disk, through
+  // the repository's own `test` script.
   const minimalCommands: string[] = [];
   if (likely.size > 0) {
-    minimalCommands.push(`bun test ${[...likely].sort().join(' ')}`);
+    const r = buildWorkspaceCommand(ws, {
+      kind: WorkspaceCommandKind.Script,
+      name: 'test',
+      paths: [...likely].sort(),
+    });
+    if (r.ok) minimalCommands.push(r.command.display);
+    else nothingToRun.push(`test files: nothing to run — ${r.refusal.reason}`);
   } else if (files.length > 0) {
     // Nothing to target — fall back to the full suite.
     minimalCommands.push(...fullCommands);
   }
 
-  const packageCommands = detectWorkspacePackageCommands(inspection.projectRoot, files);
+  const packageCommands = detectWorkspacePackageCommands(ws, files);
 
   const testCommands = uniqueStrings([...minimalCommands, ...fullCommands]);
 
+  const typecheck = resolveWorkspaceGates(ws, [WorkspaceGate.Typecheck]);
+  nothingToRun.push(...typecheck.nothingToRun);
   const verificationCommands = uniqueStrings([
     ...testCommands,
-    'bun x tsc -p tsconfig.base.json --noEmit',
+    ...typecheck.displays,
     'shrk check boundaries',
   ]);
 
@@ -134,6 +143,7 @@ export function analyzeTestImpact(
     fullCommands,
     packageCommands,
     verificationCommands,
+    ...(nothingToRun.length > 0 ? { nothingToRun } : {}),
     riskAreas,
     confidence,
     explanation: `${likely.size}/${files.length} input file(s) have an existing test on disk.`,
@@ -141,9 +151,10 @@ export function analyzeTestImpact(
 }
 
 function detectWorkspacePackageCommands(
-  projectRoot: string,
+  ws: IWorkspaceCommandContext,
   files: readonly string[],
 ): { packageName: string; commands: readonly string[] }[] {
+  const projectRoot = ws.projectRoot;
   if (files.length === 0) return [];
   const pkgPath = nodePath.join(projectRoot, 'package.json');
   if (!existsSync(pkgPath)) return [];
@@ -178,10 +189,16 @@ function detectWorkspacePackageCommands(
         };
         const name = pj.name ?? pkgDirName;
         const commands: string[] = [];
-        if (pj.scripts?.['test']) commands.push(`bun --filter ${name} test`);
-        if (pj.scripts?.['test:unit']) commands.push(`bun --filter ${name} run test:unit`);
-        if (commands.length === 0) commands.push(`bun test ${pkgRoot}`);
-        touched.set(pkgRoot, { packageName: name, commands });
+        for (const script of ['test', 'test:unit']) {
+          const r = buildWorkspaceCommand(ws, {
+            kind: WorkspaceCommandKind.Script,
+            name: script,
+            member: nodePath.join(dir, pkgDirName),
+          });
+          if (r.ok) commands.push(r.command.display);
+        }
+        // A member with neither script has no command; none is invented.
+        if (commands.length > 0) touched.set(pkgRoot, { packageName: name, commands });
       } catch {
         /* ignore */
       }

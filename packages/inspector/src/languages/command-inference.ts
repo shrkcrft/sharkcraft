@@ -13,6 +13,11 @@ import {
   type ILanguageProfile,
   type ILanguageProfileReport,
 } from './language-detection.ts';
+import { inspectWorkspaceSync } from '@shrkcrft/workspace';
+import { buildWorkspaceCommand } from '../build-workspace-command.ts';
+import { resolveWorkspaceGates } from '../resolve-workspace-gates.ts';
+import { WorkspaceCommandKind } from '../workspace-command-kind.ts';
+import { WorkspaceGate } from '../workspace-gate.ts';
 import { LanguageId } from './language-id.ts';
 
 export const LANGUAGE_COMMAND_SET_SCHEMA = 'sharkcraft.language-command-set/v1';
@@ -44,20 +49,40 @@ function commandSetFor(root: string, p: ILanguageProfile): ILanguageCommandSet {
   switch (p.language) {
     case LanguageId.TypeScript:
     case LanguageId.JavaScript: {
-      const pm = p.packageManager ?? 'npm';
+      // Every command is the repository's own, built for its package manager by
+      // `buildWorkspaceCommand`; one it has no script / binary for is left out
+      // and a note says why.
+      const ws = inspectWorkspaceSync({ startDir: root });
       const out: ILanguageCommandSet = {
         schema: LANGUAGE_COMMAND_SET_SCHEMA,
         language: p.language,
-        install: `${pm} install`,
-        test: pm === 'bun' ? 'bun test' : `${pm} test`,
-        typecheck: 'bun x tsc --noEmit',
         notes,
       };
+      const gates = resolveWorkspaceGates(ws, [WorkspaceGate.Install, WorkspaceGate.Test, WorkspaceGate.Typecheck]);
+      const byGate = (gate: WorkspaceGate): string | undefined =>
+        resolveWorkspaceGates(ws, [gate]).displays[0];
+      const install = byGate(WorkspaceGate.Install);
+      const test = byGate(WorkspaceGate.Test);
+      const typecheck = byGate(WorkspaceGate.Typecheck);
+      if (install !== undefined) out.install = install;
+      if (test !== undefined) out.test = test;
+      if (typecheck !== undefined) out.typecheck = typecheck;
+      notes.push(...gates.nothingToRun);
+      const tool = (bin: string, args: readonly string[]): string | undefined => {
+        const r = buildWorkspaceCommand(ws, { kind: WorkspaceCommandKind.Binary, name: bin, args });
+        if (!r.ok) {
+          notes.push(`${bin}: nothing to run — ${r.refusal.reason}`);
+          return undefined;
+        }
+        return r.command.display;
+      };
       if (existsSync(nodePath.join(root, '.eslintrc')) || existsSync(nodePath.join(root, '.eslintrc.json')) || existsSync(nodePath.join(root, '.eslintrc.cjs'))) {
-        out.lint = `${pm === 'bun' ? 'bun x' : 'npx'} eslint .`;
+        const lint = tool('eslint', ['.']);
+        if (lint !== undefined) out.lint = lint;
       }
       if (existsSync(nodePath.join(root, '.prettierrc')) || existsSync(nodePath.join(root, '.prettierrc.json'))) {
-        out.format = `${pm === 'bun' ? 'bun x' : 'npx'} prettier --check .`;
+        const format = tool('prettier', ['--check', '.']);
+        if (format !== undefined) out.format = format;
       }
       return out;
     }

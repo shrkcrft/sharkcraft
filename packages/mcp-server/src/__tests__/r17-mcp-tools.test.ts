@@ -1,3 +1,4 @@
+import { inspectWorkspaceSync } from '@shrkcrft/workspace';
 import { describe, expect, test } from 'bun:test';
 import { ALL_TOOLS } from '../tools/index.ts';
 // DX#4 — `ALL_TOOLS_FOR_AUDIT` deleted; audit view is by-construction.
@@ -18,7 +19,7 @@ describe('r17 mcp tools', () => {
     const tool = ALL_TOOLS.find((t) => t.name === 'get_diagnostic_for_code')!;
     const result = await tool.handler({ code: 'mcp-cache-miss', context: { briefId: 'abc' } }, {
       cwd: process.cwd(),
-      inspection: undefined as never,
+      inspection: { workspace: inspectWorkspaceSync({ startDir: process.cwd() }) },
     } as never);
     expect(result.data).toBeDefined();
     expect(((result.data as { problem: string }).problem)).toContain('abc');

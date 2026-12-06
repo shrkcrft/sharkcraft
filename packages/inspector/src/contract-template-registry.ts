@@ -6,6 +6,7 @@ import { existsSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import {
   ALL_CONTRACT_TEMPLATES,
+  resolveContractTemplate,
   AGENT_CONTRACT_TEMPLATE_SCHEMA,
   type IAgentContractTemplate,
 } from './agent-contract-templates.ts';
@@ -231,7 +232,7 @@ export async function listAllContractTemplates(
   inspection: ISharkcraftInspection,
 ): Promise<readonly IAgentContractTemplate[]> {
   const { entries } = await loadAllContractTemplates(inspection);
-  return entries.map((e) => e.template);
+  return entries.map((e) => resolveContractTemplate(e.template, inspection.workspace));
 }
 
 export function clearContractTemplateRegistryCache(projectRoot?: string): void {

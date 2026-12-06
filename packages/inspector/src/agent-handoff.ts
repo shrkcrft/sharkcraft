@@ -16,6 +16,7 @@
  * Never writes (the CLI write step is the caller's responsibility).
  */
 
+import { expandGatePlaceholdersInline } from './expand-gate-placeholders-inline.ts';
 import * as nodePath from 'node:path';
 import { readFeatureBundle, type IFeatureBundle } from './feature-bundle.ts';
 import { scanDevSession, DevSessionPlanStatus, type IDevSessionLoad, type IDevSessionState } from './dev-session.ts';
@@ -282,12 +283,10 @@ export async function buildAgentHandoff(
       chunked: true,
     });
   }
-  const validationExpectations: string[] = [
-    'bun x tsc -p tsconfig.base.json --noEmit',
-    'bun test',
-    'shrk doctor',
-    'shrk check boundaries',
-  ];
+  const validationExpectations: string[] = expandGatePlaceholdersInline(
+    ['<gate:typecheck>', '<gate:test>', 'shrk doctor', 'shrk check boundaries'],
+    inspection.workspace,
+  );
   const humanApprovalPoints: string[] = approvals.length > 0 ? approvals : [
     'After plan generation, a human must run `shrk plan review` and `shrk apply --verify-signature`.',
   ];

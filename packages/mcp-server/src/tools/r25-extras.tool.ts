@@ -16,6 +16,7 @@ import {
   listAllContractTemplates,
   loadMemorySnapshot,
   loadRepositoryMemory,
+  resolveContractTemplate,
   scanPolyglotDependencies,
   type IRepositoryMemoryIndex,
 } from '@shrkcrft/inspector';
@@ -210,6 +211,6 @@ export const getContractTemplateTool: IToolDefinition = {
     if (!tpl) {
       return { isError: true, error: { code: 'not-found', message: `Unknown template id: ${id}` } };
     }
-    return { data: tpl };
+    return { data: resolveContractTemplate(tpl, ctx.inspection.workspace) };
   },
 };
