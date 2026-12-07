@@ -23,14 +23,17 @@ function refused(command: string, values: Record<string, string>): string {
 const sandbox = mkdtempSync(join(tmpdir(), 'shrk-subst-sh-'));
 afterAll(() => rmSync(sandbox, { recursive: true, force: true }));
 
-/** The words `/bin/sh` reads from `line`: the function `p` prints each of its arguments NUL-terminated. */
+/** The words `/bin/sh` reads from `line`: a function `shrk` prints each of its arguments NUL-terminated. */
 function shellWords(line: string): string[] {
-  const define = 'p() { for a in "$@"; do printf \'%s\\0\' "$a"; done; }; ';
+  const define = 'shrk() { for a in "$@"; do printf \'%s\\0\' "$a"; done; }; ';
   const r = spawnSync('/bin/sh', ['-c', define + line], { encoding: 'utf8', cwd: sandbox, input: '', timeout: 5000 });
   expect(r.status).toBe(0);
   expect(readdirSync(sandbox)).toEqual([]);
   return r.stdout.split('\0').slice(0, -1);
 }
+
+const NOT_PLAIN = 'not a plain command line';
+const NOT_ALLOWED = 'a value goes only into a shrk, cd or echo command';
 
 describe('substituteCommandPlaceholders', () => {
   test('a value is one quoted word, whatever the quoting the pack wrote around the placeholder', () => {
@@ -39,9 +42,6 @@ describe('substituteCommandPlaceholders', () => {
     expect(ok('shrk context --task <task>', { task: 'add login' })).toBe("shrk context --task 'add login'");
     expect(ok('shrk gen x --var name=<name>', { name: 'auth' })).toBe('shrk gen x --var name=auth');
     expect(ok('shrk gen x --var "name=<name>"', { name: 'a b' })).toBe("shrk gen x --var 'name=a b'");
-  });
-
-  test('several placeholders and plain text in one word become one word', () => {
     expect(ok('shrk apply <repo>/.sharkcraft/plans/<name>-pack.json', { repo: '/my repo', name: 'x' })).toBe(
       "shrk apply '/my repo/.sharkcraft/plans/x-pack.json'",
     );
@@ -52,45 +52,33 @@ describe('substituteCommandPlaceholders', () => {
       'shrk apply <plan.json> --verify && echo <doesNotExist> | cat',
     );
     expect(ok('echo <task>  # not checked: <task>', { task: 'a b' })).toBe("echo 'a b'  # not checked: <task>");
+    expect(ok("echo \"x y\" '$HOME' <task>", { task: 'a b' })).toBe("echo \"x y\" '$HOME' 'a b'");
+    expect(ok("echo '$HOME <task>'", { task: 'a b' })).toBe("echo '$HOME a b'");
+    expect(ok('echo if <task>', { task: 'a b' })).toBe("echo if 'a b'");
+    expect(ok('shrk x do <task>', { task: 'a b' })).toBe("shrk x do 'a b'");
+    expect(ok('shrk\tx\t<task>', { task: 'a b' })).toBe("shrk\tx\t'a b'");
+    expect(ok('echo <constructor> <toString> <task>', { task: 'a b' })).toBe("echo <constructor> <toString> 'a b'");
+    expect(ok("echo '<constructor>' <task>", { task: 'a b' })).toBe("echo '<constructor>' 'a b'");
+    // A line that takes no value is returned as it is, whatever it holds.
+    for (const c of ['if true; then shrk doctor; fi', 'echo $HOME `date`', 'echo "<name>']) expect(ok(c, { name: 'a; b' })).toBe(c);
   });
 
   test('shell syntax in a value stays text: the shell reads the value back as one word', () => {
-    const values = [
-      'add login',
-      "it's",
-      'a"b',
-      '$(touch pwned)',
-      '`id`',
-      '; rm -rf x',
-      '&& echo hi',
-      '| cat',
-      '$HOME',
-      '*',
-      '~',
-      'x -n',
-      '',
-      '\\',
-      '#x',
-      '<task>x',
-      '=cmd',
-    ];
+    const values = ['add login', "it's", 'a"b', '$(touch pwned)', '`id`', '; rm -rf x', '&& echo hi', '| cat', '$HOME', '*', '~',
+      'x -n', '', '\\', '#x', '<task>x', '=cmd', '!!', '{a,b}', 'a b\u00a0c'];
     for (const v of values) {
-      const line = ok('p --task "<task>" end', { task: v });
+      const line = ok('shrk --task "<task>" end', { task: v });
       expect(shellWords(line)).toEqual(['--task', v, 'end']);
     }
   });
 
-  test('a value with a line break or another control character is refused, never shown', () => {
-    for (const v of ['a\nshrk apply evil.json', 'a\rb', 'a\u0000b', 'a\u001bb', 'a\u0085b', 'a\u2028b', 'a\u202eb', 'a\u2066b']) {
-      expect(refused('shrk context --task "<task>"', { task: v })).toContain('<task>');
+  test('a value with a line break, a control, format or invisible character is refused, never shown', () => {
+    for (const v of ['a\nshrk apply evil.json', 'a\rb', 'a\u0000b', 'a\u001bb', 'a\u0085b', 'a\u2028b', 'a\u202eb', 'a\u2066b',
+      'a\u061cb', 'a\u200eb', 'a\u200fb', 'a\u200bb', 'a\u2060b', 'a\ufeffb', 'a\u{e0001}b', 'a\ud800b', 'a\udc00b', 'a\tb']) {
+      const reason = refused('shrk context --task "<task>"', { task: v });
+      expect(reason).toContain('control or invisible');
+      expect(reason).not.toContain(v);
     }
-  });
-
-  test('the unsafe class: bidi, zero-width, invisible, tag characters and lone surrogates are refused', () => {
-    for (const v of ['a\u061cb', 'a\u200eb', 'a\u200fb', 'a\u200bb', 'a\u2060b', 'a\ufeffb', 'a\u{e0001}b', 'a\ud800b', 'a\udc00b', 'a\tb']) {
-      expect(refused('shrk context --task "<task>"', { task: v })).toContain('control or invisible');
-    }
-    // A well-formed astral character is text.
     expect(ok('shrk context --task "<task>"', { task: 'a\u{1f600}b' })).toBe("shrk context --task 'a\u{1f600}b'");
   });
 
@@ -99,122 +87,61 @@ describe('substituteCommandPlaceholders', () => {
     expect(refused('shrk context --task <task>', { task: '-x' })).toContain('option');
     expect(refused('shrk apply <repo>/p.json', { repo: '-r' })).toContain('option');
     expect(refused("shrk context --task '<task>'", { task: '-x' })).toContain('option');
-    // An empty value before it does not hide where the word's first character comes from.
-    expect(refused('p "<a>"<task>', { a: '', task: '-x' })).toContain('option');
-    expect(refused('p <a><b>', { a: '', b: '-x' })).toContain('option');
-    expect(refused("p '<a>''<b>'", { a: '', b: '-x' })).toContain('option');
-    expect(refused('p "<a>"<b>', { a: '', b: '--cwd=/etc' })).toContain('option');
-    expect(ok('p "x<task>"', { task: '-a' })).toBe('p x-a');
     expect(refused('shrk context --task "<task>"', { task: '-x' })).toContain('option');
+    // An empty value before it does not hide where the word's first character comes from.
+    expect(refused('shrk "<a>"<task>', { a: '', task: '-x' })).toContain('option');
+    expect(refused('shrk <a><b>', { a: '', b: '-x' })).toContain('option');
+    expect(refused("shrk '<a>''<b>'", { a: '', b: '-x' })).toContain('option');
+    expect(refused('shrk "<a>"<b>', { a: '', b: '--cwd=/etc' })).toContain('option');
+    expect(ok('shrk "x<task>"', { task: '-a' })).toBe('shrk x-a');
     expect(ok('shrk gen x --var name=<name>', { name: '-x' })).toBe('shrk gen x --var name=-x');
     expect(ok('shrk context --task=<task>', { task: '-x y' })).toBe("shrk context '--task=-x y'");
   });
 
-  test('a command that is not a plain command line takes no value', () => {
+  test('a line that is not a plain command line takes no value', () => {
     const cases = [
-      'cat <<EOF\nTask: <task>\nEOF',
-      'shrk x\r<task>',
-      'shrk x\r--task "<task>"',
-      'shrk x\u000b<task>',
-      'shrk x\u000c<task>',
-      'shrk x\u2028<task>',
-      'shrk "a\u2029b" <task>',
-      'cat <<<<task>',
-      'cat <<< "<task>"',
-      'if true; then shrk x <task>; fi',
-      '{ shrk x <task>; }',
-      'echo "a\nb" <task>',
-      '[[ <task> -eq 1 ]]',
-      'echo $(( 1 + <task> ))',
-      'eval echo <task>',
-      'time shrk x <task>',
-      '! shrk x <task>',
-      'case x in x) shrk x <task>;; esac',
+      // more than one line
+      'cat <<EOF\nTask: <task>\nEOF', 'shrk x\r<task>', 'shrk x\r--task "<task>"', 'shrk x\u000b<task>', 'shrk x\u000c<task>',
+      'shrk x\u2028<task>', 'shrk "a\u2029b" <task>', 'echo "a\nb" <task>', 'shrk doctor\n<tool>',
+      // here-documents and strings
+      'cat <<<<task>', 'shrk x <<< "<task>"',
+      // subshells and substitutions
+      'echo $(( 1 + <task> ))', 'eval $(q) x <task>', 'eval >(q) x <task>', 'eval <(q) x <task>', 'eval `q; q ` x <task>',
+      '(cd x && shrk y <task>)', 'shrk x $(date) <task>', 'shrk x) y <task>', '(<task>)', 'case x in x) shrk x <task>;; esac',
+      // escapes, expansions, globs, braces, history, non-ASCII blanks
+      'eval a\\;b y <task>', "eval 'a'\\;b y <task>", 'eval ${x:-a;b y} z <task>', 'echo $HOME/<task>', 'echo ~/<task>',
+      'echo "$X <task>"', 'echo <task>*', 'echo <task>?', 'echo [a]<task>', 'echo \\"<task>\\"', 'echo <task>\\;', 'echo "`<task>`"',
+      'echo "\\<task>"', '{ shrk x <task>; }', 'shrk x <task>; }', '! shrk x <task>', '[[ <task> -eq 1 ]]', 'shrk\u00a0<task>',
+      'shrk x\u00a0<task>', 'echo {a,b} <task>',
+      // unclosed quotes
+      'echo <task>"abc', "echo <task>'abc",
     ];
-    for (const c of cases) expect(refused(c, { task: 'x' })).toMatch(/not a plain command line|command name|may run its arguments/);
-    // The same shapes without a substituted value are copied as written.
-    expect(ok('if true; then shrk doctor; fi', { task: 'x' })).toBe('if true; then shrk doctor; fi');
+    for (const c of cases) expect(refused(c, { task: 'x', tool: 'rm' })).toContain(NOT_PLAIN);
   });
 
-  test('a placeholder where the shell reads a command name is refused', () => {
-    expect(refused('<tool> run', { tool: 'rm' })).toContain('command name');
-    expect(refused('shrk doctor && <tool> run', { tool: 'rm' })).toContain('command name');
-    expect(refused('shrk doctor; <tool>', { tool: 'rm' })).toContain('command name');
-    expect(refused('X=<name> shrk doctor', { name: 'a' })).toContain('assignment word');
-    expect(refused('A=1 <tool>', { tool: 'rm' })).toContain('command name');
-    expect(refused('>out <tool>', { tool: 'rm' })).toContain('command name');
-    expect(refused('2>out <tool> x', { tool: 'rm' })).toContain('command name');
-    expect(refused('command <tool>', { tool: 'rm' })).toContain('may run its arguments');
-    expect(refused('(<tool>)', { tool: 'rm' })).toMatch(/command name|subshell/);
-    expect(refused('shrk doctor | <tool>', { tool: 'rm' })).toContain('command name');
-    expect(refused('shrk doctor\n<tool>', { tool: 'rm' })).toMatch(/command name|not a plain command line/);
-    for (const w of ['env', 'xargs', 'sudo', 'nohup', 'timeout 5']) {
-      expect(refused(`${w} <tool> x`, { tool: 'rm' })).toContain('may run its arguments');
-    }
-    // A redirection written with `&` or `|` is one operator: the word after its target is the command name.
-    for (const c of ['2>&1 <tool>', '>&2 <tool>', '>|o <tool>', '<&0 <tool>', '1>&2 <tool>', 'shrk x; 2>&1 <tool>',
-      'shrk x && >&2 <tool>', '0<in <tool>', '&>out <tool>', '<in <tool>', 'shrk x |& <tool>']) {
+  test('a value is never the program name or part of an assignment word', () => {
+    for (const c of ['<tool> run', 'shrk doctor && <tool> run', 'shrk doctor; <tool>', 'shrk doctor | <tool>', 'A=1 <tool>',
+      '_X=1 <tool>', '>out <tool>', '2>out <tool> x', '2>&1 <tool>', '>&2 <tool>', '>|o <tool>', '<&0 <tool>', '1>&2 <tool>',
+      'shrk x; 2>&1 <tool>', 'shrk x && >&2 <tool>', '0<in <tool>', '&>out <tool>', '<in <tool>', 'shrk x |& <tool>']) {
       expect(refused(c, { tool: 'rm' })).toContain('command name');
     }
+    expect(refused('X=<name> shrk doctor', { name: 'a' })).toContain('assignment word');
+    expect(refused('npx <tool> x', { tool: 'rm' })).toContain('would name the program');
   });
 
-  test('a value is never an argument of a program that runs its arguments, however the program is written', () => {
-    for (const c of ['\\eval <task>', '"eval" <task>', "'xargs' <task>", 'e""val <task>', '\\command <task>', '/usr/bin/env <task>',
-      '/usr/bin/sudo x <task>', 'exec <task>', 'let x=<task>', 'trap <task> EXIT', 'source <task>', '. <task>', 'declare -i x=<task>',
-      'typeset -i x=<task>', 'printf -v <task> x', 'read <task>', 'test -v <task>', '[ -v <task> ]', 'bash <task>', 'sh -c <task>',
-      'setsid <task>', 'ionice <task>', 'busybox <task>', 'su -c <task>', 'shrk\u00a0<task>']) {
-      expect(refused(c, { task: 'x' })).toMatch(/may run its arguments|not a plain program name|command name/);
+  test('a value goes only into a shrk, sharkcraft, cd or echo command', () => {
+    for (const c of ['shrk x <task>', 'sharkcraft x <task>', '/usr/local/bin/shrk x <task>', './node_modules/.bin/shrk x <task>',
+      'npx shrk x <task>', 'bunx sharkcraft x <task>', 'pnpx shrk x <task>', 'cd <task>', 'echo <task>', 'X=1 shrk <task>',
+      'cd <task> && shrk doctor', 'shrk x --task <task> | cat']) {
+      expect(ok(c, { task: 'a b' })).toContain("'a b'");
     }
-    for (const c of ['{ shrk x <task>; }', 'function f { shrk x <task>; }', 'coproc shrk x <task>', 'shrk x <task>; }']) {
-      expect(refused(c, { task: 'x' })).toMatch(/not a plain command line|may run its arguments/);
-    }
-    // A command substitution or subshell nests a command: the line takes no value.
-    for (const c of ['eval $(q) x <task>', 'eval >(q) x <task>', 'eval <(q) x <task>', 'eval `q; q ` x <task>',
-      'eval `q | q ` x <task>', '(cd x && shrk y <task>)', 'shrk x $(date) <task>']) {
-      expect(refused(c, { task: 'x' })).toMatch(/subshell|command substitution/);
-    }
-    // zsh built-ins and modifiers, more shells and wrappers, versioned names.
-    for (const c of ['print -v <task> x', 'noglob <task>', 'nocorrect <task>', 'integer x <task>', 'emulate -c <task>',
-      'vared <task>', '- <task>', 'bash-5.2 <task>', 'zsh5 <task>', 'pwsh <task>', 'taskset 1 <task>', 'fakeroot <task>']) {
-      expect(refused(c, { task: 'x' })).toMatch(/may run its arguments|command name/);
-    }
-    // Every listed program and reserved word, by name (this list is the expectation; the module holds its own).
-    const runners = ['.', 'alias', 'bg', 'bind', 'break', 'builtin', 'caller', 'command', 'compgen', 'complete', 'compopt',
-      'continue', 'declare', 'dirs', 'disown', 'enable', 'eval', 'exec', 'exit', 'export', 'fc', 'fg', 'getopts', 'hash', 'help',
-      'history', 'jobs', 'kill', 'let', 'local', 'logout', 'mapfile', 'popd', 'printf', 'pushd', 'read', 'readarray', 'readonly',
-      'return', 'set', 'shift', 'shopt', 'source', 'suspend', 'test', 'times', 'trap', 'type', 'typeset', 'ulimit', 'umask',
-      'unalias', 'unset', 'wait', 'sh', 'bash', 'zsh', 'dash', 'ksh', 'mksh', 'fish', 'csh', 'tcsh', 'env', 'xargs', 'sudo', 'doas',
-      'su', 'runuser', 'pkexec', 'nohup', 'nice', 'ionice', 'timeout', 'stdbuf', 'setsid', 'flock', 'strace', 'ltrace', 'script',
-      'parallel', 'busybox', 'watch', 'chroot', 'unshare', 'nsenter', 'caffeinate', 'taskset', 'numactl', 'chrt', 'unbuffer', 'entr',
-      'systemd-run', 'fakeroot', 'xvfb-run', 'ash', 'rbash', 'yash', 'posh', 'osh', 'nu', 'pwsh', 'xonsh', 'print', 'noglob',
-      'nocorrect', 'integer', 'float', 'emulate', 'vared', 'autoload', 'zmodload', 'sched', 'functions', 'setopt', 'unsetopt',
-      'disable', 'repeat', '-'];
-    for (const name of runners) expect(refused(`${name} x <task>`, { task: 'v' })).toContain('may run its arguments');
-    expect(refused('[ x <task> ]', { task: 'v' })).toMatch(/not a plain program name|may run its arguments/);
-    for (const kw of ['!', '[[', '{', 'case', 'coproc', 'do', 'elif', 'else', 'for', 'function', 'if', 'select', 'then', 'time',
-      'until', 'while']) {
-      expect(refused(`${kw} shrk x <task>`, { task: 'v' })).toContain('not a plain command line');
-    }
-    for (const kw of ['}', ']]', 'done', 'esac', 'fi', 'in']) {
-      expect(refused(`shrk y; ${kw} x <task>`, { task: 'v' })).toMatch(/not a plain command line|may run its arguments/);
-    }
-    // Plain programs keep their values as arguments.
-    expect(ok('cd <repo> && shrk doctor', { repo: '/my repo' })).toBe("cd '/my repo' && shrk doctor");
-    expect(ok('shrk x --task <task> | cat', { task: 'a b' })).toBe("shrk x --task 'a b' | cat");
-    expect(ok('echo <task>', { task: 'a b' })).toBe("echo 'a b'");
-    // Everything that holds no placeholder is copied as written; a reserved word as an argument is text.
-    expect(ok('echo $HOME "$PWD" <task>', { task: 'a b' })).toBe('echo $HOME "$PWD" \'a b\'');
-    expect(ok("echo '$HOME <task>'", { task: 'a b' })).toBe("echo '$HOME a b'");
-    expect(ok('echo if <task>', { task: 'a b' })).toBe("echo if 'a b'");
-    expect(ok('shrk x do <task>', { task: 'a b' })).toBe("shrk x do 'a b'");
-    // Tabs are blanks.
-    expect(ok('shrk\tx\t<task>', { task: 'a b' })).toBe("shrk\tx\t'a b'");
-    // Assignment prefixes keep the program ahead; a name starting with `=` is not a plain name (zsh `=cmd`).
-    expect(ok('X=1 shrk <task>', { task: 'a b' })).toBe("X=1 shrk 'a b'");
-    expect(refused('_X=1 <tool>', { tool: 'rm' })).toContain('command name');
-    expect(refused('=env <task>', { task: 'v' })).toContain('not a plain program name');
-    // `)` separates: the word after it is not an argument of the program before it.
-    expect(refused('shrk x) y <task>', { task: 'v' })).toMatch(/subshell|command substitution/);
+    // Every other program, however it is written: shells, wrappers, built-ins that run code, reserved words, and
+    // ordinary programs (git, npm, node …) alike.
+    const others = ['eval', 'exec', 'source', '.', 'declare', 'typeset', 'printf', 'read', 'test', 'let', 'trap', 'command',
+      'builtin', 'sh', 'bash', 'zsh', 'bash-5.2', 'pwsh', 'env', 'xargs', 'sudo', 'su', 'nohup', 'timeout', 'setsid', 'busybox',
+      'print', 'noglob', 'zparseopts', 'then', 'do', 'else', 'time', 'while', 'until', 'for', 'if', 'git', 'npm', 'node', 'cat',
+      'find', 'ssh', 'python', '/usr/bin/env', '=shrk', '"shrk"', "'shrk'", 'shr""k', 'npx other', 'npx --yes shrk', 'yarn shrk'];
+    for (const p of others) expect(refused(`${p} x <task>`, { task: 'v' })).toContain(NOT_ALLOWED);
   });
 
   test('a redirection operand and arguments after a redirection are words', () => {
@@ -226,28 +153,6 @@ describe('substituteCommandPlaceholders', () => {
     expect(ok('shrk x &>out <task>', { task: 'a b' })).toBe("shrk x &>out 'a b'");
     expect(ok('shrk x 2>&1 <task>', { task: 'a b' })).toBe("shrk x 2>&1 'a b'");
     expect(ok('> <name>.log shrk doctor', { name: 'x y' })).toBe("> 'x y.log' shrk doctor");
-  });
-
-  test('a placeholder in a word whose text the shell decides is refused', () => {
-    expect(refused('echo $HOME/<name>', { name: 'a' })).toContain('depends on the shell');
-    expect(refused('echo ~/<name>', { name: 'a' })).toContain('depends on the shell');
-    expect(refused('echo "$X <name>"', { name: 'a' })).toContain('depends on the shell');
-    expect(refused('echo <name>*', { name: 'a' })).toContain('depends on the shell');
-    expect(refused('echo \\"<name>\\"', { name: 'a' })).toContain('depends on the shell');
-    expect(refused('echo <name>\\;', { name: 'a' })).toContain('depends on the shell');
-    expect(refused('echo "`<name>`"', { name: 'a' })).toContain('depends on the shell');
-    expect(refused('echo "\\<name>"', { name: 'a' })).toContain('depends on the shell');
-    expect(refused('echo <name>"abc', { name: 'a' })).toContain('depends on the shell');
-    expect(refused("echo <name>'abc", { name: 'a' })).toContain('depends on the shell');
-  });
-
-  test('a key is looked up as an own property only', () => {
-    expect(ok('echo <constructor> <toString> <task>', { task: 'a b' })).toBe("echo <constructor> <toString> 'a b'");
-    expect(ok("echo '<constructor>' <task>", { task: 'a b' })).toBe("echo '<constructor>' 'a b'");
-  });
-
-  test('an unclosed quote leaves its placeholders as written', () => {
-    expect(ok('echo "<name>', { name: 'a; b' })).toBe('echo "<name>');
   });
 });
 

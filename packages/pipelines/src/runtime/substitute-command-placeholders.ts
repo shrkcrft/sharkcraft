@@ -1,4 +1,4 @@
-import { hasUnsafeTextChar, quotePosixArg } from '@shrkcrft/shared';
+import { escapeUnsafeTextChars, hasUnsafeTextChar, quotePosixArg } from '@shrkcrft/shared';
 
 /** A `<name>` placeholder at the start of the text. */
 const PLACEHOLDER_AT = /^<([a-zA-Z][a-zA-Z0-9_-]*)>/;
@@ -6,42 +6,25 @@ const PLACEHOLDER_AT = /^<([a-zA-Z][a-zA-Z0-9_-]*)>/;
 const PLAIN_CHAR = /[A-Za-z0-9_@%+=:,./-]/;
 /** A program name that is one bare word: no quotes, escapes, expansions or `=`. */
 const BARE_NAME = /^[A-Za-z0-9_@%+:,./-]+$/;
-/** Characters that end an unquoted word (only ASCII blanks separate words in a POSIX shell). */
+/** Characters that end an unquoted word. */
 const WORD_END = /[ \t\n\r\v\f;&|()<>]/;
 /** Characters that separate simple commands. */
 const SEPARATOR = /[\n\r;&|()]/;
-/** Inside double quotes these keep a meaning, so the word's text cannot be known. */
+/** Inside double quotes these keep a meaning. */
 const DOUBLE_QUOTE_ACTIVE = /[$`\\]/;
 /** A shell assignment word. */
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 /** Any line break, inside quotes too. */
 const LINE_BREAK = /[\n\r\v\f\u2028\u2029]/;
 
-/** Shell reserved words: a command that holds one in command position is a compound command. */
-const KEYWORDS = new Set([
-  '!', '[[', ']]', '{', '}', 'case', 'coproc', 'do', 'done', 'elif', 'else', 'esac', 'fi', 'for', 'function', 'if',
-  'in', 'select', 'then', 'time', 'until', 'while',
-]);
 /**
- * Program names whose arguments may be run as a command or read as code: every shell built-in except the few
- * that only print or move (`echo`, `cd`, `pwd`, `true`, `false`, `:`), the shells themselves, and the common
- * command wrappers. A value is never put into the arguments of one of them.
+ * The programs a caller value may follow, by basename: SharkCraft itself, and two built-ins that only move or
+ * print. Every other program is refused, so no list of programs that run their arguments has to be complete.
  */
-const CODE_RUNNERS = new Set([
-  '.', '[', 'alias', 'bg', 'bind', 'break', 'builtin', 'caller', 'command', 'compgen', 'complete', 'compopt',
-  'continue', 'declare', 'dirs', 'disown', 'enable', 'eval', 'exec', 'exit', 'export', 'fc', 'fg', 'getopts',
-  'hash', 'help', 'history', 'jobs', 'kill', 'let', 'local', 'logout', 'mapfile', 'popd', 'printf', 'pushd',
-  'read', 'readarray', 'readonly', 'return', 'set', 'shift', 'shopt', 'source', 'suspend', 'test', 'times',
-  'trap', 'type', 'typeset', 'ulimit', 'umask', 'unalias', 'unset', 'wait',
-  'sh', 'bash', 'zsh', 'dash', 'ksh', 'mksh', 'fish', 'csh', 'tcsh',
-  'env', 'xargs', 'sudo', 'doas', 'su', 'runuser', 'pkexec', 'nohup', 'nice', 'ionice', 'timeout', 'stdbuf',
-  'setsid', 'flock', 'strace', 'ltrace', 'script', 'parallel', 'busybox', 'watch', 'chroot', 'unshare',
-  'nsenter', 'caffeinate', 'taskset', 'numactl', 'chrt', 'unbuffer', 'entr', 'systemd-run', 'fakeroot', 'xvfb-run',
-  'ash', 'rbash', 'yash', 'posh', 'osh', 'nu', 'pwsh', 'xonsh',
-  // zsh built-ins and precommand modifiers (commands are pasted into zsh, the macOS default shell).
-  'print', 'noglob', 'nocorrect', 'integer', 'float', 'emulate', 'vared', 'autoload', 'zmodload', 'sched',
-  'functions', 'setopt', 'unsetopt', 'disable', 'repeat', '-',
-]);
+const VALUE_PROGRAMS = new Set(['shrk', 'sharkcraft', 'cd', 'echo']);
+/** Package runners that may name SharkCraft as the program (`npx shrk …`). */
+const LAUNCHERS = new Set(['npx', 'bunx', 'pnpx']);
+const LAUNCHED = new Set(['shrk', 'sharkcraft']);
 
 export type CommandSubstitution =
   | { readonly ok: true; readonly command: string }
@@ -52,7 +35,6 @@ interface IWordToken {
   readonly raw: string;
   readonly text: string;
   readonly keys: readonly string[];
-  readonly knowable: boolean;
   /** True when the word's first character came from a value. */
   readonly leadsWithValue: boolean;
   /** The word is a descriptor number written against a redirection (`2>`). */
@@ -62,28 +44,25 @@ type Token = IWordToken | { readonly kind: 'redirect' | 'separator' | 'space' | 
 
 /**
  * Put caller values (`<task>`, `<repo>`, named inputs) into ONE pack command line so that each value stays
- * one shell word, and an argument, for the shell that reads the line.
+ * one shell word, and an argument of SharkCraft, for the shell that reads the line.
  *
- * The line is read as POSIX shell tokens. A word that holds a placeholder is written back as its text, with
- * each placeholder replaced by its value, through `quotePosixArg` (so `--task "<task>"` becomes
- * `--task 'add login'` and `<repo>/plans/<name>.json` one quoted word). Everything else is copied as written;
- * from an unquoted `#` (a comment) to the end of the line nothing is substituted.
+ * A line takes values only when it is a **plain command line**: one line, and outside single quotes nothing
+ * but plain characters, blanks, `;`, `&`, `|`, redirections (`<`, `>`, `>>`, `>&`, `<&`, `>|`, `&>`) and
+ * `"…"` parts without `$`, backtick or backslash. Then the words and simple commands read here are the ones
+ * a POSIX shell, bash or zsh reads: no escape, expansion, glob, brace, history, subshell, substitution or
+ * here-document can move a boundary. From an unquoted `#` (a comment) to the end nothing is substituted.
  *
- * A value goes only into an argument (or a redirection target) of a simple command whose program name is one
- * bare word that is not a shell keyword, a code-reading built-in, a shell or a command wrapper (compared by
- * its basename). The command is refused (never shown with the value) when:
+ * A word that holds a placeholder is written back as its text, with each placeholder replaced by its value,
+ * through `quotePosixArg` (`--task "<task>"` becomes `--task 'add login'`). The command is refused (never
+ * shown with the value) when:
+ * - the line is not plain;
  * - a value holds a character of the unsafe class (`@shrkcrft/shared`: line breaks, controls, bidi, invisible);
  * - a word's first character comes from a value that begins with `-` (the program would read an option);
- * - the word holds anything whose meaning a shell decides (`$`, `~`, globs, a backslash, an unclosed quote,
- *   `$`/backtick/backslash inside `"…"`), so its text is not known;
- * - the value would be the program name, part of an assignment word, or an argument of a program that is not a
- *   plain name or that runs its arguments (`env`, `xargs`, `sudo`, `eval`, `bash`, `printf`, `[` …);
- * - the line is not a plain command line: it spans lines, or holds a here-document (`<<`), `((`, or a reserved
- *   word in command position (`if`, `{`, `!`, `time`, `[[` …).
+ * - the value would be the program name or part of an assignment word;
+ * - the value would be an argument of a program other than `shrk` / `sharkcraft` (by basename, or launched by
+ *   `npx` / `bunx` / `pnpx`), `cd` or `echo`.
  *
- * A program outside that list that runs its argument (`find -exec`, `ssh`, `npx <x>`, `node -e`) is the pack
- * author's responsibility (docs/pipelines.md). `values` holds only the placeholders to replace; a placeholder
- * not in it is left as written.
+ * `values` holds only the placeholders to replace; a placeholder not in it is left as written.
  */
 export function substituteCommandPlaceholders(
   command: string,
@@ -119,7 +98,6 @@ export function substituteCommandPlaceholders(
         reason: `the value of ${unsafe.map((k) => `<${k}>`).join(', ')} holds a line break or another control or invisible character`,
       };
     }
-    if (!w.knowable) return { ok: false, reason: `${names} is in a word whose text depends on the shell` };
     if (w.leadsWithValue && w.text.startsWith('-')) {
       return { ok: false, reason: `the value of ${names} begins with "-", so the program would read it as an option` };
     }
@@ -134,6 +112,8 @@ export function substituteCommandPlaceholders(
 function judgeSimpleCommand(tokens: readonly Token[]): string | null {
   let operandNext = false;
   let program: IWordToken | null = null;
+  // A launcher (`npx`) is the program only until the word after it names SharkCraft.
+  let launcherPending = false;
   for (const t of tokens) {
     if (t.kind === 'redirect') {
       operandNext = true;
@@ -152,18 +132,27 @@ function judgeSimpleCommand(tokens: readonly Token[]): string | null {
       }
       if (t.keys.length > 0) return `${names} stands where the shell reads a command name`;
       program = t;
+      launcherPending = LAUNCHERS.has(basename(t.raw));
       continue;
     }
+    if (launcherPending) {
+      launcherPending = false;
+      if (t.keys.length > 0) return `${names} would name the program "${program.raw}" runs`;
+      if (LAUNCHED.has(t.raw)) {
+        program = t;
+        continue;
+      }
+    }
     if (t.keys.length === 0) continue;
-    if (!BARE_NAME.test(program.raw)) return `${names} is an argument of "${program.raw}", which is not a plain program name`;
-    const base = program.raw.split('/').pop()!;
-    // A versioned name (`bash-5.2`, `zsh5`) is the same program.
-    const unversioned = base.replace(/[-.]?[0-9][0-9.]*$/, '');
-    if (CODE_RUNNERS.has(base) || KEYWORDS.has(base) || CODE_RUNNERS.has(unversioned)) {
-      return `${names} is an argument of "${base}", which may run its arguments as a command or as code`;
+    if (!BARE_NAME.test(program.raw) || !VALUE_PROGRAMS.has(basename(program.raw))) {
+      return `${names} would be an argument of "${program.raw}"; a value goes only into a shrk, cd or echo command`;
     }
   }
   return null;
+}
+
+function basename(path: string): string {
+  return path.split('/').pop()!;
 }
 
 /** Read the line into shell tokens; values are substituted into the words' text. */
@@ -178,9 +167,6 @@ function lex(
   };
   const tokens: Token[] = [];
   let notPlain: string | null = null;
-  let commandPosition = true;
-  // The next word is a redirection's target: never a command name or a reserved word.
-  let operandNext = false;
   let i = 0;
   const n = command.length;
   while (i < n) {
@@ -195,24 +181,18 @@ function lex(
       break;
     }
     // A redirection operator: `<` (not a placeholder), `>`, or `&>`, with the operator characters after it
-    // (`>>`, `>&`, `>|`, `<&`, `<>`, `<<`, `&>>`).
+    // (`>>`, `>&`, `>|`, `<&`, `<>`, `&>>`). `<<` is a here-document.
     if (c === '>' || (c === '<' && known(i) === null) || (c === '&' && command[i + 1] === '>')) {
       let j = i + 1;
       if (c === '<' && command[j] === '<') notPlain ??= 'it holds a here-document';
       while (j < n && '<>&|'.includes(command[j]!) && !(command[j] === '<' && known(j) !== null)) j += 1;
       tokens.push({ kind: 'redirect', raw: command.slice(i, j) });
-      operandNext = true;
       i = j;
       continue;
     }
     if (SEPARATOR.test(c)) {
-      if (c === '(' && command[i + 1] === '(') notPlain ??= 'it holds an arithmetic command';
-      // `$(…)`, `<(…)`, `>(…)` and a subshell nest a command inside this one: the simple commands this lexer
-      // reads would not be the ones a shell runs.
       if (c === '(' || c === ')') notPlain ??= 'it holds a subshell or a command substitution';
       tokens.push({ kind: 'separator', raw: c });
-      commandPosition = true;
-      operandNext = false;
       i += 1;
       continue;
     }
@@ -221,7 +201,6 @@ function lex(
     const start = i;
     let text = '';
     const keys: string[] = [];
-    let knowable = true;
     let leadsWithValue: boolean | null = null;
     const append = (piece: string, fromValue: boolean): void => {
       if (text === '' && piece !== '') leadsWithValue ??= fromValue;
@@ -243,12 +222,12 @@ function lex(
       if (ch === "'" || ch === '"') {
         const close = command.indexOf(ch, i + 1);
         if (close < 0) {
-          knowable = false;
+          notPlain ??= 'it holds an unclosed quote';
           i = n;
           break;
         }
         const inner = command.slice(i + 1, close);
-        if (ch === '"' && DOUBLE_QUOTE_ACTIVE.test(inner)) knowable = false;
+        if (ch === '"' && DOUBLE_QUOTE_ACTIVE.test(inner)) notPlain ??= 'it holds "$", a backtick or a backslash inside "…"';
         appendQuoted(inner);
         i = close + 1;
         continue;
@@ -262,26 +241,21 @@ function lex(
         continue;
       }
       if (WORD_END.test(ch)) break;
-      if (ch === '`') notPlain ??= 'it holds a command substitution';
-      if (!PLAIN_CHAR.test(ch)) knowable = false;
+      // Anything else a shell may escape, expand, glob or substitute: `\`, `$`, backtick, `*`, `?`, `[`, `{`,
+      // `~`, `!`, a non-ASCII blank …
+      if (!PLAIN_CHAR.test(ch)) notPlain ??= `it holds ${escapeUnsafeTextChars(JSON.stringify(ch))} outside single quotes`;
       append(ch, false);
       i += 1;
     }
     if (i === start) {
-      // A character no branch above reads (cannot happen with the sets above): keep it, unknown, and go on.
-      knowable = false;
+      // A character no branch above reads (cannot happen with the sets above): keep it, and refuse the line.
+      notPlain ??= 'it holds a character this reader does not know';
       append(command[i]!, false);
       i += 1;
     }
     const raw = command.slice(start, i);
     const fd = keys.length === 0 && /^[0-9]+$/.test(raw) && (command[i] === '<' || command[i] === '>');
-    const operand = operandNext && !fd;
-    if (operand) operandNext = false;
-    if (commandPosition && !operand && keys.length === 0 && !fd && KEYWORDS.has(raw)) {
-      notPlain ??= `it holds "${raw}" in command position`;
-    }
-    if (!fd && !operand && !ASSIGNMENT.test(raw)) commandPosition = false;
-    tokens.push({ kind: 'word', raw, text, keys, knowable, leadsWithValue: leadsWithValue ?? false, fd });
+    tokens.push({ kind: 'word', raw, text, keys, leadsWithValue: leadsWithValue ?? false, fd });
   }
   return { tokens, notPlain };
 }

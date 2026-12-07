@@ -90,6 +90,7 @@ export const OWN_MAINTENANCE_COMMAND_LEDGER: readonly ILedgerEntry[] = [
   { file: 'packages/cli/src/surface/resolve-command-string.ts', needle: "  'bunx',", reason: LedgerReason.Recognition, why: 'known-executable list of the command-string resolver' },
   { file: 'packages/inspector/src/pipeline-command-dictionary.ts', needle: "  'bunx',", reason: LedgerReason.Recognition, why: 'known-executable list' },
   { file: 'packages/inspector/src/command-safety-level.ts', needle: 'bun run|bun x|bunx', reason: LedgerReason.Recognition, why: 'strips a package-manager prefix off a `shrk` command' },
+  { file: 'packages/pipelines/src/runtime/substitute-command-placeholders.ts', needle: "new Set(['npx', 'bunx', 'pnpx'])", reason: LedgerReason.Recognition, why: 'package runners recognised in a pack command as launching shrk; nothing is printed' },
   { file: 'packages/inspector/src/command-safety-level.ts', needle: '(?:bun|bunx|npm', reason: LedgerReason.Recognition, why: 'classifies a command head as runs-shell' },
   { file: 'packages/workspace/src/profile-detector.ts', needle: "hasScriptIncluding(pkg, 'bun test', 'bun:test')", reason: LedgerReason.Recognition, why: 'detects the HasBunTest profile from the target\'s scripts' },
   { file: 'packages/workspace/src/profile-detector.ts', needle: "'bun test script detected'", reason: LedgerReason.Recognition, why: 'evidence text of that detection' },

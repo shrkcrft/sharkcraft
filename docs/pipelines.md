@@ -96,50 +96,44 @@ shrk pipelines plan feature-dev --task "<task>"           # plan, no execution
 caller's values (`<task>`, `<repo>`, `<pipelineId>`, `--var name=value` /
 `inputs`) into a step's `cliCommands` as ONE quoted POSIX shell word each:
 `--task "<task>"` with the task `add login` prints `--task 'add login'`, and
-`<repo>/plans/<name>.json` is one word.
+`<repo>/plans/<name>.json` is one word. Two rules decide whether a command
+takes values at all:
 
-A value goes only into an **argument** (or a redirection target, `> <name>.log`)
-of a simple command whose program name is one bare word, compared by its
-basename (a version suffix such as `bash-5.2` ignored), that is not a shell
-keyword, a bash, POSIX or zsh built-in that can run code (everything but
-`echo`, `cd`, `pwd`, `true`, `false`, `:`; zsh's `print`, `noglob`, `emulate`
-… included), a shell, or a command wrapper (`env`, `xargs`, `sudo`, `su`,
-`nohup`, `nice`, `timeout`, `setsid`, `busybox`, `watch`, `taskset`,
-`fakeroot`, …). Otherwise the command is left out, and named
-as `nothing to run — <step>: not shown — <reason>: <command>` (a comment in a
-script, `nothingToRun` in JSON and in `next --json`). The reasons:
+1. **A plain command line.** One line, and outside single quotes nothing but
+   plain characters (`A-Z a-z 0-9 _ @ % + = : , . / -`), blanks, `;`, `&`,
+   `|`, redirections (`<`, `>`, `>>`, `>&`, `<&`, `>|`, `&>`) and `"…"` parts
+   without `$`, backtick or backslash. A backslash, `$`, a backtick, a glob
+   (`*`, `?`, `[`), a brace, `~`, `!`, `(` / `)` (subshells, `$(…)`, `<(…)`),
+   a here-document (`<<`), an unclosed quote or a non-ASCII blank makes the
+   line not plain. On a plain line the words and simple commands SharkCraft
+   reads are the ones a POSIX shell, bash or zsh reads.
+2. **SharkCraft as the program.** A value goes only into an argument (or a
+   redirection target, `> <name>.log`) of a simple command whose program is
+   `shrk` or `sharkcraft` (by basename, `./node_modules/.bin/shrk` included,
+   or launched as `npx shrk`, `bunx shrk`, `pnpx shrk`), `cd` or `echo`. Never
+   into the program name, an assignment word (`X=<x>`) or any other program's
+   arguments — so no list of programs that run their arguments has to be
+   complete.
+
+A command that fails either rule, or whose value cannot be one safe word, is
+left out and named as `nothing to run — <step>: not shown — <reason>:
+<command>` (a comment in a script, `nothingToRun` in JSON and in
+`next --json`). The value rules:
 
 - a value holds a line break, a tab, another control character, a format
   character or an invisible one (`hasUnsafeTextChar` in `@shrkcrft/shared`:
   C0, DEL, C1, `\p{Cf}` including every bidi control, the separators, lone
-  surrogates and every default-ignorable code point; the emoji variation
-  selectors U+FE00–U+FE0F are text);
+  surrogates, every default-ignorable code point, U+2800 and U+FFFC; the emoji
+  variation selectors U+FE00–U+FE0F are text);
 - a word's first character comes from a value that begins with `-`
   (`--task <task>` with the task `--cwd=/etc`): the program would read it as
-  an option. After a prefix (`--var name=<name>`, `--task=<task>`) it is text;
-- the placeholder is in a word whose text the shell decides (`$`, `~`, a glob,
-  a backslash, an unclosed quote, `$` / backtick / backslash inside `"…"`, a
-  non-ASCII blank);
-- the value would be the program name (also after an assignment word or a
-  redirection, `2>&1 <x>`), part of an assignment word (`X=<x>`), or an
-  argument of a program that is not a bare name (`"eval"`, `\env`) or that
-  runs its arguments (`/usr/bin/env <x>`, `printf -v <x>`, `[ -v <x> ]`);
-- the command is not a plain command line: it spans lines (a `\` continuation
-  included), holds a here-document (`<<`), an arithmetic command (`((`), or a
-  reserved word in command position (`if`, `{`, `!`, `time`, `[[`, `case` …),
-  or a subshell or command substitution (an unquoted `(`, `)` or backtick:
-  `$(…)`, `<(…)`, `>(…)`), which nests a command inside this one.
+  an option. After a prefix (`--var name=<name>`, `--task=<task>`) it is text.
 
 From an unquoted `#` (a comment) to the end of the command nothing is
-substituted, and a placeholder with no value is left as written (`--task
-"<task>"` when no task was given). A refused command of a skipped optional step
-is not named.
-
-**Limit, for pack authors:** the list of programs that run their arguments is
-fixed and cannot be complete. A program outside it that parses an argument again as code or as a
-command (`sh -c '… <task>'` inside quotes, `ssh host "… <repo>"`,
-`find -exec <x>`, `npx <name>`, `node -e`) sees the value as code or as the
-program to run. SharkCraft does not detect this; never put a placeholder there.
+substituted; a placeholder with no value is left as written (`--task
+"<task>"` when no task was given); a line that takes no value is printed as
+written, whatever it holds. A refused command of a skipped optional step is
+not named.
 
 Descriptions and instructions are text: they get the values as given. The
 text printers (`plan`, `next`, the `context` header) print them on one line,
