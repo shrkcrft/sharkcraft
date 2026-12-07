@@ -77,6 +77,29 @@ describe('alpha.33 MCP get_test_impact', () => {
       expect(doc.verdict).toBe('not-verified');
       expect(doc.index.state).toBe('stale');
       expect(doc.nextCommand).toBe('shrk graph index --changed');
+      expect(doc.selection).toBeUndefined();
+      expect(doc.attempt).toBeUndefined();
+      expect(doc.commands).toBeUndefined();
+      expect(doc.selectionUnavailable).toContain('temporarily unavailable');
+      expect(tree(join(root, '.sharkcraft'))).toEqual(before);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('a partial result on a current store: no selection, attempt or commands, nothing written (D12)', async () => {
+    const root = project();
+    try {
+      writeFileSync(join(root, 'README.md'), '# readme\n');
+      buildFullIndex({ projectRoot: root });
+      const before = tree(join(root, '.sharkcraft'));
+      const doc = await call(root, { files: ['README.md'] });
+      expect(doc.verdict).toBe('not-verified');
+      expect(doc.index.state).toBe('current');
+      expect(doc.selection).toBeUndefined();
+      expect(doc.attempt).toBeUndefined();
+      expect(doc.commands).toBeUndefined();
+      expect(doc.selectionUnavailable).toContain('conclusively unverifiable');
       expect(tree(join(root, '.sharkcraft'))).toEqual(before);
     } finally {
       rmSync(root, { recursive: true, force: true });

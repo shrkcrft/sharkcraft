@@ -81,6 +81,16 @@ command is still a valid analysis, and `shrk tests confirm` settles it NOT VERIF
 `selection` is `{ id, createdAt, workspaceRoot, generation, specs[], dependencyDigest }` (`buildTestImpactSelection`,
 `@shrkcrft/inspector`; the contract types are in `tests-selection-contract.ts`, see `docs/tests-confirm.md`).
 
+A selection is built only for a `pass` analysis. For a NOT VERIFIED analysis there is no `selection`, `attempt` or
+`commands[]`, no spec is pinned and no dependency digest is computed (`tests confirm` refuses such a selection anyway,
+`selection-verdict-not-pass`), and `selectionUnavailable` names the class. Conclusively unverifiable: a completeness
+code a re-run alone cannot clear (`depth-limit`, `unresolved-input`, `input-not-in-graph`,
+`unclassified-test-candidates`, `no-inputs`, `input-outside-workspace`, `spec-outside-workspace`); the text lists the
+codes and says `tests confirm` could never settle the analysis pass. Verification temporarily unavailable: every other
+case (an index that is not current, an analysis deadline, inputs that changed during the walk); a re-run once the
+cause clears may pass. A code not in the conclusive list counts as temporary. The whole-suite command line is still
+printed.
+
 - `specs[]`: the selected specs with their SHA-1 from the pinned generation's fingerprints. A selected spec the
   generation does not hold (a sibling spec written after the index) cannot be pinned: there is then no selection, and
   `selectionUnavailable` says so.
@@ -179,7 +189,7 @@ index behind the tree is `stale` and NOT VERIFIED.
 
 `get_test_impact` returns the same v2 document with `verdict`, `coverage` and the selection (`selection`, `attempt` as a computed path, `commands[]`). It answers from the cached generation,
 measures it against the working tree, and never refreshes or writes (no file, no directory, no spawn). A tree behind
-the index is NOT VERIFIED, with `nextCommand`. The attempt directory is never created there.
+the index is NOT VERIFIED, with `nextCommand`, and carries no selection. The attempt directory is never created there.
 
 ## Limits
 

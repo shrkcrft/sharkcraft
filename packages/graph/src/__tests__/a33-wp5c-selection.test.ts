@@ -219,11 +219,10 @@ describe('the selection of tests impact', () => {
     const root = workspace(BASIC);
     buildFullIndex({ projectRoot: root });
     const inspection = await inspectSharkcraft({ cwd: root });
-    const none = buildTestImpactSelection(analyzeTestImpact(inspection, { files: ['packages/p/src/a.ts'] }), {
-      inspection,
-      graph: undefined,
-      workspaceRoot: root,
-    });
+    // A walk-less analysis is never `pass`; the verdict is forced here to reach the builder's own graph guard.
+    const noWalk = analyzeTestImpact(inspection, { files: ['packages/p/src/a.ts'] });
+    expect(noWalk.verdict).toBe('not-verified');
+    const none = buildTestImpactSelection({ ...noWalk, verdict: 'pass' }, { inspection, graph: undefined, workspaceRoot: root });
     expect(none.selection).toBeUndefined();
     expect(none.selectionUnavailable).toContain('no code-graph walk');
     const other = await selectionFor(root, ['packages/p/src/a.ts'], { workspaceRoot: join(root, 'packages', 'p') });
@@ -238,7 +237,15 @@ describe('the selection of tests impact', () => {
     writeFileSync(join(root, 'packages/p/src/a.spec.ts'), 'void 0;\n');
     const r = await selectionFor(root, ['packages/p/src/a.ts']);
     expect(r.selection).toBeUndefined();
-    expect(r.selectionUnavailable).toContain('not in the analyzed generation');
+    // The analysis saw the tree move, so it is not verified and no selection is attempted at all.
+    expect(r.selectionUnavailable).toContain('temporarily unavailable');
+    // Were the verdict pass, the pinning guard still refuses a spec the generation does not have.
+    const inspection = await inspectSharkcraft({ cwd: root });
+    const graph = createTestImpactGraphSource({ projectRoot: root, api: GraphQueryApi.fromStore(root), index: { state: 'current', behind: 0, lastIndexedAt: null } });
+    const forced = { ...analyzeTestImpact(inspection, { files: ['packages/p/src/a.ts'], graph }), verdict: 'pass' as const };
+    const pinned = buildTestImpactSelection(forced, { inspection, graph, workspaceRoot: testSelectionWorkspaceRoot(root) });
+    expect(pinned.selection).toBeUndefined();
+    expect(pinned.selectionUnavailable).toContain('not in the analyzed generation');
   });
 
   test('the MCP path returns the attempt data and creates no directory', async () => {
@@ -368,7 +375,7 @@ describe('the selection of tests impact', () => {
     });
   });
 
-  test('survivors: the digest omits the specs, lists project.json on the path, and the id hashes the verdict; attempt.createdAt is the build time', async () => {
+  test('survivors: the digest omits the specs, lists project.json on the path, and a not-verified verdict builds no selection; attempt.createdAt is the build time', async () => {
     const root = workspace({ ...BASIC, 'packages/p/project.json': JSON.stringify({ name: 'pp', targets: { test: { executor: '@nx/vitest:test' } } }) }, [
       { ...TEMPLATE_DEFAULT, default: undefined, executor: '@nx/vitest:test' },
     ]);
@@ -385,6 +392,8 @@ describe('the selection of tests impact', () => {
     expect(pass.attempt!.createdAt).toBe(now.toISOString());
     expect(pass.selection!.createdAt).toBe(now.toISOString());
     const nv = buildTestImpactSelection({ ...impact, verdict: 'not-verified' }, input);
-    expect(nv.selection!.id).not.toBe(pass.selection!.id);
+    expect(nv.selection).toBeUndefined();
+    expect(nv.attempt).toBeUndefined();
+    expect(nv.commands).toBeUndefined();
   });
 });
