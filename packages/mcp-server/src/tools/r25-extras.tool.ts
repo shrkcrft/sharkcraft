@@ -130,7 +130,7 @@ export const getMemoryDiffTool: IToolDefinition = {
     }
     const absOld = resolveAgainst(oldPath, root);
     if (!existsSync(absOld)) {
-      return { isError: true, error: { code: 'not-found', message: `Snapshot not found: ${absOld}` } };
+      return { isError: true, error: { code: 'not-found', message: 'Snapshot file not found' } };
     }
     let before: IRepositoryMemoryIndex;
     try {
@@ -143,9 +143,13 @@ export const getMemoryDiffTool: IToolDefinition = {
     if (newPath) {
       const absNew = resolveAgainst(newPath, root);
       if (!existsSync(absNew)) {
-        return { isError: true, error: { code: 'not-found', message: `Snapshot not found: ${absNew}` } };
+        return { isError: true, error: { code: 'not-found', message: 'Snapshot file not found' } };
       }
-      after = JSON.parse(readFileSync(absNew, 'utf8')) as IRepositoryMemoryIndex;
+      try {
+        after = JSON.parse(readFileSync(absNew, 'utf8')) as IRepositoryMemoryIndex;
+      } catch (e) {
+        return { isError: true, error: { code: 'invalid-input', message: `Snapshot file ${fileFailureClass(e)}` } };
+      }
     } else {
       after = loadRepositoryMemory(root);
       if (!after) {

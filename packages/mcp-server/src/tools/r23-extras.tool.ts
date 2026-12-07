@@ -14,6 +14,7 @@ import {
   simulatePlan,
 } from '@shrkcrft/inspector';
 import type { IToolDefinition } from '../server/tool-definition.ts';
+import { fileFailureClass } from './file-failure-class.ts';
 
 export const createAgentContractTool: IToolDefinition = {
   name: 'create_agent_contract',
@@ -79,15 +80,24 @@ export const simulatePlanTool: IToolDefinition = {
         error: { code: 'invalid-input', message: 'planPath is required.' },
       };
     }
-    const report = await simulatePlan(ctx.inspection, planPath, {
-      strict: input['strict'] === true,
-      includeBoundaries: input['includeBoundaries'] !== false,
-      includeImpact: input['includeImpact'] !== false,
-      includeTests: input['includeTests'] !== false,
-      includePolicies: input['includePolicies'] !== false,
-      includeOwnership: input['includeOwnership'] !== false,
-      includeMemory: input['includeMemory'] === true,
-    });
+    let report;
+    try {
+      report = await simulatePlan(ctx.inspection, planPath, {
+        strict: input['strict'] === true,
+        includeBoundaries: input['includeBoundaries'] !== false,
+        includeImpact: input['includeImpact'] !== false,
+        includeTests: input['includeTests'] !== false,
+        includePolicies: input['includePolicies'] !== false,
+        includeOwnership: input['includeOwnership'] !== false,
+        includeMemory: input['includeMemory'] === true,
+      });
+    } catch (e) {
+      // A plan file that cannot be read or parsed is reported by class; anything else is not ours to describe.
+      if (e instanceof SyntaxError || (e instanceof Error && typeof (e as NodeJS.ErrnoException).code === 'string')) {
+        return { isError: true, error: { code: 'invalid-input', message: `Plan file ${fileFailureClass(e)}` } };
+      }
+      throw e;
+    }
     return { data: report };
   },
 };

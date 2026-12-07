@@ -355,6 +355,56 @@ describe('a structured error is an error result, and never echoes a file', () =>
   }, 60_000);
 });
 
+describe('no tool result echoes a caller-named file or its path', () => {
+  test('uncaught reads, not-found texts and the generic failure carry a class only', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'shrk-secmcp-echo-'));
+    roots.push(root);
+    write(root, 'package.json', JSON.stringify({ name: 'fx', version: '0.0.0' }));
+    write(root, 'bad.json', 'MARKERQQ is not json');
+    write(root, 'snapshot.json', '{}');
+    const throwing = (name: string, make: () => Error): IToolDefinition => ({
+      name,
+      description: 'test tool',
+      inputSchema: { type: 'object' },
+      handler: () => {
+        throw make();
+      },
+    });
+    const errno = Object.assign(new Error(`ENOENT: no such file or directory, open '${root}/MARKERQQ'`), { code: 'ENOENT' });
+    await withServer(
+      root,
+      async (call) => {
+        const cases: [string, Record<string, unknown>][] = [
+          ['simulate_plan', { planPath: join(root, 'bad.json') }],
+          ['simulate_plan', { planPath: join(root, 'missing-MARKERQQ.json') }],
+          ['query_execution_graph', { query: 'x', graphPath: 'bad.json' }],
+          ['query_execution_graph', { query: 'x', graphPath: 'missing-MARKERQQ.json' }],
+          ['get_memory_diff', { oldPath: 'snapshot.json', newPath: 'bad.json' }],
+          ['get_memory_diff', { oldPath: 'snapshot.json', newPath: 'missing-MARKERQQ.json' }],
+          ['get_contract_status', { contractPath: 'missing-MARKERQQ.json' }],
+          ['zz_syntax', {}],
+          ['zz_errno', {}],
+        ];
+        let id = 30;
+        for (const [name, args] of cases) {
+          const res = await call((id += 1), name, args);
+          expect({ name, args, isError: res.isError, marker: res.text.includes('MARKERQQ'), path: res.text.includes(root) }).toEqual({
+            name,
+            args,
+            isError: true,
+            marker: false,
+            path: false,
+          });
+        }
+        expect((await call(99, 'zz_syntax', {})).text).toBe('Tool "zz_syntax" failed (SyntaxError)');
+        expect((await call(100, 'zz_errno', {})).text).toBe('Tool "zz_errno" failed (ENOENT)');
+        expect((await call(101, 'simulate_plan', { planPath: join(root, 'bad.json') })).text).toContain('Plan file not valid JSON');
+      },
+      [throwing('zz_syntax', () => new SyntaxError('Unexpected token MARKERQQ')), throwing('zz_errno', () => errno)],
+    );
+  }, 60_000);
+});
+
 describe('which MCP modules may reference the code-loading entry points', () => {
   /** entry point -> the modules (relative to packages/mcp-server/src) allowed to name it. */
   const PINNED: Readonly<Record<string, readonly string[]>> = {

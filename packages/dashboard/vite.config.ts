@@ -15,7 +15,8 @@ export default defineConfig({
     port: 4569,
     strictPort: false,
     proxy: {
-      '/api': 'http://127.0.0.1:4567',
+      // changeOrigin rewrites Host to the API server's own: it answers only a Host naming itself.
+      '/api': { target: 'http://127.0.0.1:4567', changeOrigin: true },
     },
   },
   build: {
