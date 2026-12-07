@@ -1,3 +1,4 @@
+import { hasUnsafeTextChar } from './unsafe-text.ts';
 /**
  * POSIX shell quoting. One authority for turning an argument vector into text
  * a `/bin/sh` parses back into exactly that vector.
@@ -29,4 +30,17 @@ export function renderPosixCommand(argv: readonly string[]): string {
   return argv
     .map((arg, i) => (i === 0 && arg.includes('=') ? `'${arg.replaceAll("'", "'\\''")}'` : quotePosixArg(arg)))
     .join(' ');
+}
+
+/**
+ * Quote caller-supplied text (a task, query or intent) as ONE word of a printed
+ * command. Returns `null` when the text cannot be printed safely: it holds a
+ * character of the unsafe class (a line break forges a line, a control or bidi
+ * character hides text), or it starts with `-` and the program would read it as
+ * an option. The caller then prints a `"<task>"`-style placeholder, or leaves
+ * the command out when it writes (`--apply`).
+ */
+export function callerShellWord(value: string): string | null {
+  if (hasUnsafeTextChar(value) || value.startsWith('-')) return null;
+  return quotePosixArg(value);
 }
