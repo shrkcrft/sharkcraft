@@ -21,6 +21,7 @@ import {
   type IRepositoryMemoryIndex,
 } from '@shrkcrft/inspector';
 import type { IToolDefinition } from '../server/tool-definition.ts';
+import { fileFailureClass } from './file-failure-class.ts';
 
 function resolveAgainst(path: string, root: string): string {
   return nodePath.isAbsolute(path) ? path : nodePath.resolve(root, path);
@@ -135,7 +136,7 @@ export const getMemoryDiffTool: IToolDefinition = {
     try {
       before = JSON.parse(readFileSync(absOld, 'utf8')) as IRepositoryMemoryIndex;
     } catch (e) {
-      return { isError: true, error: { code: 'invalid-input', message: `Failed to parse snapshot: ${(e as Error).message}` } };
+      return { isError: true, error: { code: 'invalid-input', message: `Snapshot file ${fileFailureClass(e)}` } };
     }
     const newPath = typeof input['newPath'] === 'string' ? (input['newPath'] as string) : '';
     let after: IRepositoryMemoryIndex | null;

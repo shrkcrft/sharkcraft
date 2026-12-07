@@ -93,7 +93,8 @@ function toolResponseToCallResult(response: IToolResponse): {
     content.push({ type: 'text', text: serializeToolData(response.data) });
   }
   if (content.length === 0) content.push({ type: 'text', text: '(empty)' });
-  return { content, isError: response.isError ?? false };
+  // A structured error is an error whether or not the tool also set `isError`.
+  return { content, isError: response.isError === true || response.error !== undefined };
 }
 
 export function createSharkcraftServer(config: CreateSharkcraftServerOptions): {

@@ -1,6 +1,7 @@
 import * as nodePath from 'node:path';
 import { reviewSavedPlan } from '@shrkcrft/inspector';
 import type { IToolDefinition } from '../server/tool-definition.ts';
+import { fileFailureClass } from './file-failure-class.ts';
 
 export const reviewGenerationPlanTool: IToolDefinition = {
   name: 'review_generation_plan',
@@ -20,7 +21,7 @@ export const reviewGenerationPlanTool: IToolDefinition = {
         : nodePath.resolve(ctx.inspection.projectRoot, planPath);
       return { data: reviewSavedPlan(ctx.inspection, abs) };
     } catch (e) {
-      return { isError: true, text: `Failed to review plan: ${(e as Error).message}` };
+      return { isError: true, text: `Plan file ${fileFailureClass(e)}` };
     }
   },
 };
