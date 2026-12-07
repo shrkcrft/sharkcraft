@@ -354,12 +354,17 @@ export async function buildReleaseReadiness(
   try {
     // THE async doctor (registry-backed rejections included — R12-X2).
     const packReport = await buildPackDoctorReportAsync(inspection, { requireSignatures: false });
-    if (options.skipPackReleaseChecks === true) {
+    // Skipping the per-pack release checks matters only when a pack would have been checked.
+    const releaseChecksSkipped =
+      options.skipPackReleaseChecks === true && inspection.packs.discoveredPacks.some((p) => p.valid);
+    const doctorTitle = releaseChecksSkipped ? 'Pack doctor (release checks not run)' : 'Pack doctor (release-aware)';
+    if (releaseChecksSkipped) {
       checks.push(
-        skip(
+        fail(
           'pack-release-checks',
           'Pack release checks',
-          'Not run from this surface: run `shrk packs release-check` (CLI).',
+          'Pack release checks were not run here, so this report cannot say the packs are release-ready.',
+          'Run `shrk release readiness` / `shrk packs release-check` from the CLI.',
         ),
       );
     } else {
@@ -370,7 +375,7 @@ export async function buildReleaseReadiness(
       checks.push(
         fail(
           'pack-doctor',
-          'Pack doctor (release-aware)',
+          doctorTitle,
           `${packReport.summary.errors} errors across ${packReport.packsChecked} pack(s).`,
           'Run `shrk packs doctor --release --strict` to see suggested fixes.',
         ),
@@ -379,12 +384,14 @@ export async function buildReleaseReadiness(
       checks.push(
         warn(
           'pack-doctor',
-          'Pack doctor (release-aware)',
+          doctorTitle,
           `${packReport.summary.warnings} warning(s) across ${packReport.packsChecked} pack(s).`,
         ),
       );
     } else {
-      checks.push(pass('pack-doctor', 'Pack doctor (release-aware)', `${packReport.packsChecked} pack(s) clean.`));
+      checks.push(pass('pack-doctor', doctorTitle, releaseChecksSkipped
+          ? `${packReport.packsChecked} pack(s) pass the doctor; release checks were not run.`
+          : `${packReport.packsChecked} pack(s) clean.`));
     }
   } catch (e) {
     checks.push(skip('pack-doctor', 'Pack doctor (release-aware)', `Skipped: ${(e as Error).message}`));

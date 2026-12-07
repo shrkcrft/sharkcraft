@@ -7,6 +7,7 @@ import {
 } from '@shrkcrft/api-surface-diff';
 import { GraphStore } from '@shrkcrft/graph';
 import type { IToolDefinition } from '../server/tool-definition.ts';
+import { fileFailureClass } from './file-failure-class.ts';
 
 const NEXT = 'shrk graph index';
 
@@ -53,7 +54,7 @@ export const getApiSurfaceDiffTool: IToolDefinition = {
       } catch (e) {
         return {
           isError: true,
-          error: { code: 'invalid-input', message: `baseline read failed: ${(e as Error).message}` },
+          error: { code: 'invalid-input', message: `baseline file ${fileFailureClass(e)}` },
         };
       }
     }

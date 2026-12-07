@@ -14,6 +14,7 @@ import {
 } from '@shrkcrft/inspector';
 import type { IToolDefinition } from '../server/tool-definition.ts';
 import { callerShellWord } from '@shrkcrft/shared';
+import { fileFailureClass } from './file-failure-class.ts';
 
 function resolveAgainstInspection(planPath: string, projectRoot: string): string {
   return nodePath.isAbsolute(planPath) ? planPath : nodePath.resolve(projectRoot, planPath);
@@ -45,7 +46,7 @@ export const getContractStatusTool: IToolDefinition = {
     try {
       contract = JSON.parse(readFileSync(abs, 'utf8')) as IAgentContract;
     } catch (e) {
-      return { isError: true, error: { code: 'invalid-input', message: `Failed to parse contract: ${(e as Error).message}` } };
+      return { isError: true, error: { code: 'invalid-input', message: `Contract file ${fileFailureClass(e)}` } };
     }
     const planPath = typeof input['planPath'] === 'string' ? (input['planPath'] as string) : undefined;
     const approvalPath = typeof input['approvalPath'] === 'string' ? (input['approvalPath'] as string) : undefined;
@@ -92,7 +93,7 @@ export const createContractApprovalPreviewTool: IToolDefinition = {
     try {
       contract = JSON.parse(readFileSync(abs, 'utf8')) as IAgentContract;
     } catch (e) {
-      return { isError: true, error: { code: 'invalid-input', message: `Failed to parse contract: ${(e as Error).message}` } };
+      return { isError: true, error: { code: 'invalid-input', message: `Contract file ${fileFailureClass(e)}` } };
     }
     const hash = computeContractHash(contract);
     const approval = buildApproval({

@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import { isConfinedUnder, safeStoreChild } from '@shrkcrft/paths';
 import type { IToolDefinition } from '../server/tool-definition.ts';
+import { fileFailureClass } from './file-failure-class.ts';
 
 /**
  * `plan_quality_review` — score a plan blob for hallucination,
@@ -58,7 +59,7 @@ export const planQualityReviewTool: IToolDefinition = {
         const { readFileSync } = await import('node:fs');
         planText = readFileSync(path, 'utf8');
       } catch (e) {
-        return { data: { error: `read failed: ${(e as Error).message}` } };
+        return { data: { error: `plan file ${fileFailureClass(e)}` } };
       }
     } else {
       return { data: { error: 'one of `plan` or `planFrom` is required' } };

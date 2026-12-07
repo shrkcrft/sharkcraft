@@ -140,7 +140,6 @@ export const getSpecVerificationTool: IToolDefinition = {
         error: {
           code: 'invalid-verification-json',
           message: `Verification report at ${p} is not valid JSON`,
-          details: { error: (e as Error).message },
         },
       };
     }
