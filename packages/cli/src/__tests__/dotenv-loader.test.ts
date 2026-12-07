@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadDotenv } from '../env/load-dotenv.ts';
@@ -86,5 +86,21 @@ describe('loadDotenv', () => {
     } finally {
       rmSync(isolated, { recursive: true, force: true });
     }
+  });
+});
+
+describe('loadDotenv project-root bound', () => {
+  test('a .env above the project root sets nothing; one at the root still loads', () => {
+    writeFileSync(join(tempDir, '.env'), 'SHARKCRAFT_TEST_KEY_1=above\n', 'utf8');
+    const project = join(tempDir, 'project');
+    const nested = join(project, 'sub');
+    mkdirSync(nested, { recursive: true });
+    writeFileSync(join(project, 'package.json'), '{}', 'utf8');
+    loadDotenv(nested);
+    expect(process.env.SHARKCRAFT_TEST_KEY_1).toBeUndefined();
+    writeFileSync(join(project, '.env'), 'SHARKCRAFT_TEST_KEY_2=at-root\n', 'utf8');
+    loadDotenv(nested);
+    expect(process.env.SHARKCRAFT_TEST_KEY_2).toBe('at-root');
+    expect(process.env.SHARKCRAFT_TEST_KEY_1).toBeUndefined();
   });
 });

@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import * as nodePath from 'node:path';
+import { safeStoreChild } from '@shrkcrft/paths';
 import type { IToolDefinition } from '../server/tool-definition.ts';
 
 const FEED_DIR = nodePath.join('.sharkcraft', 'feed');
@@ -45,6 +46,9 @@ export const smartContextFeedTool: IToolDefinition = {
     const slug = typeof input['slug'] === 'string' ? (input['slug'] as string).trim() : '';
     if (slug.length === 0) {
       return { data: { error: 'slug is required for mode=tail' } };
+    }
+    if (safeStoreChild(dir, `${slug}.jsonl`) === null) {
+      return { isError: true, error: { code: 'invalid-slug', message: 'slug must be one file name without a path separator' } };
     }
     const since = typeof input['since'] === 'string' ? (input['since'] as string) : undefined;
     const tailLines = typeof input['tailLines'] === 'number' ? (input['tailLines'] as number) : 50;

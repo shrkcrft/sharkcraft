@@ -11,7 +11,7 @@ import * as nodePath from 'node:path';
 import { buildChangesSummary, type IChangesSummaryReport, type IChangesSummaryOptions } from './changes-summary.ts';
 import { buildUncertaintyReport, type IUncertaintyReport } from './uncertainty-report.ts';
 import { readDevSessionState } from './dev-session.ts';
-import { safeStoreChild } from './safe-store-id.ts';
+import { safeStoreChild } from '@shrkcrft/paths';
 import type { ISharkcraftInspection } from './sharkcraft-inspector.ts';
 
 export const PR_SUMMARY_SCHEMA = 'sharkcraft.pr-summary/v1';

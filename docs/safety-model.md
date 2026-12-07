@@ -6,8 +6,13 @@ risking damage to the project. The model has four pillars.
 ## 1. The CLI is the only write path
 
 `shrk apply` is the only command that writes source files. MCP tools are
-read-only — every MCP tool returns a `nextCommand` hint when an action
-would mutate state, and the human runs the CLI to perform it.
+designed to be read-only: they return a `nextCommand` hint when an action
+would mutate state, and the human runs the CLI to perform it. This is a design
+rule, not a sandbox: `canWrite` in the safety audit is a declaration the tests
+check, not something the server enforces at runtime. Over MCP, the server
+imports the repository's config, knowledge files and discovered packs when it
+starts (see `docs/security.md`), and `smart_context_bundle` may download an
+embedding model and write a model cache.
 
 ## 2. Plans are signable and reproducible
 
@@ -68,15 +73,22 @@ Every CLI command carries a safety label:
 See `shrk commands` for the full inventory, or `get_command_catalog` over
 MCP.
 
-## What MCP never does
+## What MCP is designed not to do
 
-- Never writes a file
-- Never executes a shell command
-- Never publishes
-- Never installs a pack
-- Never auto-applies a plan
-- Never modifies session.json
-- Never runs an AI model
+Read scope: MCP tools read the project root and `.sharkcraft/`; about 25 also
+read caller-named absolute paths without confinement to the project root. The
+transport is stdio only. Tools that need git spawn `git` with an argument list
+(no shell).
+
+- Does not write project files (the model cache of `smart_context_bundle` is
+  the exception noted above)
+- Does not run a shell command; git is spawned with an argument list
+- Does not publish
+- Does not install a pack
+- Does not auto-apply a plan
+- Does not modify session.json
+- Does not run a hosted AI model (`smart_context_bundle` may run a local
+  embedding model)
 - Never executes ingestion drafts or adoption patches — R26's
   `create_repository_ingestion_plan` / `get_repository_knowledge_model` /
   `understand_task` / `validate_change_context` / `get_contradiction_report` /
@@ -93,7 +105,6 @@ MCP.
   R28's `get_changed_boundary_report` / `preview_plugin_rename` /
   `preview_plugin_remove` / `list_helpers` / `get_helper` /
   `preview_helper_plan` / `list_pack_helpers` / `get_pack_helper` /
-  `get_pack_dev_status` / `preview_pack_tests` /
   `get_registry_lifecycle_report` / `get_language_runner_policy` all
   return data + a next-command hint. The destructive lifecycle plans
   require explicit human approval and CLI-applied signature verification.
@@ -117,7 +128,7 @@ MCP.
 `shrk safety audit [--json]` produces a deterministic safety audit:
 
 - every CLI command grouped by safety level
-- the MCP tool list with `canWrite` (always false)
+- the MCP tool list with `canWrite` (declared false for every tool; a declaration, not enforcement)
 - verification commands: trusted local / pack-contributed / untrusted local
 - pack signature status (verified / not-checked / unsigned / invalid)
 - plan-signing secret status

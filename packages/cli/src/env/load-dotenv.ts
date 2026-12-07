@@ -1,12 +1,14 @@
 import { existsSync, readFileSync } from 'node:fs';
 import * as nodePath from 'node:path';
+import { detectProjectRoot } from '@shrkcrft/config';
 
 /**
  * Minimal `.env` loader for the Node-based `shrk` binary.
  *
  * Bun auto-loads `.env`; Node does not. This walks from `cwd` up to the
- * filesystem root looking for a `.env` file and merges any KEY=VALUE
- * pairs into `process.env` — but only when the key is not already set,
+ * project root (the nearest directory with a project marker, or `cwd` itself
+ * when there is none), never above it, looking for a `.env` file and merges any
+ * KEY=VALUE pairs into `process.env` — but only when the key is not already set,
  * so an actual shell export always wins.
  *
  * No dependency on `dotenv`. Parser is intentionally small: lines that
@@ -56,9 +58,11 @@ function unquote(value: string): string {
 
 function findEnvFile(startDir: string): string | null {
   let dir = nodePath.resolve(startDir);
+  const projectRoot = detectProjectRoot(dir).root;
   while (true) {
     const candidate = nodePath.join(dir, '.env');
     if (existsSync(candidate)) return candidate;
+    if (dir === projectRoot) return null;
     const parent = nodePath.dirname(dir);
     if (parent === dir) return null;
     dir = parent;
