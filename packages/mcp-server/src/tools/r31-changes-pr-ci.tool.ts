@@ -21,7 +21,7 @@ const DIFF_INPUT_SCHEMA = {
 export const getChangesSummaryTool: IToolDefinition = {
   name: 'get_changes_summary',
   description:
-    'Grouped changes summary over --since / --staged / --files. Returns area breakdown + risk verdict + suggested validation commands. Read-only.',
+    'Grouped changes summary over --since / --staged / --files. Returns area breakdown + risk verdict + suggested validation commands. Read-only (writes nothing); spawns `git` (argv, no shell).',
   inputSchema: DIFF_INPUT_SCHEMA,
   async handler(input, ctx) {
     const opts: { since?: string; staged?: boolean; files?: readonly string[] } = {};
@@ -39,7 +39,7 @@ export const getChangesSummaryTool: IToolDefinition = {
 export const getPrSummaryPreviewTool: IToolDefinition = {
   name: 'get_pr_summary_preview',
   description:
-    'Render a PR description preview from the working-tree changes + reports under .sharkcraft/reports. Read-only.',
+    'Render a PR description preview from the working-tree changes + reports under .sharkcraft/reports. Read-only (writes nothing); spawns `git` (argv, no shell).',
   inputSchema: {
     type: 'object',
     additionalProperties: false,

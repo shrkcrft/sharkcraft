@@ -18,7 +18,7 @@ import type { IToolDefinition } from '../server/tool-definition.ts';
 export const createAgentContractTool: IToolDefinition = {
   name: 'create_agent_contract',
   description:
-    'Build a deterministic agent contract for a task (intent + risk + impact + ownership + boundaries + policies + playbooks). Read-only.',
+    'Build a deterministic agent contract for a task (intent + risk + impact + ownership + boundaries + policies + playbooks). Read-only (writes nothing); spawns `git` (argv, no shell).',
   inputSchema: {
     type: 'object',
     properties: {
@@ -229,7 +229,7 @@ export const createHealingPlanTool: IToolDefinition = {
 export const createExecutionGraphTool: IToolDefinition = {
   name: 'create_execution_graph',
   description:
-    'Build a task execution graph (task → intent → risk → contract → constructs → plans → gates → validation → done). Read-only.',
+    'Build a task execution graph (task → intent → risk → contract → constructs → plans → gates → validation → done). Read-only (writes nothing); spawns `git` (argv, no shell).',
   inputSchema: {
     type: 'object',
     properties: {

@@ -54,7 +54,7 @@ function resolveScopeFromInput(
 export const getDiffCheckReportTool: IToolDefinition = {
   name: 'get_diff_check_report',
   description:
-    'Self-check the current git diff against this project\'s boundary + import-hygiene rules. Single-call composite of the boundary-check (rule edits escalate to the whole tree) and import-hygiene engines, scoped to the changed files, with one verdict (ok | warnings | errors | not-verified) and one nextAction line. An empty diff, or one nothing examined, is not-verified. Use after editing code so you can validate before declaring done. Read-only.',
+    'Self-check the current git diff against this project\'s boundary + import-hygiene rules. Single-call composite of the boundary-check (rule edits escalate to the whole tree) and import-hygiene engines, scoped to the changed files, with one verdict (ok | warnings | errors | not-verified) and one nextAction line. An empty diff, or one nothing examined, is not-verified. Use after editing code so you can validate before declaring done. Read-only (writes nothing); spawns `git` (argv, no shell).',
   inputSchema: {
     type: 'object',
     additionalProperties: false,

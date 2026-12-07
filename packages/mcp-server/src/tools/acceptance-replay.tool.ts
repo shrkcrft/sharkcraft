@@ -8,7 +8,7 @@ import type { IToolDefinition } from '../server/tool-definition.ts';
 export const getAcceptanceReplayTool: IToolDefinition = {
   name: 'get_acceptance_replay',
   description:
-    'Acceptance-command replay: given a change set, lists previous validation commands to re-run, with reasons. Read-only — does NOT execute the commands.',
+    'Acceptance-command replay: given a change set, lists previous validation commands to re-run, with reasons. Read-only (writes nothing); spawns `git` (argv, no shell) for the diff; does NOT execute the commands.',
   inputSchema: {
     type: 'object',
     properties: {

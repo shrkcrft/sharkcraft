@@ -10,7 +10,7 @@ import type { IToolDefinition } from '../server/tool-definition.ts';
 export const getArchitectureViolationsDiffTool: IToolDefinition = {
   name: 'get_architecture_violations_diff',
   description:
-    'Architecture violations diff (read-only). Scope/compare by `since`, `staged`, `files`, `baselineFile`.',
+    'Architecture violations diff (read-only: writes nothing; spawns `git`, argv, no shell). Scope/compare by `since`, `staged`, `files`, `baselineFile`.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -42,7 +42,7 @@ export const getArchitectureViolationsDiffTool: IToolDefinition = {
 export const getTaskRiskReportTool: IToolDefinition = {
   name: 'get_task_risk_report',
   description:
-    'Compute a per-task risk report (intent + impact + boundaries + ownership + tests + architecture signals). Read-only. `includeMemory` folds memory-weighted signals into the score.',
+    'Compute a per-task risk report (intent + impact + boundaries + ownership + tests + architecture signals). Read-only (writes nothing); spawns `git` (argv, no shell). `includeMemory` folds memory-weighted signals into the score.',
   inputSchema: {
     type: 'object',
     properties: {
