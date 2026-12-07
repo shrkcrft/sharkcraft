@@ -62,6 +62,8 @@ import {
   type LoadedConfig,
 } from '@shrkcrft/config';
 import { discoverPacks, type IDiscoveredPack } from '@shrkcrft/packs';
+import { collectUntrustedTestCommands, TEST_COMMANDS_LOCAL_ONLY_REASON } from './collect-untrusted-test-commands.ts';
+import type { IUntrustedTestCommandsRejection } from './i-untrusted-test-commands-rejection.ts';
 import { ContributionKind } from './contribution-kind.ts';
 import type { IContributionAcceptedEntry } from './i-contribution-accepted-entry.ts';
 import type { IContributionEntryRejection } from './i-contribution-entry-rejection.ts';
@@ -110,6 +112,12 @@ export interface IResolvedProjectConfig extends LoadedConfig {
    * `reuse`, `gate`).
    */
   readonly planeDiagnostics: readonly string[];
+  /**
+   * Every `testCommands` a pack offered and the merge refused (AD-10′: local
+   * configuration only). `config.testCommands` is the local config's alone;
+   * each refusal is also a line of {@link planeDiagnostics}.
+   */
+  readonly untrustedTestCommands?: readonly IUntrustedTestCommandsRejection[];
   /**
    * The same merge, structured (round 12, 12.1): every pack element adopted
    * (`accepted`), every one refused (`rejected` — schema-invalid, a vetoed
@@ -167,12 +175,20 @@ interface IPackVeto {
  * exported schema the config loader validates a local element with.
  */
 export function planeElementRejectionReasons(schema: IPlaneSchema, raw: unknown): readonly string[] {
+  // A plane element is never a vehicle for test commands, even one whose
+  // schema would otherwise accept it.
+  const carriesTestCommands =
+    raw !== null && typeof raw === 'object' && Object.prototype.hasOwnProperty.call(raw, 'testCommands');
   const parsed = schema.safeParse(raw);
-  if (parsed.success) return [];
+  if (parsed.success && !carriesTestCommands) return [];
   const issues = parsed.error?.issues ?? [];
-  return issues.length > 0
-    ? issues.map((iss) => `${iss.path.join('.') || '(entry)'}: ${iss.message}`)
-    : ['(entry): invalid element'];
+  const reasons =
+    issues.length > 0
+      ? issues.map((iss) => `${iss.path.join('.') || '(entry)'}: ${iss.message}`)
+      : carriesTestCommands
+        ? []
+        : ['(entry): invalid element'];
+  return carriesTestCommands ? [`testCommands: ${TEST_COMMANDS_LOCAL_ONLY_REASON}`, ...reasons] : reasons;
 }
 
 /**
@@ -446,6 +462,11 @@ export async function resolveProjectConfig(
     diagnostics.push(`pack discovery failed — pack-contributed planes skipped: ${(e as Error).message}`);
   }
 
+  const untrustedTestCommands = collectUntrustedTestCommands(validPacks);
+  for (const u of untrustedTestCommands) {
+    diagnostics.push(`pack ${u.packageName}: ${u.where} ignored — ${u.reason}`);
+  }
+
   const wiringRules = await mergePlane<IWiringRule>(
     base.config.wiringRules ?? [],
     gatherPackContribs(validPacks, 'wiringRuleFiles'),
@@ -606,6 +627,7 @@ export async function resolveProjectConfig(
       reusePrimitives,
     },
     planeDiagnostics: diagnostics,
+    untrustedTestCommands,
     planeOutcomes: { accepted: sink.accepted, rejected: sink.rejected, loadFailures: sink.loadFailures },
   });
 }

@@ -156,3 +156,119 @@ project's files. A directory with both is one project, named by
 A file under none belongs to the workspace root. A path that leaves the root,
 including through a symlink (decided on real paths), has no owner. Test impact
 (`impactedProjects`, `testProjects`, each spec's `project`) names projects through it.
+
+## Test command templates (`testCommands`)
+
+`testCommands[]` in the **local** `sharkcraft.config.*` says how the command that
+runs a project's selected specs is written. SharkCraft never guesses a test
+command: with no template there is no command (`uncommanded`). `renderTestCommands`
+(`@shrkcrft/inspector`, a pure function) turns a project, its selected specs and
+the templates into commands; `tests impact` does not print them yet.
+
+### The template
+
+```ts
+testCommands: [
+  { id: 'vitest', executor: '@nx/vitest:test', scope: 'specs', cwd: 'project',
+    argv: ['npx', 'vitest', 'run', '--reporter=json', '--outputFile={report}', '{spec}'] },
+  { id: 'vitest-all', executor: '@nx/vitest:test', scope: 'project', cwd: 'project',
+    argv: ['npx', 'vitest', 'run', '--reporter=json', '--outputFile={report}'] },
+  { id: 'fallback', default: true, scope: 'project', cwd: 'project', argv: ['npm', 'test'] },
+]
+```
+
+- `executor` (the Nx executor of the project's test target) **or** `default: true`.
+- `scope`: `specs` runs the selected spec files; `project` runs the whole project.
+- `cwd`: `workspace` (the root) or `project` (the project's root).
+- `argv`: the program and its arguments, one element each. They are never joined
+  and split again.
+
+Placeholders (braces are reserved: there is no escape):
+
+| Placeholder | Value |
+|---|---|
+| `{spec}` | one spec path, relative to the command's cwd; an element holding it is repeated once per spec (`--include={spec}` gives one option per spec) |
+| `{project}` | the project's name |
+| `{projectRoot}` | the project's root, relative to the command's cwd (`.` for `cwd: project`) |
+| `{report}` | the path the command writes its machine-readable report to |
+
+These are **configuration load errors**, as a mistyped `$use` is: two templates
+for one executor (or the default) and scope; a repeated `id`; neither or both of
+`executor` and `default`; an unknown or malformed placeholder; `{spec}` in the
+program (`argv[0]`) or in a `project` template; a `specs` template with no
+`{spec}` (it would not run the selection). The root config schema is strict, so
+**alpha.32 refuses a configuration that holds `testCommands`**.
+
+### Precedence
+
+For a project's selected specs: the template for its executor and the `specs`
+scope, then the `default` template of that scope, then none: `uncommanded` with
+the reason `no-template`. A template of another scope is never substituted.
+
+The executor of a project is `targets.test.executor` in its `project.json`. A
+project owned by a `package.json` alone, a `project.json` with no such string (a
+target Nx infers from a plugin, or written as `command`), and a `project.json`
+that does not parse have none: only the `default` template applies.
+
+### Too many specs for one command line
+
+When the arguments of the `specs` command would exceed **30 000 bytes**
+(UTF-8, one byte per element separator; under the 32 767-character Windows
+limit, so far under the POSIX `ARG_MAX`), the `project`-scope template is used
+with the same precedence and the command lists **every** selected spec in
+`expectedSpecs`. With no `project` template the project is `uncommanded`
+(`no-project-template`). The list is never shortened.
+
+### Paths and the command
+
+- A value that stands at the start of an element and begins with `-` is written
+  `./-x.spec.ts`; a value attached to an option (`--include={spec}`) cannot
+  become an option. A project name that would read as an option is refused.
+- A newline or other control character in a value or in the command is refused
+  (`unsafe-value`).
+- A command is `{ project, cwd, argv, display, displayShell: "posix", scope,
+  expectedSpecs, template, report?, binary: "not-checked", confirmable }`.
+  `display` is `cd <cwd> && <argv>` quoted for a POSIX shell; on another shell
+  use `argv` and `cwd`.
+- `confirmable` is true only when the template writes `{report}`: a command
+  without a report cannot be confirmed (`tests confirm` answers NOT VERIFIED).
+- A template's program is not looked up: `binary` is `not-checked`.
+
+### Local configuration only
+
+`testCommands` decides what the repository runs, so only the local config can
+set it. A pack manifest key or contribution slot named `testCommands`,
+`testCommand` or `testCommandFiles` (any case), a gate-plane element (wiring rule,
+registry, …) that carries the key, and a preset that carries it are refused, not
+merged: `resolveProjectConfig` reports each in `untrustedTestCommands` and in
+`planeDiagnostics`, and a refused plane element or preset also appears in the
+rejection channel (`packs contributions`).
+
+### Containment, text and shells (test commands)
+
+- A spec that is absolute, has a `..` segment or a backslash, or a project whose
+  root is not inside the workspace root, gets no command (`unsafe-path`).
+  Control characters include C0, DEL, C1, U+2028/2029 and the bidi controls
+  (`unsafe-value`); the project name and executor are printed in reasons with
+  those written as `\uXXXX`.
+- `display` is for POSIX `sh`. An argument that starts with `=` is quoted (zsh
+  expands `=cmd`). For any other shell, use `argv` and `cwd`.
+- A preset cannot write the configuration: a `sharkcraft.config.*` name is
+  reserved for the one generated config; preset files (`filesToCreate`, `docs`,
+  `tasks`) must stay inside the sharkcraft directory (also by real path), two
+  files with one target are refused (the later one), and no `sharkcraft.config.ts`
+  is generated beside an existing `.js` / `.mjs` config. A refused file is in
+  `plan.refused` and in the plan's warnings; it is never written.
+
+### For the caller of `renderTestCommands` (`tests impact`)
+
+- Number the commands of ALL projects `0, 1, 2, …` in print order and pass each
+  project's global position as `commandIndex`; the report is named
+  `<index>.json`, so a fixed `0` would make projects collide. `reportPathFor`
+  must return an absolute path (a relative one is refused, `no-report-path`).
+- `expectedSpecs` and the `{spec}` repetition are deduplicated and sorted
+  (code-unit order). `template` is the argv with `{report}` left as that text
+  (what the selection id hashes); `templateId` is the template's `id`.
+- `collectUntrustedTestCommands` scans valid packs only. A refused `testCommands`
+  is in `resolveProjectConfig(...).untrustedTestCommands` and `planeDiagnostics`;
+  `tests impact` must print `planeDiagnostics` next to the commands it prints.

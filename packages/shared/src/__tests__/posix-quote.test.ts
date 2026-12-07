@@ -48,3 +48,11 @@ describe('renderPosixCommand (V3.5)', () => {
     expect(res.status).toBe(127);
   });
 });
+
+describe('a leading = (zsh expands =cmd)', () => {
+  test('is quoted, and an inner = stays bare', () => {
+    expect(quotePosixArg('=ls')).toBe("'=ls'");
+    expect(quotePosixArg('--a=b')).toBe('--a=b');
+    expect(reparse(['=ls', 'x=y'])).toEqual(['=ls', 'x=y']);
+  });
+});

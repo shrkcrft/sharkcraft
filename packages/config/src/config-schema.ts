@@ -12,6 +12,8 @@ import {
   validateWiringSource,
   type IWiringSourceInput,
 } from '@shrkcrft/core';
+import type { ITestCommandTemplate } from './i-test-command-template.ts';
+import { validateTestCommandTemplates } from './validate-test-command-templates.ts';
 
 /**
  * One delegate-worker recipe (see `IDelegateRecipe`).
@@ -900,6 +902,28 @@ export const ReusePrimitiveSchema = z
   .strict();
 
 /**
+ * `testCommands[]` (AD-10′): the field shape, then the cross-template and
+ * placeholder checks of `validateTestCommandTemplates` as load errors. LOCAL
+ * configuration only: no pack slot or other plane validates against this.
+ */
+const TestCommandTemplateSchema = z
+  .object({
+    id: z.string().min(1),
+    executor: z.string().min(1).optional(),
+    default: z.literal(true).optional(),
+    scope: z.enum(['specs', 'project']),
+    cwd: z.enum(['workspace', 'project']),
+    argv: z.array(z.string()).min(1),
+  })
+  .strict();
+
+const TestCommandsSchema = z.array(TestCommandTemplateSchema).superRefine((templates, ctx) => {
+  for (const p of validateTestCommandTemplates(templates as ITestCommandTemplate[])) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: [p.index], message: p.message });
+  }
+});
+
+/**
  * Zod schema for sharkcraft.config.ts. Used by the loader and the doctor to
  * surface clear errors for malformed configs. We don't replace ISharkCraftConfig
  * with the inferred type because hand-written interfaces document intent better.
@@ -1076,6 +1100,9 @@ export const SharkCraftConfigSchema = z
         }),
       )
       .optional(),
+    // Test command templates for `tests impact` (docs/workspace-commands.md).
+    // LOCAL configuration only: a pack or preset carrying one is refused.
+    testCommands: TestCommandsSchema.optional(),
     // Adaptive surface gating.
     surface: z
       .object({

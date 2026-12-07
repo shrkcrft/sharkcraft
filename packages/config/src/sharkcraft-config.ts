@@ -1,3 +1,5 @@
+import type { ITestCommandTemplate } from './i-test-command-template.ts';
+
 export interface ISharkCraftConfig {
   /** Optional project identifier used in outputs / context. */
   projectName?: string;
@@ -230,6 +232,13 @@ export interface ISharkCraftConfig {
    * via `shrk docs references check`; joins `shrk gates` like every plane.
    */
   docReferences?: readonly IDocReferenceRule[];
+
+  /**
+   * Test command templates: how `tests impact` writes the command that runs a
+   * project's selected specs (docs/workspace-commands.md). LOCAL configuration
+   * only: `resolveProjectConfig` refuses one a pack or preset carries.
+   */
+  testCommands?: readonly ITestCommandTemplate[];
 
   /**
    * Reuse primitives — role-keyed canonical symbols surfaced by `shrk reuse

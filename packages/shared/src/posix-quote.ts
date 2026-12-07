@@ -10,13 +10,17 @@
  * The first word of a command is quoted when it contains `=`, because a bare
  * `A=b` there is a variable assignment, not a program.
  *
+ * A word that starts with `=` is quoted too (zsh's `=cmd` expansion).
+ *
  * This is POSIX only: it is not valid for `cmd.exe` or PowerShell.
  */
 const SAFE_BARE = /^[A-Za-z0-9_@%+=:,./-]+$/;
+/** A leading `=` is quoted: zsh expands a word `=cmd` to the path of `cmd`. */
+const LEADING_EQUALS = /^=/;
 
 /** Quote ONE argument for a POSIX shell. */
 export function quotePosixArg(arg: string): string {
-  if (arg.length > 0 && SAFE_BARE.test(arg)) return arg;
+  if (arg.length > 0 && SAFE_BARE.test(arg) && !LEADING_EQUALS.test(arg)) return arg;
   return `'${arg.replaceAll("'", "'\\''")}'`;
 }
 
