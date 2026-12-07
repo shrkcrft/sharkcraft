@@ -40,9 +40,11 @@ export const mcpCommand: ICommandHandler = {
     const sub = args.positional[0];
     if (sub === 'serve') {
       // The removed HTTP transport's flags are refused whatever their value (the guard lets them through).
-      if (['http', 'port', 'host'].some((f) => args.flags.has(f))) {
-        process.stderr.write(`${MCP_HTTP_REMOVED_MESSAGE}\n`);
-        return 2;
+      for (const removed of ['http', 'port', 'host']) {
+        if (args.flags.has(removed)) {
+          process.stderr.write(`${MCP_HTTP_REMOVED_MESSAGE}\n`);
+          return 2;
+        }
       }
       try {
         const cwd = resolveCwd(args);

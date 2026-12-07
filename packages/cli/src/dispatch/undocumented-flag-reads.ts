@@ -137,6 +137,7 @@ export const UNDOCUMENTED_FLAG_READS: ReadonlyMap<string, readonly string[]> = n
   ],
   ['knowledge verify', ['paths']],
   ['languages', ['explain-policy']],
+  ['mcp', ['host', 'http', 'port']],
   ['memory diff', ['json']],
   ['memory drift', ['json']],
   ['memory reset', ['json']],
