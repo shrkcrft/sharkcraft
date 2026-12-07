@@ -90,8 +90,9 @@ the verdict `not-verified` through its selection result.
   `workspaceRoot` is absolute. The attempt directory must be the canonical one on disk: its real path must equal
   `<real workspaceRoot>/.sharkcraft/reports/tests/<selectionId>/<attemptId>` (`attempt-dir-not-canonical`), so a symbolic
   link in any component (`.sharkcraft`, the selection or the attempt directory) is refused. Each assigned report must be a
-  regular file, not a symbolic link, at `<index>.json` in that directory; the attempt directory and every command's
-  report path are also recomputed and compared with the document.
+  regular file, not a symbolic link, at `<index>.json` in that directory, and the attempt directory and every
+  command's report path are recomputed and compared with the document. So a symbolic link at the report, or in
+  `.sharkcraft`, the selection directory or the attempt directory, is refused.
 - **No report is read while the selection is not well-formed.** A defect of the selection's own integrity (id or
   path mismatch, unassigned spec, duplicate index, another checkout, an undeterminable root) leaves every report
   unread (`evidence-not-read`). The analysis verdict and an unconfirmable runner are not integrity defects, so reports
@@ -146,7 +147,7 @@ fabricated report. No cryptographic attestation is made.
   not covered by the dependency digest; the selection states that in its own `analysis.blindTo`.
 - A selection's consistency holds for the source state observed when it was made; the checks here compare the
   working tree with the selection's stored hashes and with the report's start time.
-- The verb finds its checkout root with `detectProjectRoot(cwd).root` of `@shrkcrft/workspace`: the nearest directory,
+- The verb finds its checkout root with `inspectWorkspace({ startDir: cwd })` of `@shrkcrft/workspace` (its `projectRoot`, found with `detectProjectRoot`): the nearest directory,
   from the working directory upwards, holding `package.json`, `bun.lockb`, `pnpm-workspace.yaml`, `nx.json`,
   `tsconfig.base.json` or `.git` (the workspace or package root, not the directory of the SharkCraft config). It is
   the root `inspectWorkspace` and `inspectSharkcraft` report as `projectRoot`. `selection.workspaceRoot` must be the

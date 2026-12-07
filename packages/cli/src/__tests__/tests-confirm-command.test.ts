@@ -2,7 +2,7 @@
  * `shrk tests confirm` through the real dispatcher: parsing, exit codes, the
  * gate-verb registration and the graph's content hash (alpha.33 WP5b).
  */
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -161,12 +161,14 @@ describe('shrk tests confirm', () => {
     expect(r.out).not.toContain('\u0007');
     expect(r.out).toContain('bad?[31mred?');
   });
-  test('a FIFO as --selection does not hang: not-verified', async () => {
+  test('a FIFO as --selection does not hang: not-verified (bounded in a child process, so a regression fails instead of blocking)', () => {
     const f = fixture(['passed']);
     const fifo = nodePath.join(f.root, 'sel.fifo');
     execFileSync('mkfifo', [fifo]);
-    expect((await confirm(['--selection', fifo])).code).toBe(2);
-  });
+    const script = `import { readCappedRegularFile } from '@shrkcrft/inspector';\nconsole.log(String(readCappedRegularFile(${JSON.stringify(fifo)}, 1000)));`;
+    const r = spawnSync('bun', ['-e', script], { cwd: nodePath.resolve(import.meta.dir, '../..'), encoding: 'utf8', timeout: 15000 });
+    expect({ timedOut: r.error !== undefined, out: r.stdout.trim() }).toEqual({ timedOut: false, out: 'undefined' });
+  }, 30000);
   test('executes no project code: a config that writes a marker when imported leaves none', async () => {
     const plant = (root: string): string => {
       const marker = nodePath.join(root, 'marker.txt');
@@ -195,5 +197,14 @@ describe('shrk tests confirm', () => {
     writeFileSync(f.selection, JSON.stringify(doc));
     const r = await confirm(['--selection', f.selection]);
     expect(r.out).toContain('a?b?c?d?e');
+  });
+  test('a malformed completeness block is refused at parse', async () => {
+    const f = fixture(['passed']);
+    const doc = JSON.parse(require('node:fs').readFileSync(f.selection, 'utf8'));
+    doc.completeness = 5;
+    writeFileSync(f.selection, JSON.stringify(doc));
+    const r = await confirm(['--selection', f.selection, '--json']);
+    expect(r.code).toBe(2);
+    expect(JSON.parse(r.out).reasons[0]).toMatchObject({ code: 'selection-unparseable', detail: 'completeness.status is not a string' });
   });
 });

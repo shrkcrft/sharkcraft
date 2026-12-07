@@ -7,7 +7,7 @@ import {
   testsConfirmExitCode,
   type ITestsConfirmOutput,
 } from '@shrkcrft/inspector';
-import { detectProjectRoot } from '@shrkcrft/workspace';
+import { inspectWorkspace } from '@shrkcrft/workspace';
 import {
   flagBool,
   flagList,
@@ -55,7 +55,7 @@ export const testsConfirmCommand: ICommandHandler = {
   usage: USAGE,
   booleanFlags: new Set(['json']),
   flags: new Set(['selection', 'attempt', 'report', 'json']),
-  run(args: ParsedArgs): number {
+  async run(args: ParsedArgs): Promise<number> {
     const selectionFlag = flagString(args, 'selection');
     if (!selectionFlag) {
       process.stderr.write(`--selection <tests-impact.json> is required.\nUsage: ${USAGE}\n`);
@@ -63,13 +63,13 @@ export const testsConfirmCommand: ICommandHandler = {
     }
     const cwd = resolveCwd(args);
     const selectionText = readCappedRegularFile(nodePath.resolve(cwd, selectionFlag), TESTS_CONFIRM_MAX_SELECTION_BYTES);
-    // The checkout this run is in: `detectProjectRoot` of `@shrkcrft/workspace` (the root
-    // `inspectWorkspace` and so `inspectSharkcraft` report as `projectRoot`). It only looks for
-    // marker files; it executes no project code.
+    // The checkout this run is in: `inspectWorkspace({ startDir })` of `@shrkcrft/workspace`, the
+    // `projectRoot` `inspectSharkcraft` reports. It looks for marker files and reads package.json and
+    // the tsconfig; it executes no project code.
     let workspaceRoot: string | undefined;
     let workspaceRootError: string | undefined;
     try {
-      workspaceRoot = detectProjectRoot(cwd).root;
+      workspaceRoot = (await inspectWorkspace({ startDir: cwd })).projectRoot;
     } catch {
       workspaceRootError = 'the checkout root could not be determined from the working directory';
     }
