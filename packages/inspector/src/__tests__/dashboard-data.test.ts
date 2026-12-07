@@ -142,4 +142,29 @@ describe('dashboard-data service', () => {
       rmSync(cwd, { recursive: true, force: true });
     }
   });
+
+  test('the review packet is read only inside the project root', async () => {
+    const cwd = makeProject();
+    const outside = mkdtempSync(join(tmpdir(), 'shrk-dashboard-outside-'));
+    try {
+      writeFileSync(join(cwd, 'packet.json'), '{}');
+      writeFileSync(join(outside, 'packet.json'), '{"x":1}');
+      const inspection = await inspectSharkcraft({ cwd });
+      const inside = buildDashboardReview(inspection, { packetPath: 'packet.json' });
+      expect(inside.available).toBe(true);
+      expect(inside.artifacts[0]?.exists).toBe(true);
+      const abs = buildDashboardReview(inspection, { packetPath: join(cwd, 'packet.json') });
+      expect(abs.available).toBe(true);
+      const existing = buildDashboardReview(inspection, { packetPath: join(outside, 'packet.json') });
+      const missing = buildDashboardReview(inspection, { packetPath: join(outside, 'nope.json') });
+      const traversal = buildDashboardReview(inspection, { packetPath: '../../etc/hosts' });
+      expect(existing.available).toBe(false);
+      expect(existing).toEqual(missing);
+      expect(existing).toEqual(traversal);
+      expect(JSON.stringify(existing)).not.toContain(outside);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
 });

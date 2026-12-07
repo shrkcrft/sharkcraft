@@ -11,6 +11,7 @@
  */
 import { existsSync, statSync } from 'node:fs';
 import * as nodePath from 'node:path';
+import { isConfinedUnder } from '@shrkcrft/paths';
 import type {
   IDashboardAdoptionResponse,
   IDashboardArchitectureResponse,
@@ -708,10 +709,25 @@ export function buildDashboardReports(inspection: ISharkcraftInspection): IDashb
 }
 
 export function buildDashboardReview(
-  _inspection: ISharkcraftInspection,
+  inspection: ISharkcraftInspection,
   options?: { packetPath?: string },
 ): IDashboardReviewResponse {
   const path = options?.packetPath;
+  const abs = path ? nodePath.resolve(inspection.projectRoot, path) : '';
+  if (path) {
+    // A packet path is read only inside the project root; for any other path
+    // the answer is the same constant and the file system is not touched.
+    if (!isConfinedUnder(inspection.projectRoot, abs)) {
+      return {
+        available: false,
+        affectedAreas: [],
+        relevantRules: [],
+        suggestedChecks: [],
+        artifacts: [],
+        commandHints: [],
+      };
+    }
+  }
   if (!path) {
     return {
       available: false,
@@ -724,7 +740,7 @@ export function buildDashboardReview(
       ],
     };
   }
-  if (!existsSync(path)) {
+  if (!existsSync(abs)) {
     return {
       available: false,
       packetPath: path,
@@ -741,7 +757,7 @@ export function buildDashboardReview(
     affectedAreas: [],
     relevantRules: [],
     suggestedChecks: [],
-    artifacts: [artifactRef('review-packet', path, { format: 'json' })],
+    artifacts: [artifactRef('review-packet', abs, { format: 'json' })],
     commandHints: [
       commandHint(`shrk report review ${callerShellWord(path) ?? '"<path>"'} --format html --output ./review.html`, 'Render the packet as HTML', 'read-only'),
     ],
