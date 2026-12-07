@@ -5,7 +5,7 @@ import type { IToolDefinition } from '../server/tool-definition.ts';
 export const getReleaseReadinessTool: IToolDefinition = {
   name: 'get_release_readiness',
   description:
-    'Aggregated release-readiness report: doctor + coverage + pack release-check + docs + README/package metadata. Read-only.',
+    'Aggregated release-readiness report: doctor + coverage + pack doctor (release checks run through `shrk packs release-check`) + docs + README/package metadata. Read-only (writes nothing); does not run pack release checks.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -26,6 +26,7 @@ export const getReleaseReadinessTool: IToolDefinition = {
       : null;
     const report = await buildReleaseReadiness(ctx.inspection, {
       strict,
+      skipPackReleaseChecks: true,
       ...(preflight ? { preflightSummaryFile: preflight } : {}),
     });
     return { data: report };

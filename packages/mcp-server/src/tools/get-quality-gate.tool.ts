@@ -10,7 +10,7 @@ interface IInput {
 export const getQualityGateTool: IToolDefinition = {
   name: 'get_quality_gate',
   description:
-    'Read-only: run the code-intelligence quality-gate aggregator (graph freshness, architecture, impact since `main`, the project\'s wiring + policy rules, knowledge symbol refs) and return the unified report with the SAME settled `exitCode` / `verdict` / `shortfalls` `shrk gate` exits on — a gate that examined only part of its scope is `not-verified`, never `pass`. The CI / pre-merge hook for AI-agent-authored changes.',
+    'Read-only (writes nothing); spawns `git` (argv, no shell) and loads the project\'s config: run the code-intelligence quality-gate aggregator (graph freshness, architecture, impact since `main`, the project\'s wiring + policy rules, knowledge symbol refs) and return the unified report with the SAME settled `exitCode` / `verdict` / `shortfalls` `shrk gate` exits on — a gate that examined only part of its scope is `not-verified`, never `pass`. The CI / pre-merge hook for AI-agent-authored changes.',
   cliCommand: 'gate',
   inputSchema: {
     type: 'object',

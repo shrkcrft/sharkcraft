@@ -35,16 +35,6 @@ export interface StartMcpServerOptions {
   /** Watch sharkcraft/ for changes and emit resources/list_changed. */
   watch?: boolean;
   /**
-   * Transport selection.
-   * - 'stdio' (default) wires stdin/stdout (Claude Code style).
-   * - 'http' starts a Streamable-HTTP server on host/port.
-   */
-  transport?: 'stdio' | 'http';
-  /** HTTP host (when transport='http'). */
-  host?: string;
-  /** HTTP port (when transport='http'). */
-  port?: number;
-  /**
    * Tier gate resolver. When provided, every CallTool invocation
    * is consulted against the gate before the tool's handler runs. A
    * non-null return blocks the call with the structured not-enabled
@@ -96,6 +86,9 @@ function toolResponseToCallResult(response: IToolResponse): {
 } {
   const content: Array<{ type: 'text'; text: string }> = [];
   if (response.text) content.push({ type: 'text', text: response.text });
+  if (response.error) {
+    content.push({ type: 'text', text: `${response.error.code}: ${response.error.message}` });
+  }
   if (response.data !== undefined) {
     content.push({ type: 'text', text: serializeToolData(response.data) });
   }
@@ -278,27 +271,6 @@ export async function startMcpServer(options: StartMcpServerOptions = {}): Promi
       },
       log: (line) => verbose && process.stderr.write(`[mcp:watch] ${line}\n`),
     });
-  }
-
-  const transportKind = options.transport ?? 'stdio';
-  if (transportKind === 'http') {
-    const { startHttpServer } = await import('./http-transport.ts');
-    const handle = await startHttpServer({
-      server,
-      host: options.host,
-      port: options.port,
-      log: (line) => verbose && process.stderr.write(line + '\n'),
-    });
-    // Keep process alive until SIGINT/SIGTERM, then close.
-    const stop = async (): Promise<void> => {
-      watcher?.stop();
-      await handle.close();
-      process.exit(0);
-    };
-    process.on('SIGINT', () => void stop());
-    process.on('SIGTERM', () => void stop());
-    if (verbose) process.stderr.write(`[mcp] http endpoint: ${handle.url}\n`);
-    return;
   }
 
   const transport = new StdioServerTransport();

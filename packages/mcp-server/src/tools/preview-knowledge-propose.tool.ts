@@ -11,7 +11,7 @@ import type { IToolDefinition } from '../server/tool-definition.ts';
 export const previewKnowledgeProposeTool: IToolDefinition = {
   name: 'preview_knowledge_propose',
   description:
-    'Preview proposed knowledge entries for exported top-level constructs without an existing entry. Read-only mirror of `shrk knowledge propose`.',
+    'Preview proposed knowledge entries for exported top-level constructs without an existing entry. Mirror of `shrk knowledge propose`. Read-only (writes nothing); spawns `git` (argv, no shell).',
   cliCommand: 'knowledge propose',
   inputSchema: {
     type: 'object',

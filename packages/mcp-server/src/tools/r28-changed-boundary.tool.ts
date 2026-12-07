@@ -27,7 +27,7 @@ function nextHint(cmd: string): string {
 export const getChangedBoundaryReportTool: IToolDefinition = {
   name: 'get_changed_boundary_report',
   description:
-    'Run the boundary engine (TS + polyglot) and return only the violations introduced or touched by the supplied scope (working tree, staged, since <ref>, or explicit files). A changeset that edits a rule definition escalates that rule to the whole tree. Carries the same verdict as `shrk check boundaries --changed-only`. Read-only.',
+    'Run the boundary engine (TS + polyglot) and return only the violations introduced or touched by the supplied scope (working tree, staged, since <ref>, or explicit files). A changeset that edits a rule definition escalates that rule to the whole tree. Carries the same verdict as `shrk check boundaries --changed-only`. Read-only (writes nothing); spawns `git` (argv, no shell).',
   inputSchema: {
     type: 'object',
     additionalProperties: false,

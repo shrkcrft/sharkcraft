@@ -14,7 +14,7 @@ interface IInput {
 export const getGraphImpactAnalysisTool: IToolDefinition = {
   name: 'get_graph_impact_analysis',
   description:
-    'Rich graph-backed change analysis (schema sharkcraft.graph-impact-analysis/v4). Inputs: file list OR symbol OR git ref. Returns affected symbols/files/packages/rules/templates/tests/risk + recommended validation commands. Read-only.',
+    'Rich graph-backed change analysis (schema sharkcraft.graph-impact-analysis/v4). Inputs: file list OR symbol OR git ref. Returns affected symbols/files/packages/rules/templates/tests/risk + recommended validation commands. Read-only (writes nothing); spawns `git` (argv, no shell).',
   cliCommand: 'graph impact',
   inputSchema: {
     type: 'object',

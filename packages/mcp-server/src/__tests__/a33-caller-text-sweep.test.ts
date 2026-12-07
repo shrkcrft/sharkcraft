@@ -41,8 +41,6 @@ const SINGLE_WORD_TOOLS: readonly { name: string; input: (v: string) => Record<s
   { name: 'trace_query', input: (v) => ({ query: v }), prefix: ['trace'] },
   { name: 'get_fuzzy_impact_report', input: (v) => ({ query: v }), prefix: ['impact'] },
   { name: 'get_polyglot_boundary_report', input: (v) => ({ language: v }), prefix: ['check', 'boundaries', '--polyglot', '--language'] },
-  { name: 'get_pack_dev_status', input: (v) => ({ packPath: v }), prefix: ['packs', 'dev-status'] },
-  { name: 'preview_pack_tests', input: (v) => ({ packPath: v }), prefix: ['packs', 'test'], suffix: ['--cases'] },
   { name: 'get_ranker_explanation', input: (v) => ({ id: v }), prefix: ['why'] },
   { name: 'explain_command', input: (v) => ({ query: v }), prefix: ['help'] },
 ];

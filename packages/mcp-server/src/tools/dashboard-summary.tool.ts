@@ -26,7 +26,7 @@ interface IDashboardSummaryInput {
 export const getDashboardSummaryTool: IToolDefinition = {
   name: 'get_dashboard_summary',
   description:
-    'Compact dashboard summary aggregating quality, safety, readiness, coverage, drift, packs, sessions, bundles, command-safety totals, and recommended next commands. Read-only.',
+    'Compact dashboard summary aggregating quality, safety, readiness, coverage, drift, packs, sessions, bundles, command-safety totals, and recommended next commands. Read-only (writes nothing); does not run pack release checks (use `shrk packs release-check`).',
   inputSchema: {
     type: 'object',
     properties: {
@@ -116,7 +116,7 @@ export const getDashboardSummaryTool: IToolDefinition = {
       | { ready: boolean; blockers: number; warnings: number }
       | null = null;
     try {
-      const rr = await buildReleaseReadiness(inspection, {});
+      const rr = await buildReleaseReadiness(inspection, { skipPackReleaseChecks: true });
       releaseReadinessSummary = {
         ready: rr.ready,
         blockers: rr.blockers.length,

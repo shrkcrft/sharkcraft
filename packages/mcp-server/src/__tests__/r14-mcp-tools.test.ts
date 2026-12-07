@@ -34,7 +34,6 @@ describe('r14 MCP tools', () => {
     const required = [
       'get_construct_adoption_diff',
       'get_onboard_adoption_diff',
-      'get_pack_doctor_release',
       // get_demo_workflow_preview removed; demo content lives in examples/.
     ];
     const names = new Set(ALL_TOOLS.map((t) => t.name));

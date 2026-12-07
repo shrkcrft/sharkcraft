@@ -98,7 +98,7 @@ export const getTaskContextTool: IToolDefinition = {
 
 export const validateChangeContextTool: IToolDefinition = {
   name: 'validate_change_context',
-  description: 'Inspect a proposed/staged change for boundary violations, generated-code edits, missing tests, doc contradictions. Read-only.',
+  description: 'Inspect a proposed/staged change for boundary violations, generated-code edits, missing tests, doc contradictions. Read-only (writes nothing); spawns `git` (argv, no shell).',
   inputSchema: {
     type: 'object',
     additionalProperties: false,

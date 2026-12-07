@@ -4,7 +4,7 @@ import type { IToolDefinition } from '../server/tool-definition.ts';
 export const getReviewPacketTool: IToolDefinition = {
   name: 'get_review_packet',
   description:
-    'Build a PR-review packet from a git diff selection (--since, --staged, or explicit files). Returns changed files, affected paths, relevant rules/templates/pipelines, boundary violations on those files, missing-test heuristic, verification commands, AI reviewer instructions. Read-only.',
+    'Build a PR-review packet from a git diff selection (--since, --staged, or explicit files). Returns changed files, affected paths, relevant rules/templates/pipelines, boundary violations on those files, missing-test heuristic, verification commands, AI reviewer instructions. Read-only (writes nothing); spawns `git` (argv, no shell).',
   inputSchema: {
     type: 'object',
     properties: {

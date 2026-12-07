@@ -4,7 +4,7 @@ import type { IToolDefinition } from '../server/tool-definition.ts';
 
 export const getReviewPacketV2Tool: IToolDefinition = {
   name: 'get_review_packet_v2',
-  description: 'Build the v2 review packet (impact, ownership, policy, quality comparison). Read-only.',
+  description: 'Build the v2 review packet (impact, ownership, policy, quality comparison). Read-only (writes nothing); spawns `git` (argv, no shell).',
   inputSchema: {
     type: 'object',
     properties: {

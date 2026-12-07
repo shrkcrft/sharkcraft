@@ -4,7 +4,6 @@
 import {
   buildApiReport,
   buildDashboardExport,
-  buildReposetMap,
   buildSafetyAuditDeep,
   buildUpgradeAdvice,
   computeReleaseTrainReadiness,
@@ -167,18 +166,6 @@ export const listReposetTool: IToolDefinition = {
   async handler(_input, ctx) {
     const cfg = loadReposetConfig(ctx.inspection.projectRoot);
     return { data: cfg ?? { schema: 'sharkcraft.reposet/v1', repos: [] } };
-  },
-};
-
-export const getReposetMapTool: IToolDefinition = {
-  name: 'get_reposet_map',
-  description: 'Aggregate map across the reposet (read-only).',
-  inputSchema: { type: 'object', properties: {}, additionalProperties: false },
-  async handler(_input, ctx) {
-    const cfg = loadReposetConfig(ctx.inspection.projectRoot);
-    if (!cfg) return { data: { schema: 'sharkcraft.reposet-map/v1', repos: [], note: 'no reposet config' } };
-    const map = await buildReposetMap(cfg);
-    return { data: map };
   },
 };
 
