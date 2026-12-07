@@ -1,7 +1,7 @@
 import { existsSync, lstatSync, realpathSync, statSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import type { IVerdictCoverage } from '@shrkcrft/core';
-import { renderPosixCommand } from '@shrkcrft/shared';
+import { escapeUnsafeTextChars, renderPosixCommand } from '@shrkcrft/shared';
 import { resolveOwningProject } from '@shrkcrft/workspace';
 import { createRealRootGuard } from './real-root-guard.ts';
 import { resolveWorkspaceGates } from './resolve-workspace-gates.ts';
@@ -684,7 +684,7 @@ export function wholeSuiteTestCommand(inspection: ISharkcraftInspection): { disp
 
 /** A repository- or input-derived string made printable: control characters (newline, ESC, …) are written JSON-style, so no input can forge a line or an escape sequence. */
 export function printableTestImpactText(s: string): string {
-  return s.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+  return escapeUnsafeTextChars(s);
 }
 const q = printableTestImpactText;
 

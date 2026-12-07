@@ -343,10 +343,11 @@ describe('containment and untrusted text (security review)', () => {
   });
 
   test('C1, U+2028/2029 and bidi controls in a spec are refused like a newline', () => {
-    for (const ch of ['\u0085', '\u009b', '\u2028', '\u2029', '\u202e', '\u2066', '\u2069']) {
+    // The shared unsafe-text class also covers U+061C, U+200E/F, the zero-width characters and U+FEFF.
+    for (const ch of ['\u0085', '\u009b', '\u2028', '\u2029', '\u202e', '\u2066', '\u2069', '\u061c', '\u200e', '\u200f', '\u200b', '\ufeff']) {
       const r = render({ templates: [tpl('workspace')], specs: [`libs/a/x${ch}.spec.ts`] });
       expect(r).toMatchObject({ ok: false, uncommanded: { code: 'unsafe-value' } });
-      if (!r.ok) expect(/[\u0080-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/.test(r.uncommanded.reason)).toBe(false);
+      if (!r.ok) expect(/[\u0080-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/.test(r.uncommanded.reason)).toBe(false);
     }
   });
 

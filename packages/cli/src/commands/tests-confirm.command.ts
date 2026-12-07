@@ -1,3 +1,4 @@
+import { escapeUnsafeTextChars } from '@shrkcrft/shared';
 import * as nodePath from 'node:path';
 import { sha1OfFile } from '@shrkcrft/graph';
 import {
@@ -22,13 +23,11 @@ import { asJson, header } from '../output/format-output.ts';
 const USAGE = 'shrk tests confirm --selection <tests-impact.json> [--attempt <id>] [--report <file>]... [--json]';
 
 /**
- * Control characters never reach the terminal from report data: C0 and C1 (escape
- * sequences), the line and paragraph separators, and the bidirectional
- * embedding, override and isolate controls.
+ * Report data never reaches the terminal raw: every character of the one unsafe-text class (`@shrkcrft/shared`:
+ * C0 and C1 escape sequences, the separators, every bidi control, invisible characters) is written as `\uXXXX`.
  */
-const TERMINAL_UNSAFE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g;
 function clean(text: string): string {
-  return text.replace(TERMINAL_UNSAFE, '?');
+  return escapeUnsafeTextChars(text);
 }
 
 function renderText(r: ITestsConfirmOutput): string {
