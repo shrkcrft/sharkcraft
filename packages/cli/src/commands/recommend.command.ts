@@ -263,7 +263,7 @@ interface IGatedRecommendation {
   command: string;
   viewCommand: string;
   why: string;
-  enableHint: string;
+  enableHint?: string;
 }
 
 interface IRawRecommendation {
