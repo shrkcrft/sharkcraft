@@ -13,6 +13,7 @@
  * Preview-first everywhere. `--write` / `--apply` opt-in.
  */
 
+import { isSafeStoreSegment } from '@shrkcrft/paths';
 import { execSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -1184,12 +1185,12 @@ interface IResolvedSpec {
 }
 
 function resolveSpecRef(projectRoot: string, ref: string): IResolvedSpec | null {
-  // Direct id.
-  if (existsSync(specMdPath(projectRoot, ref))) return { id: ref };
+  // Direct id: only a ref that is one directory name can be an id.
+  if (isSafeStoreSegment(ref) && existsSync(specMdPath(projectRoot, ref))) return { id: ref };
   // Path to a spec.md.
   if (ref.endsWith('spec.md') && existsSync(ref)) {
     const id = nodePath.basename(nodePath.dirname(ref));
-    if (existsSync(specMdPath(projectRoot, id))) return { id };
+    if (isSafeStoreSegment(id) && existsSync(specMdPath(projectRoot, id))) return { id };
   }
   return null;
 }
