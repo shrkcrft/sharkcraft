@@ -25,7 +25,7 @@
     {
       "path": "packages/mcp-server/src/server/create-mcp-server.ts",
       "kind": "dynamic-import",
-      "reason": "Watcher + HTTP transport are optional MCP runtime features that should not be eagerly loaded for the stdio default path."
+      "reason": "The file watcher is an optional MCP runtime feature (--watch) that should not be eagerly loaded for the default path."
     },
     {
       "path": "packages/cli/src/shrk.ts",

@@ -52,7 +52,6 @@ export function McpPage(): JSX.Element {
         <h2 className="section__title">Setup</h2>
         <div className="grid grid--2">
           <CommandBlock command="shrk mcp serve" purpose="Start MCP server (stdio)" safety="read-only" />
-          <CommandBlock command="shrk mcp serve --http --port 4000" purpose="Start MCP server over HTTP" safety="read-only" />
           <CommandBlock command="shrk mcp configure-claude-code" purpose="Wire up Claude Code config" safety="writes-drafts" />
         </div>
       </section>

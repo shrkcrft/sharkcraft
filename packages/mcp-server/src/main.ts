@@ -22,7 +22,7 @@ function hasFlag(argv: readonly string[], name: string): boolean {
 const argv = process.argv.slice(2);
 const verbose = hasFlag(argv, 'verbose') || process.env.SHARKCRAFT_MCP_VERBOSE === '1';
 const watch = hasFlag(argv, 'watch');
-if (hasFlag(argv, 'http') || extractFlag(argv, 'port') !== undefined || extractFlag(argv, 'host') !== undefined) {
+if (['http', 'port', 'host'].some((n) => argv.some((a) => a === `--${n}` || a.startsWith(`--${n}=`)))) {
   process.stderr.write(`${MCP_HTTP_REMOVED_MESSAGE}\n`);
   process.exit(2);
 }

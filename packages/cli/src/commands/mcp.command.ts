@@ -7,7 +7,6 @@ import {
 } from '@shrkcrft/mcp-server';
 import {
   flagBool,
-  flagString,
   resolveCwd,
   type ICommandHandler,
   type ParsedArgs,
@@ -31,9 +30,7 @@ export const mcpCommand: ICommandHandler = {
       name: 'serve',
       description: 'Start the read-only MCP server (stdio).',
       usage: 'shrk [--cwd <dir>] mcp serve [--verbose] [--watch]',
-      // The removed HTTP transport's flags stay declared so that using one reaches the
-      // refusal below instead of the generic unknown-flag message.
-      flags: new Set(['verbose', 'watch', 'http', 'port', 'host']),
+      flags: new Set(['verbose', 'watch']),
     },
   ],
   description: 'MCP server operations (subcommand required).',
@@ -42,7 +39,8 @@ export const mcpCommand: ICommandHandler = {
   async run(args: ParsedArgs): Promise<number> {
     const sub = args.positional[0];
     if (sub === 'serve') {
-      if (flagBool(args, 'http') || flagString(args, 'port') !== undefined || flagString(args, 'host') !== undefined) {
+      // The removed HTTP transport's flags are refused whatever their value (the guard lets them through).
+      if (['http', 'port', 'host'].some((f) => args.flags.has(f))) {
         process.stderr.write(`${MCP_HTTP_REMOVED_MESSAGE}\n`);
         return 2;
       }

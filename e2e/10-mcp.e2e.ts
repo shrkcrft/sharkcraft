@@ -7,6 +7,6 @@ test('MCP page surfaces the read-only banner and setup commands', async ({ page 
   // read-only badge in the summary card.
   await expect(page.getByText('read-only', { exact: false }).first()).toBeVisible();
 
-  // Setup commands. Multiple blocks match "shrk mcp serve" (stdio + http variant).
+  // Setup commands. The "shrk mcp serve" command is shown (stdio).
   await expect(page.getByTestId('command-block').filter({ hasText: 'shrk mcp serve' }).first()).toBeVisible();
 });

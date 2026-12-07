@@ -58,7 +58,8 @@ export function guardInvocation(input: IGuardInvocationInput): IInvocationReject
     }
   }
   if (walk.flags) {
-    const bad = firstUnknownFlag(parsed, new Set([...walk.flags, ...GLOBAL_FLAGS]));
+    const retired = RETIRED_FLAGS.get(walk.path.join(' ')) ?? [];
+    const bad = firstUnknownFlag(parsed, new Set([...walk.flags, ...retired, ...GLOBAL_FLAGS]));
     if (bad !== undefined) return unknownFlag(walk.path, bad, walk.flags, parsed.argv);
   }
   return undefined;
@@ -130,6 +131,12 @@ const RETIRED_SUBVERBS: ReadonlyMap<string, string> = new Map([
   ['commands suggest', 'shrk commands search "<partial>"'],
   ['commands explain', 'shrk help <cmd>'],
 ]);
+
+/**
+ * Flags that were REMOVED but still reach their handler, so it can refuse with the reason; they
+ * pass this guard and are not listed as accepted.
+ */
+const RETIRED_FLAGS: ReadonlyMap<string, readonly string[]> = new Map([['mcp serve', ['http', 'port', 'host']]]);
 
 function unknownSubcommand(
   input: IGuardInvocationInput,
