@@ -7,7 +7,7 @@ import { readFeatureBundle } from '../feature-bundle.ts';
 import { knowledgeRenameCommand } from '../knowledge-rename-command.ts';
 import { KnowledgeRenameVerb } from '../knowledge-rename-verb.ts';
 import { plainStoredCommand } from '../plain-stored-command.ts';
-import { safeStoreChild } from '../safe-store-id.ts';
+import { safeStoreChild } from '@shrkcrft/paths';
 import { computeDevNextAction, diffDevSessions, listDevSessionsDetailed, scanDevSession } from '../dev-session.ts';
 import { renderDevSessionHtml } from '../dev-session-html.ts';
 import { renderDevSessionFinalReport } from '../dev-session-report.ts';

@@ -10,7 +10,7 @@ import {
 import * as nodePath from 'node:path';
 import type { ITaskPacket } from './task-packet.ts';
 import { callerShellWord, quoteIfUnprintable } from '@shrkcrft/shared';
-import { safeStoreChild } from './safe-store-id.ts';
+import { safeStoreChild } from '@shrkcrft/paths';
 
 export const DEV_SESSION_SCHEMA = 'sharkcraft.dev-session/v1';
 

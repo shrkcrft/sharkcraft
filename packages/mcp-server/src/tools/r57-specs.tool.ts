@@ -15,9 +15,19 @@ import {
 import {
   loadSpec,
   specMdPath,
+  specsRoot,
   specVerificationPath,
 } from '@shrkcrft/generator';
+import { safeStoreChild } from '@shrkcrft/paths';
 import type { IToolDefinition } from '../server/tool-definition.ts';
+
+function invalidSpecId(cwd: string, id: string) {
+  if (safeStoreChild(specsRoot(cwd), id) !== null) return null;
+  return {
+    isError: true as const,
+    error: { code: 'invalid-spec-id', message: 'The spec id must be one directory name without a path separator.' },
+  };
+}
 
 export const listSpecsTool: IToolDefinition = {
   name: 'list_specs',
@@ -55,6 +65,8 @@ export const getSpecTool: IToolDefinition = {
   cliCommand: 'spec show',
   handler(input, ctx) {
     const id = String(input.id);
+    const invalid = invalidSpecId(ctx.cwd, id);
+    if (invalid) return invalid;
     const loaded = loadSpec(ctx.cwd, id);
     if (!loaded.ok) {
       return {
@@ -84,6 +96,8 @@ export const getSpecReviewTool: IToolDefinition = {
   cliCommand: 'spec review',
   handler(input, ctx) {
     const id = String(input.id);
+    const invalid = invalidSpecId(ctx.cwd, id);
+    if (invalid) return invalid;
     const loaded = loadSpec(ctx.cwd, id);
     if (!loaded.ok) {
       return {
@@ -114,6 +128,8 @@ export const getSpecVerificationTool: IToolDefinition = {
   cliCommand: 'spec verify',
   handler(input, ctx) {
     const id = String(input.id);
+    const invalid = invalidSpecId(ctx.cwd, id);
+    if (invalid) return invalid;
     const p = specVerificationPath(ctx.cwd, id);
     if (!existsSync(p)) return { data: null };
     try {

@@ -23,6 +23,7 @@ import {
 } from 'node:fs';
 import * as nodePath from 'node:path';
 import { AppErrorImpl, ERROR_CODES, err, ok, type AppError, type Result } from '@shrkcrft/core';
+import { safeStoreChild } from '@shrkcrft/paths';
 import { deriveSpecJson } from './spec-derive.ts';
 import { splitSpecMd } from './spec-frontmatter.ts';
 import { SPEC_EVENTS_SCHEMA_V1, type ISpecJson } from './spec-model.ts';
@@ -33,8 +34,11 @@ export function specsRoot(projectRoot: string): string {
   return nodePath.join(projectRoot, SPECS_DIR_RELATIVE);
 }
 
+/** The spec directory of `id`; throws for an id that is not one path segment inside the specs store. */
 export function specDir(projectRoot: string, id: string): string {
-  return nodePath.join(specsRoot(projectRoot), id);
+  const dir = safeStoreChild(specsRoot(projectRoot), id);
+  if (dir === null) throw new Error(`unsafe spec id: ${JSON.stringify(id)}`);
+  return dir;
 }
 
 export function specMdPath(projectRoot: string, id: string): string {
@@ -62,6 +66,7 @@ export function listSpecIds(projectRoot: string): string[] {
   if (!existsSync(root)) return [];
   const out: string[] = [];
   for (const entry of readdirSync(root)) {
+    if (unsafeSpecId(projectRoot, entry)) continue;
     const full = nodePath.join(root, entry);
     let s: ReturnType<typeof statSync> | null = null;
     try {
@@ -90,7 +95,14 @@ export function writeSpecMd(projectRoot: string, id: string, body: string): Resu
   }
 }
 
+function unsafeSpecId(projectRoot: string, id: string): boolean {
+  return safeStoreChild(specsRoot(projectRoot), id) === null;
+}
+
 export function readSpecMd(projectRoot: string, id: string): Result<string, AppError> {
+  if (unsafeSpecId(projectRoot, id)) {
+    return err(new AppErrorImpl(ERROR_CODES.INVALID_INPUT, `Unsafe spec id: ${JSON.stringify(id)}`));
+  }
   const p = specMdPath(projectRoot, id);
   if (!existsSync(p)) {
     return err(
@@ -123,6 +135,9 @@ export function writeSpecJson(
 }
 
 export function readSpecJson(projectRoot: string, id: string): Result<ISpecJson, AppError> {
+  if (unsafeSpecId(projectRoot, id)) {
+    return err(new AppErrorImpl(ERROR_CODES.INVALID_INPUT, `Unsafe spec id: ${JSON.stringify(id)}`));
+  }
   const p = specJsonPath(projectRoot, id);
   if (!existsSync(p)) {
     return err(new AppErrorImpl(ERROR_CODES.NOT_FOUND, `spec.json not found for ${id}`));
@@ -188,6 +203,7 @@ export function appendSpecEvent(
 }
 
 export function readSpecEvents(projectRoot: string, id: string): readonly ISpecEvent[] {
+  if (unsafeSpecId(projectRoot, id)) return [];
   const p = specEventsPath(projectRoot, id);
   if (!existsSync(p)) return [];
   try {

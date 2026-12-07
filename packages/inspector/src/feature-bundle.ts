@@ -10,7 +10,7 @@ import { callerShellWord } from '@shrkcrft/shared';
 import * as nodePath from 'node:path';
 import type { ITaskPacket } from './task-packet.ts';
 import type { ITaskDecomposition } from './task-decompose.ts';
-import { safeStoreChild } from './safe-store-id.ts';
+import { safeStoreChild } from '@shrkcrft/paths';
 
 export const FEATURE_BUNDLE_SCHEMA = 'sharkcraft.feature-bundle/v1';
 

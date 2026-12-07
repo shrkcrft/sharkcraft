@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import * as nodePath from 'node:path';
+import { safeStoreChild } from '@shrkcrft/paths';
 import type { IToolDefinition } from '../server/tool-definition.ts';
 
 function sessionsDir(root: string): string {
@@ -32,12 +33,13 @@ export const getSessionTool: IToolDefinition = {
   },
   async handler(input, ctx) {
     const id = String((input as { id?: unknown }).id ?? '');
-    const dir = nodePath.join(sessionsDir(ctx.inspection.projectRoot), id);
+    const dir = safeStoreChild(sessionsDir(ctx.inspection.projectRoot), id);
+    if (dir === null) return { isError: true, text: `Invalid session id ${JSON.stringify(id)}: one directory name is expected.` };
     if (!existsSync(dir)) return { isError: true, text: `No session "${id}".` };
     const taskPath = nodePath.join(dir, 'task.md');
     const plansDir = nodePath.join(dir, 'plans');
     const plans = existsSync(plansDir) ? readdirSync(plansDir) : [];
     const task = existsSync(taskPath) ? readFileSync(taskPath, 'utf8') : '';
-    return { data: { id, dir, task: task.trim(), plans } };
+    return { data: { id, task: task.trim(), plans } };
   },
 };

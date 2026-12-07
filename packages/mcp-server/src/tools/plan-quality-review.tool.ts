@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import * as nodePath from 'node:path';
+import { isConfinedUnder, safeStoreChild } from '@shrkcrft/paths';
 import type { IToolDefinition } from '../server/tool-definition.ts';
 
 /**
@@ -46,7 +47,10 @@ export const planQualityReviewTool: IToolDefinition = {
       if (slug.length === 0) {
         return { data: { error: 'planFrom.slug is required when using planFrom' } };
       }
-      const path = nodePath.join(ctx.cwd, '.sharkcraft', 'smart-context', `${slug}.plan.json`);
+      const path = safeStoreChild(nodePath.join(ctx.cwd, '.sharkcraft', 'smart-context'), `${slug}.plan.json`);
+      if (path === null) {
+        return { isError: true, error: { code: 'invalid-slug', message: 'planFrom.slug must be one file name without a path separator' } };
+      }
       if (!existsSync(path)) {
         return { data: { error: 'no-plan-for-slug', slug, lookedAt: path } };
       }
@@ -128,7 +132,14 @@ function analysePlan(input: IAnalysisInput): IFinding[] {
       if (seen.has(id)) return;
       seen.add(id);
       if (!looksLikePathRef(path)) return;
-      if (!pathExistsInWorkspace(input.cwd, path)) {
+      if (!pathInsideWorkspace(input.cwd, path)) {
+        out.push({
+          category: 'hallucinated-path',
+          severity: 'high',
+          message: `Path "${path}" is outside the project root and is not checked.`,
+          where,
+        });
+      } else if (!pathExistsInWorkspace(input.cwd, path)) {
         out.push({
           category: 'hallucinated-path',
           severity: 'high',
@@ -274,6 +285,12 @@ function looksLikePathRef(s: string): boolean {
   if (/[<>{}]/.test(s)) return false;
   if (s.includes('/')) return true;
   return /\.(ts|tsx|js|jsx|mjs|cjs|json|md|yml|yaml|css|html)$/.test(s);
+}
+
+function pathInsideWorkspace(cwd: string, candidate: string): boolean {
+  const normalised = candidate.replace(/\\/g, '/').replace(/^\.\//, '');
+  const abs = nodePath.resolve(cwd, normalised);
+  return abs === nodePath.resolve(cwd) || isConfinedUnder(cwd, abs);
 }
 
 function pathExistsInWorkspace(cwd: string, candidate: string): boolean {
