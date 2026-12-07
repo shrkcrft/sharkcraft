@@ -117,7 +117,9 @@ than pass for it.
   goes through `callerShellWord` from `@shrkcrft/shared`: one single-quoted
   POSIX word, so `$(…)`, backticks, `"` and `\` stay literal. It returns `null`
   for text with a line break or another unsafe character (control, bidi,
-  invisible) and for text that starts with `-` (an option to the program). The
+  invisible), for text that starts with `-` (an option to the program), for
+  the empty string (it would print an empty argument) and for text with a
+  backtick (hints sit in markdown code spans, and a backtick closes the span). The
   printer then writes the literal placeholder `"<task>"` (or `"<query>"`,
   `"<path>"`), and a command with `--apply`, `--write` or another writing flag
   is left out, its field absent. The `Reuse: "…"` style headers that echo the

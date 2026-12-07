@@ -1,3 +1,4 @@
+import { quotePosixArg } from '@shrkcrft/shared';
 import { KnowledgeRenameVerb } from './knowledge-rename-verb.ts';
 
 /** The `<old> <new>` placeholders each verb's usage line names. */
@@ -5,13 +6,6 @@ const PLACEHOLDERS: Readonly<Record<KnowledgeRenameVerb, readonly [string, strin
   [KnowledgeRenameVerb.RenameSymbol]: ['<old-symbol>', '<new-symbol>'],
   [KnowledgeRenameVerb.RenameFile]: ['<old-path>', '<new-path>'],
 };
-
-/** A value that is one shell word as written. Anything else is single-quoted. */
-const PLAIN_WORD = /^[\w@%+=:,./-]+$/;
-
-function shellWord(value: string): string {
-  return PLAIN_WORD.test(value) ? value : `'${value.replace(/'/g, `'\\''`)}'`;
-}
 
 /**
  * THE `shrk knowledge rename-symbol|rename-file` command a hint suggests
@@ -33,7 +27,7 @@ function shellWord(value: string): string {
 export function knowledgeRenameCommand(verb: KnowledgeRenameVerb, from?: string, to?: string): string {
   const [oldPlaceholder, newPlaceholder] = PLACEHOLDERS[verb];
   const word = (value: string | undefined, placeholder: string): string =>
-    value !== undefined && value.length > 0 ? shellWord(value) : placeholder;
+    value !== undefined && value.length > 0 ? quotePosixArg(value) : placeholder;
   const endOfFlags = [from, to].some((v) => v !== undefined && v.startsWith('-')) ? '-- ' : '';
   return `shrk knowledge ${verb} ${endOfFlags}${word(from, oldPlaceholder)} ${word(to, newPlaceholder)}`;
 }

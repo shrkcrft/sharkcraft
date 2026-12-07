@@ -54,6 +54,7 @@ import {
 } from '../command-registry.ts';
 import { PositionalMode } from '../dispatch/positional-mode.ts';
 import { asJson, header, kv } from '../output/format-output.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 const SUBCOMMANDS = new Set([
   'create',
@@ -297,7 +298,7 @@ function computeNextSafeAction(
     if (!deps || [...deps].every((d) => appliedSet.has(d))) {
       const plan = bundle.plans.find((p) => p.name === name);
       if (!plan) continue;
-      return `shrk apply .sharkcraft/bundles/${bundle.id}/plans/${plan.file} --verify-signature && shrk bundle record-apply ${bundle.id} ${name}`;
+      return `shrk apply ${callerShellWord(`.sharkcraft/bundles/${bundle.id}/plans/${plan.file}`) ?? '"<plan>"'} --verify-signature && shrk bundle record-apply ${bundle.id} ${callerShellWord(name) ?? '"<name>"'}`;
     }
   }
   return `shrk bundle apply-assist ${bundle.id}  # some plans blocked by deps`;
@@ -579,7 +580,7 @@ async function bundleApplyAssist(args: ParsedArgs): Promise<number> {
       skipped.push(planName);
       continue;
     }
-    commands.push(`shrk apply .sharkcraft/bundles/${bundle.id}/plans/${p.file} --verify-signature`);
+    commands.push(`shrk apply ${callerShellWord(`.sharkcraft/bundles/${bundle.id}/plans/${p.file}`) ?? '"<plan>"'} --verify-signature`);
   }
 
   const validateAfterGroup = flagBool(args, 'validate-after-group');
@@ -1113,7 +1114,7 @@ async function bundleReview(args: ParsedArgs): Promise<number> {
     missingValidations: bundle.validations.length === 0,
     humanApprovalGates: bundle.plans
       .filter((p) => p.status !== 'applied' && p.status !== 'intent')
-      .map((p) => `shrk apply .sharkcraft/bundles/${bundle.id}/plans/${p.file} --verify-signature`),
+      .map((p) => `shrk apply ${callerShellWord(`.sharkcraft/bundles/${bundle.id}/plans/${p.file}`) ?? '"<plan>"'} --verify-signature`),
   };
   if (flagBool(args, 'json')) {
     process.stdout.write(asJson(review) + '\n');

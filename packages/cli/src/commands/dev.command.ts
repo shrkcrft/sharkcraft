@@ -601,7 +601,7 @@ function buildPlanIntentMarkdown(
   lines.push('');
   lines.push('```');
   lines.push(
-    `shrk dev plan ${sessionId} --template ${template.id} --name ${target.planName} ` +
+    `shrk dev plan ${sessionId} --template ${template.id} --name ${callerShellWord(target.planName) ?? '"<name>"'} ` +
       missing.map((m) => `--var ${m}=<value>`).join(' '),
   );
   lines.push('```');

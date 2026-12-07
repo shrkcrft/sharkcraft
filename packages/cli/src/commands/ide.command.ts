@@ -113,7 +113,7 @@ export const ideFileCommand: ICommandHandler = {
       const suggestedCommands: string[] = [];
       suggestedCommands.push(`shrk why ${callerShellWord(relPath) ?? '"<path>"'}`);
       if (applicableRules.length > 0) {
-        suggestedCommands.push(`shrk rules relevant --task "edit ${relPath}"`);
+        suggestedCommands.push(`shrk rules relevant --task ${callerShellWord(`edit ${relPath}`) ?? '"<task>"'}`);
       }
       if (relevantKnowledge.length > 0) {
         suggestedCommands.push(`shrk knowledge search ${callerShellWord(nodePath.basename(relPath)) ?? '"<query>"'}`);
@@ -401,8 +401,8 @@ export const ideSymbolCommand: ICommandHandler = {
       symbol,
       references: references.slice(0, 50),
       suggestedCommands: [
-        `shrk impact --symbol ${symbol}`,
-        `shrk trace --symbol ${symbol}`,
+        `shrk impact --symbol ${callerShellWord(symbol) ?? '"<symbol>"'}`,
+        `shrk trace --symbol ${callerShellWord(symbol) ?? '"<symbol>"'}`,
         `shrk knowledge search ${callerShellWord(symbol) ?? '"<query>"'}`,
       ],
       notes:

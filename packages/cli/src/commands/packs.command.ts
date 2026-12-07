@@ -43,6 +43,7 @@ import {
 } from '../command-registry.ts';
 import { asJson, header, kv } from '../output/format-output.ts';
 import { importModuleViaLoader } from '@shrkcrft/core';
+import { callerShellWord } from '@shrkcrft/shared';
 
 function statusLabel(valid: boolean): string {
   return valid ? 'OK     ' : 'INVALID';
@@ -1072,9 +1073,10 @@ export const packsSignCommand: ICommandHandler = {
     const haveSecret = secretFromEnv || secretFromFlag;
 
     if (printCommand) {
+      const inputWord = callerShellWord(input) ?? '"<pack>"';
       const printed = haveSecret
-        ? `shrk packs sign ${input}`
-        : `${PACK_SECRET_ENV}=<secret> shrk packs sign ${input}`;
+        ? `shrk packs sign ${inputWord}`
+        : `${PACK_SECRET_ENV}=<secret> shrk packs sign ${inputWord}`;
       if (flagBool(args, 'json')) {
         process.stdout.write(asJson({ printCommand: printed, secretAvailable: haveSecret }) + '\n');
       } else {
@@ -1121,7 +1123,7 @@ export const packsSignCommand: ICommandHandler = {
       }
       if (ifNeeded && !haveSecret) {
         // Honest fallback: report and offer the TODO write.
-        const todo = `Pack signature for ${input} is ${status}. Re-sign with:\n  ${PACK_SECRET_ENV}=<secret> shrk packs sign ${input}\n`;
+        const todo = `Pack signature for ${input} is ${status}. Re-sign with:\n  ${PACK_SECRET_ENV}=<secret> shrk packs sign ${callerShellWord(input) ?? '"<pack>"'}\n`;
         if (writeTodo) {
           const cwd = resolveCwd(args);
           const dir = nodePath.join(cwd, '.sharkcraft', 'reports');

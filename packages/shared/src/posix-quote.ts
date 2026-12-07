@@ -33,14 +33,19 @@ export function renderPosixCommand(argv: readonly string[]): string {
 }
 
 /**
- * Quote caller-supplied text (a task, query or intent) as ONE word of a printed
- * command. Returns `null` when the text cannot be printed safely: it holds a
- * character of the unsafe class (a line break forges a line, a control or bidi
- * character hides text), or it starts with `-` and the program would read it as
- * an option. The caller then prints a `"<task>"`-style placeholder, or leaves
- * the command out when it writes (`--apply`).
+ * Quote caller-supplied (or repo-derived) text, a task, query, intent, path or
+ * id, as ONE word of a printed command. Returns `null` when the text cannot be
+ * printed safely:
+ * - it holds a character of the unsafe class (a line break forges a line, a
+ *   control or bidi character hides text);
+ * - it starts with `-` (the program would read an option);
+ * - it is empty (`''` would print as an empty argument, not as "fill this in");
+ * - it holds a backtick (hints are often shown in a markdown code span, and a
+ *   backtick closes it and truncates any extractor that reads the span).
+ * The caller then prints a `"<task>"`-style placeholder, or leaves the command
+ * out when it writes (`--apply`, `--write`).
  */
 export function callerShellWord(value: string): string | null {
-  if (hasUnsafeTextChar(value) || value.startsWith('-')) return null;
+  if (value.length === 0 || hasUnsafeTextChar(value) || value.startsWith('-') || value.includes('`')) return null;
   return quotePosixArg(value);
 }

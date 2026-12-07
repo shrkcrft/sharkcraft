@@ -300,7 +300,7 @@ function buildResolution(
       );
     }
     followUps.push(`shrk constructs trace ${best.id} --deep`);
-    if (files.length > 0) followUps.push(`shrk impact ${files[0]} --json`);
+    if (files.length > 0) followUps.push(`shrk impact ${callerShellWord(files[0]!) ?? '"<path>"'} --json`);
     return {
       schema: FUZZY_IMPACT_RESOLUTION_SCHEMA,
       query,

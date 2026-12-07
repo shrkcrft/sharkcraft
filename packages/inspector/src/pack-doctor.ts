@@ -32,6 +32,7 @@ import { describePackAssetFreshness, detectPackAssetFreshness } from './pack-ass
 import { detectUnregisteredExports, type IUnregisteredExport } from './unregistered-exports.ts';
 import { typecheckPackAssets } from './pack-typecheck.ts';
 import type { ITypecheckFilesResult } from './typecheck-files.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 export interface IPackDoctorIssue {
   severity: 'error' | 'warning' | 'info';
@@ -194,9 +195,9 @@ export function rejectedEntryTypecheckHint(kind: ContributionKind, pack: string)
   const type = ASSET_TYPE_BY_KIND[kind];
   if (!type) {
     // No published authoring type for this kind: the runtime loader is the check.
-    return `\`shrk packs test ${pack} --load\` runs this loader at build time and fails on the entry — run it before publishing.`;
+    return `\`shrk packs test ${callerShellWord(pack) ?? '"<pack>"'} --load\` runs this loader at build time and fails on the entry — run it before publishing.`;
   }
-  return `Annotate the asset with a type-only import and \`satisfies ${type}[]\` (from @shrkcrft/plugin-api) — see docs/pack-authoring.md — then \`shrk packs test ${pack} --typecheck\` catches this at build time.`;
+  return `Annotate the asset with a type-only import and \`satisfies ${type}[]\` (from @shrkcrft/plugin-api) — see docs/pack-authoring.md — then \`shrk packs test ${callerShellWord(pack) ?? '"<pack>"'} --typecheck\` catches this at build time.`;
 }
 
 /** A leading package-manager / runner literal a pack verification command may
@@ -353,7 +354,7 @@ export function buildPackDoctorReport(
         code: 'contribution-load-failed',
         message: `${nodePath.relative(pack.packageRoot, f.file) || f.file} (${f.kind}) failed to load — ${f.message}. Nothing in it takes effect.`,
         suggestion: 'Fix the syntax / import error in that file; release-check reproduces the load.',
-        suggestedCommand: `shrk packs release-check ${pack.packageRoot}`,
+        suggestedCommand: `shrk packs release-check ${callerShellWord(pack.packageRoot) ?? '"<pack>"'}`,
       });
     }
 
@@ -378,7 +379,7 @@ export function buildPackDoctorReport(
         suggestion: `Fix the field(s) the loader names. ${
           options.typecheckResults ? '' : rejectedEntryTypecheckHint(kind, nodePath.relative(inspection.projectRoot, pack.packageRoot) || pack.packageRoot)
         }`.trim(),
-        suggestedCommand: `shrk packs contributions --pack ${pack.packageName}`,
+        suggestedCommand: `shrk packs contributions --pack ${callerShellWord(pack.packageName) ?? '"<pack>"'}`,
       });
     }
 
@@ -716,7 +717,7 @@ export function buildPackDoctorReport(
         row.didYouMean.length > 0
           ? `Did you mean "${row.didYouMean[0]}"? Fix the id in the pack source, then re-sign the pack.`
           : 'Fix or remove the id in the pack source, then re-sign the pack.',
-      suggestedCommand: `shrk self-config resolve ${row.targetId}`,
+      suggestedCommand: `shrk self-config resolve ${callerShellWord(row.targetId) ?? '"<id>"'}`,
     });
   }
   for (const issue of xrefs.issues) {

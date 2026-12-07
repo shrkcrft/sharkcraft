@@ -17,6 +17,7 @@ import {
   listAllHelpers,
 } from '@shrkcrft/inspector';
 import type { IToolDefinition } from '../server/tool-definition.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 function nextHint(cmd: string): string {
   return `Next: \`${cmd}\` (CLI is the only write path).`;
@@ -51,11 +52,18 @@ export const getHelperTool: IToolDefinition = {
       return { text: `Unknown helper id: ${id}`, data: null };
     }
     return {
-      text: nextHint(`shrk helper get ${id}`),
+      text: nextHint(`shrk helper get ${callerShellWord(id) ?? '"<id>"'}`),
       data: def,
     };
   },
 };
+
+/** Each `key=value` caller variable as ONE shell word; a key that is not a plain identifier, or text that is unsafe, becomes the placeholder. */
+function varWords(vars: Record<string, string>): string[] {
+  return Object.entries(vars).map(([k, v]) =>
+    /^[A-Za-z_][A-Za-z0-9_]*$/.test(k) ? (callerShellWord(`${k}=${v}`) ?? '"<name>=<value>"') : '"<name>=<value>"',
+  );
+}
 
 export const previewHelperPlanTool: IToolDefinition = {
   name: 'preview_helper_plan',
@@ -74,6 +82,7 @@ export const previewHelperPlanTool: IToolDefinition = {
     const vars = (input.vars && typeof input.vars === 'object'
       ? (input.vars as Record<string, string>)
       : {}) as Record<string, string>;
+    const idWord = callerShellWord(id) ?? '"<id>"';
     const helper = await findHelper(ctx.inspection, id);
     if (!helper) return { text: `Unknown helper id: ${id}`, data: null };
     if (helper.source !== 'builtin') {
@@ -81,14 +90,14 @@ export const previewHelperPlanTool: IToolDefinition = {
       const built = buildPackHelperPlan(helper, vars);
       if (!built.ok) return { text: built.message, data: { missing: built.missing } };
       return {
-        text: nextHint(`shrk helper plan ${id}${Object.entries(vars).map(([k, v]) => ` --var ${k}=${v}`).join('')}`),
+        text: nextHint(`shrk helper plan ${idWord}${varWords(vars).map((w) => ` --var ${w}`).join('')}`),
         data: built.plan,
       };
     }
     try {
       const plan = buildHelperPlan({ helperId: id, projectRoot: ctx.cwd, vars });
       return {
-        text: nextHint(`shrk helper plan ${id} --var ${Object.entries(vars).map(([k, v]) => `${k}=${v}`).join(' ')}`),
+        text: nextHint(`shrk helper plan ${idWord} --var ${varWords(vars).join(' ')}`),
         data: plan,
       };
     } catch (e) {

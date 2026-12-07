@@ -63,6 +63,7 @@ import { PositionalMode } from '../dispatch/positional-mode.ts';
 import { asJson, header } from '../output/format-output.ts';
 import { printError } from '../output/print-error.ts';
 import { runValidationLoop } from '../validation/run-validation-loop.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 const CHANGE_LABEL: Record<FileChangeType, string> = {
   [FileChangeType.Create]: 'CREATE',
@@ -172,7 +173,10 @@ async function runAssetPreviewApply(args: ParsedArgs, draftPath: string): Promis
       process.stdout.write(`  $ ${v}\n`);
     }
   } else {
-    process.stdout.write(`  $ shrk apply --asset-preview ${nodePath.relative(cwd, result.draftAbs)} --target ${nodePath.relative(cwd, result.targetAbs)} --write\n`);
+    // A path that cannot be one shell word leaves the writing command out.
+    const draftWord = callerShellWord(nodePath.relative(cwd, result.draftAbs));
+    const targetWord = callerShellWord(nodePath.relative(cwd, result.targetAbs));
+    if (draftWord && targetWord) process.stdout.write(`  $ shrk apply --asset-preview ${draftWord} --target ${targetWord} --write\n`);
   }
   return 0;
 }
@@ -441,7 +445,7 @@ export const applyCommand: ICommandHandler = {
           const gateResult = buildApplyGateResult({
             exitCategory: ApplyExitCategory.BlockedContractGate,
             contractGateFailures: failures,
-            suggestedNextCommand: `shrk contract approve ${nodePath.relative(projectRoot, absContract)} --by <you> --reason "<why>" --expires-in 2d --output <approval.json>`,
+            suggestedNextCommand: `shrk contract approve ${callerShellWord(nodePath.relative(projectRoot, absContract)) ?? '"<contract>"'} --by <you> --reason "<why>" --expires-in 2d --output <approval.json>`,
           });
           process.stdout.write(asJson({ contractGate: gate, gateResult }) + '\n');
         } else {

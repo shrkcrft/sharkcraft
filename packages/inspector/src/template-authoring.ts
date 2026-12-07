@@ -22,6 +22,7 @@ import type { ITemplateDefinition } from '@shrkcrft/templates';
 import { knowledgeReferences, type IKnowledgeEntry } from '@shrkcrft/knowledge';
 import type { IPipelineDefinition } from '@shrkcrft/pipelines';
 import type { IPreset } from '@shrkcrft/presets';
+import { callerShellWord } from '@shrkcrft/shared';
 
 export const TEMPLATE_AUTHORING_SCHEMA = 'sharkcraft.template-authoring/v1';
 
@@ -507,14 +508,14 @@ export function buildTemplateAuthoringPreview(
       ok: false,
       refusal:
         input.operation === TemplateAuthoringOperation.Update
-          ? `No template with id "${input.id}" exists. Use \`shrk templates scaffold --id ${input.id}\` to create a new one.`
+          ? `No template with id "${input.id}" exists. Use \`shrk templates scaffold --id ${callerShellWord(input.id) ?? '"<id>"'}\` to create a new one.`
           : `No template with id "${input.id}" exists — nothing to remove.`,
       tsDraft: emptyDraftFile(input.id, input.operation, 'typescript'),
       explainer: emptyDraftFile(input.id, input.operation, 'markdown'),
       warnings,
       nextCommands:
         input.operation === TemplateAuthoringOperation.Update
-          ? [`shrk templates scaffold --id ${input.id}`]
+          ? [`shrk templates scaffold --id ${callerShellWord(input.id) ?? '"<id>"'}`]
           : [],
     };
     refused.tsDraft = {
@@ -584,7 +585,7 @@ export function buildTemplateAuthoringPreview(
           current: existing,
           nextCommands: [
             `# Update each reference to a different template, then re-run.`,
-            `shrk templates remove ${input.id} --force-preview --reason "<why>"`,
+            `shrk templates remove ${callerShellWord(input.id) ?? '"<id>"'} --force-preview --reason "<why>"`,
           ],
         };
         refused.tsDraft = {

@@ -19,6 +19,7 @@ import {
   type IPackAssetFreshness,
 } from './pack-asset-freshness.ts';
 import { readPackManifest } from './pack-manifest-reader.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 export interface IPackDevStatus {
   schema: 'sharkcraft.pack-dev-status/v1';
@@ -198,8 +199,8 @@ export async function buildPackDevStatus(input: {
         ? freshness.build.rebuildCommand
         : `rebuild ${packPath}`
       : signatureStaleness === 'stale' || signatureStaleness === 'unknown'
-        ? `shrk packs sign ${packPath}`
-        : `shrk packs doctor --release --cwd ${packPath}`;
+        ? `shrk packs sign ${callerShellWord(packPath) ?? '"<pack>"'}`
+        : `shrk packs doctor --release --cwd ${callerShellWord(packPath) ?? '"<pack>"'}`;
   return {
     schema: 'sharkcraft.pack-dev-status/v1',
     packPath,

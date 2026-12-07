@@ -19,6 +19,7 @@
 import { existsSync, readdirSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import type { ISharkcraftInspection } from './sharkcraft-inspector.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 export const PACK_AUTHOR_STATUS_SCHEMA = 'sharkcraft.pack-author-status/v1';
 export const PACK_AUTHOR_PREVIEW_SCHEMA = 'sharkcraft.pack-author-preview/v1';
@@ -244,7 +245,7 @@ export function buildPackAuthorPreview(
       assetId: input.assetId,
       implemented: true,
       nextCommands: [
-        `shrk knowledge add --id ${input.assetId}${input.reason ? ` --reason "${input.reason}"` : ''}`,
+        `shrk knowledge add --id ${callerShellWord(input.assetId) ?? '"<id>"'}${input.reason ? ` --reason ${callerShellWord(input.reason) ?? '"<reason>"'}` : ''}`,
         `shrk knowledge stale-check --ci`,
         `shrk self-config doctor`,
         `shrk pack author pending`,

@@ -425,7 +425,7 @@ async function runOneDelegateAttempt(
   const baseResult: IExecuteDelegateRunResult = {
     status: 'generated',
     recipeId: recipe.id,
-    message: input.apply ? '' : `signed plan written to ${planPath} (not applied; review the diff, then \`shrk apply ${planPath} --verify-signature\` or re-run with --apply)`,
+    message: input.apply ? '' : `signed plan written to ${planPath} (not applied; review the diff, then \`shrk apply ${callerShellWord(planPath) ?? '"<plan>"'} --verify-signature\` or re-run with --apply)`,
     planPath,
     ops: edit.ops.length,
     droppedOps: packaged.value.droppedOps,
@@ -1275,7 +1275,8 @@ async function runDelegateBrief(args: ParsedArgs): Promise<number> {
   process.stdout.write(kv('guardrail globs', r.guardrailGlobs.join(', ')) + '\n');
   process.stdout.write(kv('verification', r.verificationIds.join(', ') || '(none)') + '\n');
   process.stdout.write(kv('provider', `${brief.provider}${r.model ? ` (${r.model})` : ''}`) + '\n');
-  process.stdout.write(`\nNext:\n  ${brief.next}\n`);
+  if (brief.next) process.stdout.write(`\nNext:\n  ${brief.next}\n`);
+  else process.stdout.write('\nNo command is printed: the task text cannot be one shell word. Quote it yourself in `shrk delegate run <task> --recipe <id> --apply`.\n');
   return 0;
 }
 

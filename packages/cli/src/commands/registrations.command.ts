@@ -39,6 +39,7 @@ import {
 import { asJson, header } from '../output/format-output.ts';
 import { writeRejectedEntriesNote } from '../output/rejected-entries-note.ts';
 import { savePlanToFile, signPlan, type ISavedPlan } from '@shrkcrft/generator';
+import { callerShellWord } from '@shrkcrft/shared';
 
 const REGISTRATION_HINT_SYNTHETIC_TEMPLATE = '__registration-hint__';
 
@@ -388,7 +389,7 @@ const registrationsPlanCommand: ICommandHandler = {
       }
       if (!flagBool(args, 'json')) {
         process.stdout.write(`Saved registration-hint plan to ${abs}\n`);
-        process.stdout.write(`Apply: shrk apply ${abs} --verify-signature\n`);
+        process.stdout.write(`Apply: shrk apply ${callerShellWord(abs) ?? '"<plan>"'} --verify-signature\n`);
       } else {
         process.stdout.write(asJson({ saved: abs, plan: saved }) + '\n');
       }

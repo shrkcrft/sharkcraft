@@ -264,7 +264,7 @@ function buildTaskCommands(
 
   // Risk-driven extras
   if (risk.riskLevel === TaskRiskLevel.High || risk.riskLevel === TaskRiskLevel.Critical) {
-    commands.push('shrk risk "' + intent.task + '" --explain');
+    commands.push('shrk risk ' + (callerShellWord(intent.task) ?? '"<task>"') + ' --explain');
     commands.push('shrk architecture map --risk --signals');
     commands.push('shrk policy run --explain-overrides');
     risks.push(`Task risk level is ${risk.riskLevel} (score ${risk.score}).`);

@@ -11,6 +11,7 @@
 import type { IWorkspaceCommandContext } from './i-workspace-command-context.ts';
 import { resolveWorkspaceGates } from './resolve-workspace-gates.ts';
 import { WorkspaceGate } from './workspace-gate.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 export const FAILURE_DIAGNOSTIC_SCHEMA = 'sharkcraft.failure-diagnostic/v1';
 
@@ -102,7 +103,7 @@ export function diagnosePackHelperMissing(symbol: string, packName: string): IFa
     'pack-helper-missing',
     `Pack "${packName}" imports "${symbol}" from @shrkcrft/plugin-api which is not exported.`,
     'The pack expects a newer plugin-api than the consumer has installed.',
-    `shrk packs compat ${packName} --consumer-root <consumer-path>`,
+    `shrk packs compat ${callerShellWord(packName) ?? '"<pack>"'} --consumer-root <consumer-path>`,
     'docs/pack-authoring.md',
     { symbol, packName },
   );
@@ -147,7 +148,7 @@ export function diagnoseMissingTemplateVariables(templateId: string, missing: re
     'missing-template-variables',
     `Template "${templateId}" is missing variables: ${missing.join(', ')}.`,
     'The template expects these variables to be passed via --var key=value.',
-    `shrk gen ${templateId} <name> ${missing.map((m) => `--var ${m}=<value>`).join(' ')}`,
+    `shrk gen ${callerShellWord(templateId) ?? '"<template>"'} <name> ${missing.map((m) => `--var ${callerShellWord(m) ?? '"<name>"'}=<value>`).join(' ')}`,
     'docs/templates.md',
     { templateId, missing },
   );
@@ -191,7 +192,7 @@ export function diagnosePlanSignatureMismatch(planFile: string): IFailureDiagnos
     'plan-signature-mismatch',
     `Plan signature did not verify for ${planFile}.`,
     'The plan has been edited after it was signed, or the signing secret has changed.',
-    `shrk plan review ${planFile}`,
+    `shrk plan review ${callerShellWord(planFile) ?? '"<plan>"'}`,
     'docs/security.md',
     { planFile },
   );

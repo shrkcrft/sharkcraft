@@ -5,6 +5,7 @@ import {
 } from '@shrkcrft/presets';
 import { inspectionReferenceLookup } from '@shrkcrft/inspector';
 import type { IToolDefinition } from '../server/tool-definition.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 export const previewPresetApplicationTool: IToolDefinition = {
   name: 'preview_preset_application',
@@ -43,13 +44,12 @@ export const previewPresetApplicationTool: IToolDefinition = {
       .filter((e) => e.status === 'skip-existing')
       .map((e) => e.relPath);
 
-    const applyCommand =
-      'shrk presets apply ' +
-      id +
-      ' --write' +
-      (force ? ' --force' : '') +
-      (merge ? ' --merge' : '');
-    const patchCommand = 'shrk presets patch ' + id + ' --write';
+    // A preset id that cannot be one shell word leaves the writing commands out.
+    const idWord = callerShellWord(id);
+    const applyCommand = idWord
+      ? 'shrk presets apply ' + idWord + ' --write' + (force ? ' --force' : '') + (merge ? ' --merge' : '')
+      : undefined;
+    const patchCommand = idWord ? 'shrk presets patch ' + idWord + ' --write' : undefined;
 
     return {
       data: {
@@ -69,8 +69,8 @@ export const previewPresetApplicationTool: IToolDefinition = {
           missingRefs: references.missing,
         },
         warnings: plan.warnings,
-        humanRunsApply: applyCommand,
-        humanRunsPatch: patchCommand,
+        ...(applyCommand ? { humanRunsApply: applyCommand } : {}),
+        ...(patchCommand ? { humanRunsPatch: patchCommand } : {}),
         note:
           'MCP servers are read-only. To apply this preset, ask the human to run the apply or patch command above.',
       },

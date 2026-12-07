@@ -3,6 +3,7 @@ import type { ISurfaceDenial } from './i-surface-denial.ts';
 import { SurfaceLayer } from './surface-layer.ts';
 import { SurfaceRefusalReason } from './surface-refusal-reason.ts';
 import { TierSource } from './tier.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 /**
  * Structured error returned when a user / agent invokes a command the
@@ -160,7 +161,7 @@ export function surfaceRefusalOutput(
     : { stdout: '', stderr: renderSurfaceNotEnabledText(err) };
 }
 
-/** A command path / selector as ONE shell word: quoted when it holds a space or a glob. */
+/** A command path / selector as ONE shell word (the one quoting authority); the placeholder when it cannot be one. */
 function shellWord(value: string): string {
-  return /^[A-Za-z0-9._/:=@-]+$/.test(value) ? value : JSON.stringify(value);
+  return callerShellWord(value) ?? '"<command>"';
 }

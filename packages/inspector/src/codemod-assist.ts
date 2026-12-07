@@ -19,6 +19,7 @@
  */
 import type { IKnowledgeEntry } from '@shrkcrft/knowledge';
 import type { ICustomCheckReport } from './custom-checks.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 import { expandGatePlaceholders } from './expand-gate-placeholders.ts';
 import type { IWorkspaceCommandContext } from './i-workspace-command-context.ts';
 import { knowledgeRenameCommand } from './knowledge-rename-command.ts';
@@ -230,7 +231,7 @@ export function buildCodemodAssistReport(input: ICodemodAssistInput): ICodemodAs
       id: `codemod-${counter++}`,
       risk: CodemodRiskBand.Medium,
       description: `Medium-risk: ${groups.medium.length} file(s) with 1–5 consumers — ${suggestion} after re-import sweep.`,
-      suggestedCommand: `shrk impact analyze --files ${groups.medium.slice(0, 3).join(',')}`,
+      suggestedCommand: `shrk impact analyze --files ${callerShellWord(groups.medium.slice(0, 3).join(',')) ?? '"<files>"'}`,
     });
   }
   if (groups.high.length > 0) {
@@ -238,7 +239,7 @@ export function buildCodemodAssistReport(input: ICodemodAssistInput): ICodemodAs
       id: `codemod-${counter++}`,
       risk: CodemodRiskBand.High,
       description: `High-risk: ${groups.high.length} file(s) with >5 consumers — schedule with owners before rewriting.`,
-      suggestedCommand: `shrk impact analyze --files ${groups.high.slice(0, 3).join(',')}`,
+      suggestedCommand: `shrk impact analyze --files ${callerShellWord(groups.high.slice(0, 3).join(',')) ?? '"<files>"'}`,
     });
   }
   if (groups.unknown.length > 0) {
@@ -246,7 +247,7 @@ export function buildCodemodAssistReport(input: ICodemodAssistInput): ICodemodAs
       id: `codemod-${counter++}`,
       risk: CodemodRiskBand.Unknown,
       description: `Unknown risk: ${groups.unknown.length} file(s) — run impact-analysis to fill in consumer counts.`,
-      suggestedCommand: `shrk impact analyze --files ${groups.unknown.slice(0, 3).join(',')}`,
+      suggestedCommand: `shrk impact analyze --files ${callerShellWord(groups.unknown.slice(0, 3).join(',')) ?? '"<files>"'}`,
     });
   }
   checklist.push({

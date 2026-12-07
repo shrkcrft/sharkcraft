@@ -164,8 +164,8 @@ export const traceCommand: ICommandHandler = {
       if (symReport.primaryFile) {
         process.stdout.write(`\nPrimary file: ${symReport.primaryFile}\n`);
         process.stdout.write(`\nNext commands:\n`);
-        process.stdout.write(`  shrk impact --symbol ${symbol}\n`);
-        process.stdout.write(`  shrk impact ${symReport.primaryFile}\n`);
+        process.stdout.write(`  shrk impact --symbol ${callerShellWord(symbol) ?? '"<symbol>"'}\n`);
+        process.stdout.write(`  shrk impact ${callerShellWord(symReport.primaryFile) ?? '"<path>"'}\n`);
       } else {
         process.stdout.write(`\nAmbiguous — ${symReport.exactMatches.length} exact matches.\n`);
       }

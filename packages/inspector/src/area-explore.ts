@@ -421,7 +421,7 @@ export function exploreArea(input: IExploreAreaInput): IAreaExploreReport {
   nextCommands.push(`shrk impact --files ${relWord}`);
   nextCommands.push(`shrk check boundaries --files ${relWord}`);
   if (testCount === 0 && isDir) nextCommands.push(`shrk tests missing --area ${relWord}`);
-  if (relPath.startsWith('packages/')) nextCommands.push(`shrk architecture area packages/${relPath.split('/')[1]}`);
+  if (relPath.startsWith('packages/')) nextCommands.push(`shrk architecture area ${callerShellWord(`packages/${relPath.split('/')[1]}`) ?? '"<path>"'}`);
 
   return {
     schema: AREA_EXPLORE_SCHEMA,

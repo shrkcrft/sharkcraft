@@ -7,6 +7,7 @@ import {
 } from '@shrkcrft/plugin-api';
 import { importModuleViaLoader } from '@shrkcrft/core';
 import { typecheckPackAssets } from './pack-typecheck.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 export const PACK_RELEASE_CHECK_SCHEMA = 'sharkcraft.pack-release-check/v1';
 
@@ -266,7 +267,7 @@ export async function runPackReleaseCheck(
       message:
         'Manifest has no HMAC signature. Consumers who run `shrk packs verify` will see signature status "missing-signature".',
       suggestedFix: 'Run `shrk packs sign <manifest.ts> --output ...signed.json` with SHARKCRAFT_PACK_SECRET set.',
-      suggestedCommand: 'shrk packs sign ' + manifestFile + ' --verify-after-sign',
+      suggestedCommand: 'shrk packs sign ' + (callerShellWord(manifestFile) ?? '"<manifest>"') + ' --verify-after-sign',
       file: manifestFile,
     });
   } else if (manifest.signature.dev === true) {
@@ -280,7 +281,7 @@ export async function runPackReleaseCheck(
         'Manifest carries a dev signature (sig.dev = true) — verified only against the public dev secret and NOT release-trusted. Re-sign with the release secret before publishing.',
       suggestedFix:
         'Run `shrk packs sign <manifest.ts>` with SHARKCRAFT_PACK_SECRET set (no --dev) and ship the re-signed manifest.',
-      suggestedCommand: 'shrk packs sign ' + manifestFile + ' --verify-after-sign',
+      suggestedCommand: 'shrk packs sign ' + (callerShellWord(manifestFile) ?? '"<manifest>"') + ' --verify-after-sign',
       file: manifestFile,
     });
   }

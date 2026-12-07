@@ -621,7 +621,7 @@ export const impactCommand: ICommandHandler = {
             }
           }
           process.stdout.write('\nNext commands:\n');
-          process.stdout.write(`  shrk trace --symbol ${symbolFlag}\n`);
+          process.stdout.write(`  shrk trace --symbol ${callerShellWord(symbolFlag) ?? '"<symbol>"'}\n`);
           process.stdout.write(`  shrk search ${callerShellWord(symbolFlag) ?? '"<query>"'}\n`);
         }
         return 1;
@@ -637,7 +637,7 @@ export const impactCommand: ICommandHandler = {
           }
           process.stdout.write('\nNext commands:\n');
           process.stdout.write(`  shrk impact <file>\n`);
-          process.stdout.write(`  shrk trace --symbol ${symbolFlag}\n`);
+          process.stdout.write(`  shrk trace --symbol ${callerShellWord(symbolFlag) ?? '"<symbol>"'}\n`);
         }
         return 1;
       }

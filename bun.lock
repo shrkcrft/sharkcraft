@@ -502,6 +502,7 @@
         "@shrkcrft/graph": "workspace:*",
         "@shrkcrft/impact-engine": "workspace:*",
         "@shrkcrft/inspector": "workspace:*",
+        "@shrkcrft/shared": "workspace:*",
         "@shrkcrft/structural-search": "workspace:*",
       },
     },

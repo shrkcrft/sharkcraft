@@ -14,7 +14,7 @@ function nextHint(id: string, task: string | undefined, whyNot: boolean): string
   const cmd = whyNot ? 'why-not' : 'why';
   const word = task ? callerShellWord(task) : null;
   const t = task ? ` --for-task ${word ?? '"<task>"'}` : '';
-  return `Next: \`shrk ${cmd} ${id}${t}\` (CLI is the only write path).`;
+  return `Next: \`shrk ${cmd} ${callerShellWord(id) ?? '"<id>"'}${t}\` (CLI is the only write path).`;
 }
 
 const REQUEST_SCHEMA = {

@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { callerShellWord } from '@shrkcrft/shared';
 import * as nodePath from 'node:path';
 import {
   AssetKind,
@@ -685,7 +686,7 @@ export const templatesScaffoldCommand: ICommandHandler = {
       title: input.title,
       preview: { ts: tsRel, explainer: mdRel },
       nextCommands: [
-        `shrk apply --asset-preview ${tsRel} --target <path-to-templates.ts>`,
+        `shrk apply --asset-preview ${callerShellWord(tsRel) ?? '"<path>"'} --target <path-to-templates.ts>`,
         `shrk templates drift --min-severity warning`,
         `shrk self-config doctor`,
         `shrk packs signature-status`,

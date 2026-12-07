@@ -46,6 +46,7 @@ import type { IUnitStateNoteRow } from './i-unit-state-note-row.ts';
 import type { GatePlane, IGateRuleView } from './gate-rule-view.ts';
 import { measureRegistrationRoles } from './measure-registration-roles.ts';
 import { registryLiveness } from './registry-liveness.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 /**
  * Run every data-defined plane's VIOLATION check and normalize the results.
@@ -408,7 +409,7 @@ function runRegistrationPlane(
         id: t.token,
         ...(t.declared[0] ? { file: t.declared[0].file, line: t.declared[0].line } : {}),
         message: 'declared/consumed but provided by nothing — resolves to nothing at runtime',
-        hint: `trace it with \`shrk wiring chain ${t.token}\``,
+        hint: `trace it with \`shrk wiring chain ${callerShellWord(t.token) ?? '"<token>"'}\``,
       })),
       ...(skipped ? { skipReason: emptiness?.skipReason ?? staleReason } : {}),
       ...(roles.error !== undefined ? { error: roles.error } : {}),

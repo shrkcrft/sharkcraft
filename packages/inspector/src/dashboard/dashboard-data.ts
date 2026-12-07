@@ -66,6 +66,7 @@ import { loadScaffoldPatternsFromInspection } from '../scaffold-patterns.ts';
 import { buildQualityReport, type IQualityConfig } from '../quality-report.ts';
 import { buildSafetyAudit } from '../safety-audit.ts';
 import { buildRepositoryStats } from '../repository-stats.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 /* -------------------------------------------------------------------------- */
 /* shared helpers                                                              */
@@ -742,7 +743,7 @@ export function buildDashboardReview(
     suggestedChecks: [],
     artifacts: [artifactRef('review-packet', path, { format: 'json' })],
     commandHints: [
-      commandHint(`shrk report review ${path} --format html --output ./review.html`, 'Render the packet as HTML', 'read-only'),
+      commandHint(`shrk report review ${callerShellWord(path) ?? '"<path>"'} --format html --output ./review.html`, 'Render the packet as HTML', 'read-only'),
     ],
   };
 }

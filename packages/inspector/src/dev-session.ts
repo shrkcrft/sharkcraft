@@ -9,6 +9,7 @@ import {
 } from 'node:fs';
 import * as nodePath from 'node:path';
 import type { ITaskPacket } from './task-packet.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 export const DEV_SESSION_SCHEMA = 'sharkcraft.dev-session/v1';
 
@@ -336,7 +337,7 @@ export function computeDevNextAction(load: IDevSessionLoad): IDevNextAction {
     const planFile = nodePath.join(load.dir, 'plans', unappliedPlans[0]!);
     return {
       action: 'Apply a reviewed plan (human approval required)',
-      command: `shrk apply ${planFile} --verify-signature`,
+      command: `shrk apply ${callerShellWord(planFile) ?? '"<plan>"'} --verify-signature`,
       reason: 'All saved plans have been reviewed; apply is the human step that writes files.',
       requiresHumanApproval: true,
     };

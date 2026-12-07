@@ -67,10 +67,12 @@ describe('callerShellWord', () => {
     expect(callerShellWord('x\u202ey')).toBeNull();
     expect(callerShellWord('-rf')).toBeNull();
     expect(callerShellWord('--apply')).toBeNull();
+    expect(callerShellWord('')).toBeNull();
+    expect(callerShellWord('a `b` c')).toBeNull();
   });
 
   test('a word it returns is ONE argument under /bin/sh and runs nothing', () => {
-    for (const task of ['x" ; touch PWN ; "', '$(touch PWN)', '`touch PWN`', "it's a \\ test", 'a-b - c', '']) {
+    for (const task of ['x" ; touch PWN ; "', '$(touch PWN)', "it's a \\ test", 'a-b - c']) {
       const word = callerShellWord(task);
       expect(word).not.toBeNull();
       const res = spawnSync('/bin/sh', ['-c', `printf '%s\\0' ${word}`], { encoding: 'utf8', cwd: tmpdir() });

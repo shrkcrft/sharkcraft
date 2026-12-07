@@ -37,6 +37,7 @@ import {
 import { ContributionKind } from './contribution-kind.ts';
 import type { IContributionEntryRejection } from './i-contribution-entry-rejection.ts';
 import { describePackAssetFreshness, detectPackAssetFreshness } from './pack-asset-freshness.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 export { ContributionKind } from './contribution-kind.ts';
 
@@ -649,7 +650,7 @@ function buildPackContributionsInventorySync(
         severity: 'error',
         message: `${rel} failed to load (${failure.message}) — nothing in it takes effect; any id listed for it was scraped by regex.`,
         nextCommand: group.packageRoot
-          ? `shrk packs release-check ${nodePath.relative(inspection.projectRoot, group.packageRoot) || '.'}`
+          ? `shrk packs release-check ${callerShellWord(nodePath.relative(inspection.projectRoot, group.packageRoot) || '.') ?? '"<pack>"'}`
           : 'shrk doctor',
       });
     }
@@ -816,7 +817,7 @@ function buildPackContributionsInventorySync(
       sources: [{ source: ContributionSource.Pack, packageName: pack.packageName, sourceFile: pack.packageRoot }],
       severity: 'warning',
       message: describePackAssetFreshness(freshness).signature ?? `Pack ${pack.packageName} signature is stale.`,
-      nextCommand: `SHARKCRAFT_PACK_SECRET=<secret> shrk packs sign ${nodePath.relative(inspection.projectRoot, pack.packageRoot)}`,
+      nextCommand: `SHARKCRAFT_PACK_SECRET=<secret> shrk packs sign ${callerShellWord(nodePath.relative(inspection.projectRoot, pack.packageRoot)) ?? '"<pack>"'}`,
     });
   }
 

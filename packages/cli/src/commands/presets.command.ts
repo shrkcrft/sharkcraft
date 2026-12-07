@@ -39,6 +39,7 @@ import {
 } from '../command-registry.ts';
 import { asJson, header, kv } from '../output/format-output.ts';
 import { writeRejectedEntriesNote } from '../output/rejected-entries-note.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 function compact(p: IPreset): Record<string, unknown> {
   return {
@@ -410,7 +411,9 @@ export const presetsPreviewCommand: ICommandHandler = {
       process.stdout.write('\nReferenced assets (resolved against current inspection):\n');
       describeReferences(references);
     }
-    process.stdout.write('\nRe-run with `shrk presets apply ' + id + ' --write` to write.\n');
+    // An id that cannot be one shell word leaves the writing command out.
+    const idWord = callerShellWord(id);
+    if (idWord) process.stdout.write('\nRe-run with `shrk presets apply ' + idWord + ' --write` to write.\n');
     return 0;
   },
 };

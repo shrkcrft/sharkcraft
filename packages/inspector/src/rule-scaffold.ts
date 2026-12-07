@@ -14,6 +14,7 @@
  */
 import { expandGatePlaceholders } from './expand-gate-placeholders.ts';
 import type { IWorkspaceCommandContext } from './i-workspace-command-context.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 export const RULE_SCAFFOLD_SCHEMA = 'sharkcraft.rule-scaffold/v1';
 
@@ -349,7 +350,7 @@ export function buildRuleScaffold(input: IRuleScaffoldInput): IRuleScaffoldResul
     language: 'markdown',
   };
   const nextCommands = [
-    `shrk rules doctor --id ${input.id}`,
+    `shrk rules doctor --id ${callerShellWord(input.id) ?? '"<id>"'}`,
     'shrk doctor',
   ];
   return {

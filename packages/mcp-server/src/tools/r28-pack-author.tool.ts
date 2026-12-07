@@ -8,6 +8,7 @@
 import { buildPackDevStatus, runPackTests } from '@shrkcrft/inspector';
 import type { IToolDefinition } from '../server/tool-definition.ts';
 import { isAbsolute, resolve } from 'node:path';
+import { callerShellWord } from '@shrkcrft/shared';
 
 function nextHint(cmd: string): string {
   return `Next: \`${cmd}\` (CLI is the only write path).`;
@@ -38,7 +39,7 @@ export const getPackDevStatusTool: IToolDefinition = {
       ...(consumerAbs ? { consumerPath: consumerAbs } : {}),
     });
     return {
-      text: nextHint(`shrk packs dev-status ${packPath}`),
+      text: nextHint(`shrk packs dev-status ${callerShellWord(packPath) ?? '"<path>"'}`),
       data: status,
     };
   },
@@ -66,7 +67,7 @@ export const previewPackTestsTool: IToolDefinition = {
       ...(caseId ? { caseId } : {}),
     });
     return {
-      text: nextHint(`shrk packs test ${packPath} --cases`),
+      text: nextHint(`shrk packs test ${callerShellWord(packPath) ?? '"<path>"'} --cases`),
       data: report,
     };
   },

@@ -99,6 +99,7 @@ import {
   type IPackContributionsInventory,
 } from './pack-contributions-inventory.ts';
 import type { ISharkcraftInspection } from './sharkcraft-inspector.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 export const SELF_CONFIG_DOCTOR_V2_SCHEMA = 'sharkcraft.self-config-doctor/v2';
 
@@ -1264,7 +1265,7 @@ function checkPipelines(
             resolvedAs === undefined
               ? `Pipeline "${p.id}" step "${step.id}" references unknown id "${ref}".`
               : `Pipeline "${p.id}" step "${step.id}" references "${ref}", which is a ${kinds.join(' | ')} — a step reference names a knowledge entry, template, path convention, convention or helper.`,
-          nextCommand: `shrk self-config resolve ${ref}`,
+          nextCommand: `shrk self-config resolve ${callerShellWord(ref) ?? '"<id>"'}`,
           confidence: 'medium',
         });
       }
@@ -1722,7 +1723,7 @@ function checkDeclaredCrossReferences(
           : row.didYouMean.length > 0
             ? `Did you mean "${row.didYouMean[0]}"? Correct the id, register the target, or remove it from \`${row.field}\`.`
             : `Register the target, or remove the id from \`${row.field}\`.`,
-      nextCommand: `shrk self-config resolve ${row.targetId}`,
+      nextCommand: `shrk self-config resolve ${callerShellWord(row.targetId) ?? '"<id>"'}`,
       confidence: 'high',
     });
   }
@@ -1879,7 +1880,7 @@ function checkContributionRejections(
         relation: 'validates',
         file: r.file,
         message: `${f.kind} ${who} in ${r.file} (${where}) was rejected by its loader — ${reason}. It does not take effect.`,
-        nextCommand: r.packageName ? `shrk packs contributions --pack ${r.packageName}` : f.doctor,
+        nextCommand: r.packageName ? `shrk packs contributions --pack ${callerShellWord(r.packageName) ?? '"<pack>"'}` : f.doctor,
         confidence: 'high',
       });
     }
