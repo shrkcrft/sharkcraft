@@ -51,12 +51,16 @@ describe('createRealRootGuard is the realpathSync containment, path for path', (
   symlinkSync(root, join(root, 'self'));
   symlinkSync(join(out, 'dir'), join(root, 'a/b/deep-out'));
   symlinkSync(join(root, 'a/b'), join(root, 'a/b/loop'));
+  file(out, 'dir/subdir/file.ts');
+  file(out, 'dir/subdir/deeper/file.ts');
+  file(root, '..odd/file.ts');
+  file(root, 'a/..hidden/file.ts');
 
   const paths = [
     'a/b/c.ts', 'a/b/d.ts', 'a', 'a/b', 'Case/File.ts', 'case/file.ts', 'CASE/FILE.TS', 'plain.ts', 'PLAIN.ts', 'emptydir',
     'leaf-out.ts', 'leaf-in.ts', 'dir-out', 'dir-out/inner.ts', 'dir-out/missing.ts', 'dir-in', 'dir-in/b/c.ts', 'chain-dir/b/c.ts',
     'chain-dir/b/c.ts/x', 'chain-leaf', 'chain-leaf-out', 'dangling', 'dangling-chain', 'dangling/x.ts', 'a/up', 'a/up/plain.ts',
-    'a/up/a/b/c.ts', 'self', 'self/plain.ts', 'self/self/plain.ts', 'a/b/deep-out/inner.ts', 'a/b/loop/c.ts', 'a/b/loop/loop/loop/d.ts',
+    'a/up/a/b/c.ts', 'self', 'self/plain.ts', 'self/self/plain.ts', 'a/b/deep-out/inner.ts', 'dir-out/subdir/file.ts', 'dir-out/subdir/deeper/file.ts', 'dir-out/subdir', 'dir-out/subdir/missing.ts', 'a/b/deep-out/subdir/file.ts', 'chain-dir/b/../b/c.ts', '..odd/file.ts', '..odd', 'a/..hidden/file.ts', '..odd/missing.ts', 'a/b/loop/c.ts', 'a/b/loop/loop/loop/d.ts',
     'missing.ts', 'a/missing.ts', 'nope/deep/missing.ts', 'plain.ts/under', 'a/b/c.ts/../d.ts', 'a/../plain.ts', 'a/up/../x', 'dir-out/../plain.ts',
     './plain.ts', 'a//b/c.ts', 'a/./b/c.ts', '..', '../x', 'a/../../x', '', '.', '/', '/etc/hosts', 'a\\b', join(out, 'secret.ts'),
   ];
@@ -85,5 +89,12 @@ describe('createRealRootGuard is the realpathSync containment, path for path', (
     expect(guard('chain-leaf-out')).toBe(false);
     expect(guard('dangling-chain')).toBe(false);
     expect(guard('missing.ts')).toBe(false);
+    // A plain subdirectory below an out-of-root directory link is outside, not resolved lexically.
+    expect(guard('dir-out/subdir/file.ts')).toBe(false);
+    expect(guard('dir-out/subdir/deeper/file.ts')).toBe(false);
+    expect(guard('a/b/deep-out/subdir/file.ts')).toBe(false);
+    // A directory whose name merely starts with two dots is an ordinary directory, inside the root.
+    expect(guard('..odd/file.ts')).toBe(true);
+    expect(guard('a/..hidden/file.ts')).toBe(true);
   });
 });

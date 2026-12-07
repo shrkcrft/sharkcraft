@@ -351,6 +351,21 @@ describe('the selection of tests impact', () => {
       expect(r.selection).toBeUndefined();
       expect(r.selectionUnavailable).toContain('dependency-outside-workspace: packages/p/src/deep/c.ts');
     });
+
+    test('a plain subdirectory below a directory link out of the workspace is outside too', async () => {
+      const root = workspace(TWO);
+      const outDir = realpathSync(mkdtempSync(join(process.env['TMPDIR'] ?? tmpdir(), 'shrk-a33-wp5c-extdir-')));
+      roots.push(outDir);
+      mkdirSync(join(outDir, 'subdir'));
+      writeFileSync(join(outDir, 'subdir/c.ts'), 'export const c = 4;\n');
+      rmSync(join(root, 'packages/p/src/deep'), { recursive: true });
+      symlinkSync(outDir, join(root, 'packages/p/src/deep'));
+      writeFileSync(join(root, 'packages/p/src/b.ts'), "import { a } from './a';\nimport { c } from './deep/subdir/c';\nexport const b = a + c;\n");
+      buildFullIndex({ projectRoot: root });
+      const r = await selectionFor(root, ['packages/p/src/a.ts']);
+      expect(r.selection).toBeUndefined();
+      expect(r.selectionUnavailable).toContain('dependency-outside-workspace: packages/p/src/deep/subdir/c.ts');
+    });
   });
 
   test('survivors: the digest omits the specs, lists project.json on the path, and the id hashes the verdict; attempt.createdAt is the build time', async () => {
