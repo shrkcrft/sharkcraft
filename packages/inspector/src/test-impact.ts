@@ -3,6 +3,7 @@ import * as nodePath from 'node:path';
 import type { IVerdictCoverage } from '@shrkcrft/core';
 import { renderPosixCommand } from '@shrkcrft/shared';
 import { resolveOwningProject } from '@shrkcrft/workspace';
+import { createRealRootGuard } from './real-root-guard.ts';
 import { resolveWorkspaceGates } from './resolve-workspace-gates.ts';
 import type { ISharkcraftInspection } from './sharkcraft-inspector.ts';
 import type {
@@ -214,6 +215,7 @@ export function analyzeTestImpact(inspection: ISharkcraftInspection, input: ITes
   const projectOf = projectResolver(root);
   const planned = new Set((input.planned ?? []).map((x) => nodePath.posix.normalize(x.replace(/\\/g, '/'))));
   const fileExists = (p: string): boolean => existsSync(nodePath.join(root, p));
+  const specFileInside = specFileInsideGuard(root, graph);
   const isTest = (p: string): boolean => (graph ? graph.isTestFile(p) : /\.(?:test|spec)\.[jt]sx?$/.test(p));
 
   const records: ITestImpactInputRecord[] = [];
@@ -390,7 +392,7 @@ export function analyzeTestImpact(inspection: ISharkcraftInspection, input: ITes
   for (const rec of records) {
     if (isTest(rec.path)) continue;
     for (const c of siblingCandidates(rec.path)) {
-      if (c !== rec.path && isSpecFileInside(root, c, graph)) addReason(c, { kind: 'sibling', via: rec.path });
+      if (c !== rec.path && specFileInside(c)) addReason(c, { kind: 'sibling', via: rec.path });
     }
   }
   for (const [p, e] of reached) {
@@ -400,7 +402,7 @@ export function analyzeTestImpact(inspection: ISharkcraftInspection, input: ITes
       continue;
     }
     // A spec that reaches the graph through a symlink out of the root is never selected (a runner would execute it).
-    if (!isSpecFileInside(root, p, graph)) {
+    if (!specFileInside(p)) {
       add('spec-outside-workspace', `${p} is reached through the graph but its real path is outside the workspace root; it is not selected`);
       continue;
     }
@@ -608,17 +610,24 @@ function isInsideRealRoot(realRoot: string, abs: string): boolean {
   }
 }
 
-/** A sibling spec is a regular file whose real path is inside the root (a symlink out of the root is not one, indexed or not). */
-function isSpecFileInside(root: string, rel: string, graph: ITestImpactGraphSource | undefined): boolean {
-  if (graph !== undefined && !graph.hasFile(rel) && !existsSync(nodePath.join(root, rel))) return false;
-  const abs = nodePath.join(root, rel);
-  try {
-    if (!lstatSync(abs, { throwIfNoEntry: false })) return false;
-    if (!statSync(abs).isFile()) return false;
-    return isInsideRealRoot(realpathSync(root), abs);
-  } catch {
-    return false;
-  }
+/**
+ * A sibling spec is a regular file whose real path is inside the root (a symlink out of the root is not one, indexed or not).
+ * The containment is the shared {@link createRealRootGuard}, made once per analysis; a root that cannot be resolved admits nothing (the `realpathSync` throws into the catch).
+ */
+function specFileInsideGuard(root: string, graph: ITestImpactGraphSource | undefined): (rel: string) => boolean {
+  let insideRoot: ((rel: string) => boolean) | undefined;
+  return (rel) => {
+    if (graph !== undefined && !graph.hasFile(rel) && !existsSync(nodePath.join(root, rel))) return false;
+    const abs = nodePath.join(root, rel);
+    try {
+      if (!lstatSync(abs, { throwIfNoEntry: false })) return false;
+      if (!statSync(abs).isFile()) return false;
+      insideRoot ??= createRealRootGuard(realpathSync(root));
+      return insideRoot(rel);
+    } catch {
+      return false;
+    }
+  };
 }
 
 function siblingCandidates(file: string): string[] {

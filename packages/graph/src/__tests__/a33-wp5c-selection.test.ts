@@ -290,6 +290,84 @@ describe('the selection of tests impact', () => {
     });
   });
 
+  describe('the digest build: one probe per ancestor directory, one containment guard', () => {
+    const TWO: Record<string, string> = {
+      ...BASIC,
+      'packages/p/project.json': JSON.stringify({ name: 'pp' }),
+      'packages/p/src/deep/sub/c.ts': 'export const c = 3;\n',
+      'packages/p/src/deep/sub/c.spec.ts': "import { c } from './c';\nvoid c;\n",
+      'packages/p/src/b.ts': "import { a } from './a';\nimport { c } from './deep/sub/c';\nexport const b = a + c;\n",
+    };
+    const EXPECTED = [
+      'bun.lock',
+      'package.json',
+      'packages/p/package.json',
+      'packages/p/project.json',
+      'packages/p/src/a.ts',
+      'packages/p/src/b.ts',
+      'packages/p/src/deep/sub/c.ts',
+      'tsconfig.json',
+      'vitest.config.ts',
+    ];
+
+    test('two specs under one project: each package.json and project.json once, files and SHA-1s as the unmemoised walk gave them', async () => {
+      const root = workspace(TWO);
+      buildFullIndex({ projectRoot: root });
+      const r = await selectionFor(root, ['packages/p/src/a.ts', 'packages/p/src/deep/sub/c.ts']);
+      const sel = r.selection!;
+      expect(sel.specs.map((s) => s.path)).toEqual(['packages/p/src/b.spec.ts', 'packages/p/src/deep/sub/c.spec.ts']);
+      const digest = sel.dependencyDigest.files;
+      expect(JSON.stringify(digest)).toBe(JSON.stringify(EXPECTED.map((path) => ({ path, sha1: sha1(root, path) }))));
+      expect(digest.filter((f) => f.path.endsWith('package.json') || f.path.endsWith('project.json')).map((f) => f.path)).toEqual([
+        'package.json',
+        'packages/p/package.json',
+        'packages/p/project.json',
+      ]);
+      // The id is the hash of exactly those bytes.
+      expect(
+        computeSelectionId({
+          workspaceRoot: sel.workspaceRoot,
+          generation: sel.generation,
+          verdict: r.verdict,
+          completenessStatus: r.completeness.status,
+          specs: sel.specs,
+          dependencyFiles: EXPECTED.map((path) => ({ path, sha1: sha1(root, path) })),
+          commands: r.commands!,
+        }),
+      ).toBe(sel.id);
+    });
+
+    test('a symlinked directory out of the workspace on the closure still makes the selection unavailable', async () => {
+      const root = workspace(TWO);
+      const outDir = realpathSync(mkdtempSync(join(process.env['TMPDIR'] ?? tmpdir(), 'shrk-a33-wp5c-extdir-')));
+      roots.push(outDir);
+      writeFileSync(join(outDir, 'c.ts'), 'export const c = 4;\n');
+      rmSync(join(root, 'packages/p/src/deep'), { recursive: true });
+      symlinkSync(outDir, join(root, 'packages/p/src/deep'));
+      // The importer resolves './deep/sub/c' no more; point it at the linked directory's file.
+      writeFileSync(join(root, 'packages/p/src/b.ts'), "import { a } from './a';\nimport { c } from './deep/c';\nexport const b = a + c;\n");
+      buildFullIndex({ projectRoot: root });
+      const r = await selectionFor(root, ['packages/p/src/a.ts']);
+      expect(r.selection).toBeUndefined();
+      expect(r.selectionUnavailable).toContain('dependency-outside-workspace: packages/p/src/deep/c.ts');
+    });
+
+    test('a plain subdirectory below a directory link out of the workspace is outside too', async () => {
+      const root = workspace(TWO);
+      const outDir = realpathSync(mkdtempSync(join(process.env['TMPDIR'] ?? tmpdir(), 'shrk-a33-wp5c-extdir-')));
+      roots.push(outDir);
+      mkdirSync(join(outDir, 'subdir'));
+      writeFileSync(join(outDir, 'subdir/c.ts'), 'export const c = 4;\n');
+      rmSync(join(root, 'packages/p/src/deep'), { recursive: true });
+      symlinkSync(outDir, join(root, 'packages/p/src/deep'));
+      writeFileSync(join(root, 'packages/p/src/b.ts'), "import { a } from './a';\nimport { c } from './deep/subdir/c';\nexport const b = a + c;\n");
+      buildFullIndex({ projectRoot: root });
+      const r = await selectionFor(root, ['packages/p/src/a.ts']);
+      expect(r.selection).toBeUndefined();
+      expect(r.selectionUnavailable).toContain('dependency-outside-workspace: packages/p/src/deep/subdir/c.ts');
+    });
+  });
+
   test('survivors: the digest omits the specs, lists project.json on the path, and the id hashes the verdict; attempt.createdAt is the build time', async () => {
     const root = workspace({ ...BASIC, 'packages/p/project.json': JSON.stringify({ name: 'pp', targets: { test: { executor: '@nx/vitest:test' } } }) }, [
       { ...TEMPLATE_DEFAULT, default: undefined, executor: '@nx/vitest:test' },

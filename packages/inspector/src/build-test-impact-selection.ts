@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import * as nodePath from 'node:path';
 import type { ITestCommandTemplate } from '@shrkcrft/config';
 import { inspectWorkspaceSync, resolveOwningProject } from '@shrkcrft/workspace';
+import { createRealRootGuard } from './real-root-guard.ts';
 import { collectUntrustedTestCommands } from './collect-untrusted-test-commands.ts';
 import type { ITestCommandProject } from './i-test-command-project.ts';
 import type { IUncommandedTestProject } from './i-uncommanded-test-project.ts';
@@ -69,16 +70,6 @@ function realOrSelf(p: string): string {
 }
 
 const byPath = (a: { path: string }, b: { path: string }): number => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
-
-/** True when the real path of `rel` (under the real root `root`) stays inside it; a path that cannot be resolved is outside. */
-function isInsideRealRoot(root: string, rel: string): boolean {
-  try {
-    const r = nodePath.relative(root, realpathSync(nodePath.join(root, rel)));
-    return r !== '' && r !== '..' && !r.startsWith('..' + nodePath.sep) && !nodePath.isAbsolute(r);
-  } catch {
-    return false;
-  }
-}
 
 function newAttemptId(): string {
   // Hex: never starts with `-`, so `tests confirm --attempt <id>` cannot read it as a flag.
@@ -221,10 +212,11 @@ function collectDependencyDigest(
 ): { files: ITestDependencyFile[] } | { outside: string } {
   const specSet = new Set(specPaths);
   const files = new Map<string, string>();
+  const isInsideRealRoot = createRealRootGuard(root);
   // The forward import closure, from the generation's fingerprints.
   for (const p of graph.forwardClosure(specPaths)) {
     if (specSet.has(p)) continue;
-    if (!isInsideRealRoot(root, p)) return { outside: p };
+    if (!isInsideRealRoot(p)) return { outside: p };
     const sha1 = graph.fingerprintSha1(p);
     if (sha1 !== undefined) files.set(p, sha1);
   }
@@ -237,9 +229,13 @@ function collectDependencyDigest(
       if (exists(rel)) config.add(rel);
     }
   }
+  const probedDirs = new Set<string>();
   for (const spec of specPaths) {
     let dir = nodePath.posix.dirname(spec);
     for (;;) {
+      // A directory probed before had its ancestors probed in the same pass.
+      if (probedDirs.has(dir)) break;
+      probedDirs.add(dir);
       for (const name of ['package.json', 'project.json']) {
         const rel = dir === '.' ? name : `${dir}/${name}`;
         if (exists(rel)) config.add(rel);
@@ -251,7 +247,7 @@ function collectDependencyDigest(
   for (const name of LOCKFILES) if (exists(name)) config.add(name);
   for (const rel of config) {
     if (specSet.has(rel) || files.has(rel)) continue;
-    if (!isInsideRealRoot(root, rel)) return { outside: rel };
+    if (!isInsideRealRoot(rel)) return { outside: rel };
     const sha1 = graph.fileSha1(rel);
     if (sha1 !== undefined) files.set(rel, sha1);
   }
