@@ -13,7 +13,10 @@ import { GraphIndexState, GraphRefreshMode, refreshGraphIndex } from '../indexer
 
 /**
  * alpha.33 acceptance cases of the store publication that the other a33 suites
- * do not pin by shape: V12.1, V12.4, V12.6, V12.9, V12.10 and V1.5.
+ * do not pin by shape: V12.1, V12.4, V12.9, V12.10 and V1.5. V12.6 (written for
+ * per-entry lock files) is superseded under the single writer.lock design by
+ * "8 processes: exactly one holder at any time" in a33-publication.test.ts; it is
+ * not pinned here.
  */
 
 const DEAD_PID = 2147483646;
@@ -157,7 +160,7 @@ describe('V12.4 leftovers of killed writers', () => {
   });
 });
 
-describe('V12.6 / V12.9 / V12.10 under the single writer.lock design', () => {
+describe('V12.9 / V12.10 under the single writer.lock design', () => {
   test('V12.9 a writer killed while writing its lock leaves only a temporary file: later writers take the lock and the leftover is removed', () => {
     const root = tmp('shrk-a33-v129-');
     try {
