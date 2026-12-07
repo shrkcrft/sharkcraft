@@ -8,6 +8,7 @@
 import * as http from 'node:http';
 import * as fs from 'node:fs';
 import * as nodePath from 'node:path';
+import { hostHeaderAllowed } from './host-header-allowed.ts';
 import { devNextCommand, renderDevSessionHtml, scanDevSession, type IDevSessionLoad } from '@shrkcrft/inspector';
 
 export interface ILiveSessionServerOptions {
@@ -80,7 +81,13 @@ export async function startLiveSessionServer(
     }
   }
 
+  let boundPort = port;
   const server = http.createServer((req, res) => {
+    if (!hostHeaderAllowed(req, host, boundPort)) {
+      res.statusCode = 403;
+      res.end();
+      return;
+    }
     try {
       if (live && req.url === '/events') {
         if (req.method !== 'GET') {
@@ -131,6 +138,7 @@ export async function startLiveSessionServer(
   await new Promise<void>((resolve) => server.listen(port, host, () => resolve()));
   const addr = server.address();
   const realPort = typeof addr === 'object' && addr ? addr.port : port;
+  boundPort = realPort;
   return {
     url: `http://${host}:${realPort}`,
     host,
