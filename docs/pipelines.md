@@ -90,6 +90,27 @@ shrk pipelines context feature-dev --task "<task>"        # pipeline + context
 shrk pipelines plan feature-dev --task "<task>"           # plan, no execution
 ```
 
+### Caller values in commands
+
+`plan`, `script`, `next` and the MCP tool `create_pipeline_plan` put the
+caller's values (`<task>`, `<repo>`, `<pipelineId>`, `--var name=value` /
+`inputs`) into a step's `cliCommands` as ONE quoted POSIX shell word each:
+`--task "<task>"` with the task `add login` prints `--task 'add login'`, and
+`<repo>/plans/<name>.json` is one word. A command is left out, and named as
+`nothing to run — <step>: not shown — <reason>: <command>` (a comment in a
+script, `nothingToRun` in JSON), when:
+
+- a value holds a line break or another control character (C0, DEL, C1,
+  U+2028/2029, bidi controls);
+- the placeholder is in a word whose text the shell decides (`$`, `~`, a glob,
+  a backslash, an unclosed quote, `$` / backtick / backslash inside `"…"`);
+- the placeholder stands where the shell reads a command name (the caller
+  would choose the program).
+
+A placeholder after an unquoted `#` (a comment) and one with no value are left
+as written. Descriptions and instructions are text: they get the values as
+given (a script writes them as comment lines).
+
 ## MCP tools
 
 | Tool | What |

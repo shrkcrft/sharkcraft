@@ -31,6 +31,8 @@ export const createPipelinePlanTool: IToolDefinition = {
       inputs: (input.inputs as Record<string, string> | undefined) ?? {},
       includeOptional: (input.includeOptional as string[] | undefined) ?? [],
     });
+    // A command a caller value could not be put in safely is left out and named, as an unbuildable one is.
+    const nothingToRun = [...shown.nothingToRun, ...interp.nothingToRun];
     const data: Record<string, unknown> = {
       pipelineId: pipeline.id,
       title: pipeline.title,
@@ -38,10 +40,10 @@ export const createPipelinePlanTool: IToolDefinition = {
       task: interp.task,
       inputs: interp.inputs,
       steps: interp.steps,
-      ...(shown.nothingToRun.length > 0 ? { nothingToRun: shown.nothingToRun } : {}),
+      ...(nothingToRun.length > 0 ? { nothingToRun } : {}),
     };
     if (input.includeScript === true) {
-      data.script = renderPipelineScript(interp);
+      data.script = renderPipelineScript(interp, nothingToRun);
     }
     return { data };
   },

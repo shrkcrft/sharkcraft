@@ -63,7 +63,7 @@ describe('interpolatePipeline', () => {
 
   test('substitutes <task>, <repo>, <pipelineId> and named <input> placeholders', () => {
     expect(byId('ctx').cliCommands[0]).toBe(
-      'shrk context --task "add login" --repo /repo --pipeline demo',
+      "shrk context --task 'add login' --repo /repo --pipeline demo",
     );
     expect(byId('ctx').description).toBe('context for add login');
     expect(byId('gen').cliCommands[0]).toBe('shrk gen auth');
@@ -169,7 +169,7 @@ describe('renderPipelineScript', () => {
       'set -euo pipefail',
       '',
       '# === 1. [command] build ===',
-      'shrk context --task "do x"',
+      "shrk context --task 'do x'",
       '',
       '# === 2. [command] test ===',
       'bun test',

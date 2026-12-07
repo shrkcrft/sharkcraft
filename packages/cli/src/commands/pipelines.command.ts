@@ -171,20 +171,26 @@ export const pipelinesPlanCommand: ICommandHandler = {
     }
 
     const shown = expandPipelineCommands(pipeline, inspection.workspace, { all: true });
-    const interpolated = shown.pipeline.steps.map((step) => ({
+    // One substitution path (`interpolatePipeline`): the task is one quoted word in a command. Every step is
+    // listed, optional ones included.
+    const interp = interpolatePipeline(shown.pipeline, {
+      task,
+      projectRoot: inspection.projectRoot,
+      includeOptional: ['*'],
+    });
+    const interpolated = interp.steps.map((step) => ({
       id: step.id,
       type: step.type,
       description: step.description,
-      required: step.required !== false,
-      humanReview: step.humanReview === true,
+      required: step.required,
+      humanReview: step.humanReview,
       enabledWhen: step.enabledWhen,
-      instruction: step.instruction
-        ? step.instruction.replace(/<task>/g, task)
-        : undefined,
-      mcpTools: step.mcpTools ?? [],
-      cliCommands: (step.cliCommands ?? []).map((c) => c.replace(/<task>/g, task)),
-      references: step.references ?? [],
+      instruction: step.instruction,
+      mcpTools: step.mcpTools,
+      cliCommands: step.cliCommands,
+      references: step.references,
     }));
+    const nothingToRun = [...shown.nothingToRun, ...interp.nothingToRun];
 
     if (flagBool(args, 'json')) {
       process.stdout.write(
@@ -192,7 +198,7 @@ export const pipelinesPlanCommand: ICommandHandler = {
           pipeline: { id: pipeline.id, title: pipeline.title, description: pipeline.description },
           task,
           steps: interpolated,
-          ...(shown.nothingToRun.length > 0 ? { nothingToRun: shown.nothingToRun } : {}),
+          ...(nothingToRun.length > 0 ? { nothingToRun } : {}),
         }) + '\n',
       );
       return 0;
@@ -213,7 +219,7 @@ export const pipelinesPlanCommand: ICommandHandler = {
         process.stdout.write(`     references: ${step.references.join(', ')}\n`);
       }
     }
-    for (const n of shown.nothingToRun) process.stdout.write(`nothing to run — ${n}\n`);
+    for (const n of nothingToRun) process.stdout.write(`nothing to run — ${n}\n`);
     process.stdout.write('\n');
     return 0;
   },
@@ -250,7 +256,7 @@ export const pipelinesScriptCommand: ICommandHandler = {
       includeOptional: includeOptionalList,
     });
     // A command this repository cannot run is named in a comment, never run or guessed.
-    const script = renderPipelineScript(interp, shown.nothingToRun);
+    const script = renderPipelineScript(interp, [...shown.nothingToRun, ...interp.nothingToRun]);
     if (flagBool(args, 'json')) {
       process.stdout.write(asJson({ pipelineId: pipeline.id, task, script }) + '\n');
       return 0;
@@ -304,7 +310,10 @@ export const pipelinesNextCommand: ICommandHandler = {
     if (next.instruction) process.stdout.write(`  instruction: ${next.instruction}\n`);
     if (next.mcpTools.length) process.stdout.write(`  mcpTools: ${next.mcpTools.join(', ')}\n`);
     for (const c of next.cliCommands) process.stdout.write(`  $ ${c}\n`);
-    for (const n of shownNext.nothingToRun.filter((l) => l.startsWith(`${next.id}:`))) process.stdout.write(`  nothing to run — ${n}\n`);
+    const nextNothing = [...shownNext.nothingToRun, ...interp.nothingToRun].filter(
+      (l) => l.startsWith(`${next.id}:`) || l.startsWith(`${next.id} (`),
+    );
+    for (const n of nextNothing) process.stdout.write(`  nothing to run — ${n}\n`);
     return 0;
   },
 };
