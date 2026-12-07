@@ -56,7 +56,7 @@ describe('a stored command', () => {
 
 describe('knowledge rename display', () => {
   test('a path with a control, bidi or invisible character prints the placeholder; a plain one is quoted', () => {
-    for (const bad of ['a\u001b[2Kb.ts', 'a‮b.ts', 'a​b.ts', 'a\nb.ts']) {
+    for (const bad of ['a\u001b[2Kb.ts', 'a\u202eb.ts', 'a\u200bb.ts', 'a\nb.ts']) {
       expect(knowledgeRenameCommand(KnowledgeRenameVerb.RenameFile, bad, 'new.ts')).toBe('shrk knowledge rename-file <old-path> new.ts');
     }
     expect(knowledgeRenameCommand(KnowledgeRenameVerb.RenameFile, 'a b.ts', 'c.ts')).toBe("shrk knowledge rename-file 'a b.ts' c.ts");
