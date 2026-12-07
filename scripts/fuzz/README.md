@@ -15,4 +15,5 @@ the script prints the seed and the first differing rows, and exits 1.
 
 Options: `--from N` (first seed, default 1) and `--count M` (default 40). Each trial is seeded with
 `from + i`, so `--from <seed> --count 1` reproduces a reported divergence.
-Neither generator produces dot-file names.
+Neither generator produces dot-file names: the known divergence for imports of dot-files (a release-note
+limitation) is not exercised here.
