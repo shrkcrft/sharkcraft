@@ -909,6 +909,28 @@ describe('alpha.33 WP4 correctness-review fixes', () => {
     }
   });
 
+  test('WP5c B1: a non-TypeScript test stays a spec (Python, Go); only a TS/JS helper under __tests__ is support', async () => {
+    const root = project({
+      'src/a.ts': 'export const a = 1;\n',
+      'tests/test_a.py': 'def test_a():\n    pass\n',
+      'pkg/a_test.go': 'package pkg\n',
+      'src/__tests__/helper.ts': "import { a } from '../a';\nexport const h = a;\n",
+    });
+    try {
+      buildFullIndex({ projectRoot: root });
+      const py = await analyze(root, ['tests/test_a.py'], sourceOf(root));
+      expect(py.specs.map((x) => x.path)).toEqual(['tests/test_a.py']);
+      expect(py.testSupport).toEqual([]);
+      const go = await analyze(root, ['pkg/a_test.go'], sourceOf(root));
+      expect(go.specs.map((x) => x.path)).toEqual(['pkg/a_test.go']);
+      const helper = await analyze(root, ['src/__tests__/helper.ts'], sourceOf(root));
+      expect(helper.specs).toEqual([]);
+      expect(helper.testSupport).toEqual(['src/__tests__/helper.ts']);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   test('configuration above a file first reached during the walk, written after the analysis began, is graph-inputs-changed', async () => {
     const root = project({
       'src/a.ts': 'export const a = 1;\n',

@@ -61,6 +61,11 @@ export const testsConfirmCommand: ICommandHandler = {
       process.stderr.write(`--selection <tests-impact.json> is required.\nUsage: ${USAGE}\n`);
       return ExitCode.UsageError;
     }
+    // `--attempt` asserts which attempt is confirmed: given without a value it is an error, never a skipped check.
+    if (args.flags.has('attempt') && !flagString(args, 'attempt')) {
+      process.stderr.write(`--attempt needs an attempt id.\nUsage: ${USAGE}\n`);
+      return ExitCode.UsageError;
+    }
     const cwd = resolveCwd(args);
     const selectionText = readCappedRegularFile(nodePath.resolve(cwd, selectionFlag), TESTS_CONFIRM_MAX_SELECTION_BYTES);
     // The checkout this run is in: `inspectWorkspace({ startDir })` of `@shrkcrft/workspace`, the

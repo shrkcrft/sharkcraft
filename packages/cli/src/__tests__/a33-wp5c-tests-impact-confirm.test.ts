@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { buildFullIndex } from '@shrkcrft/graph';
 import { clearPackDiscoveryCache } from '@shrkcrft/packs';
 import { parseArgs } from '../command-registry.ts';
 import { testsConfirmCommand } from '../commands/tests-confirm.command.ts';
+import { createAttemptDirectory } from '../commands/create-attempt-directory.ts';
 import { testsImpactCommand } from '../commands/tests.command.ts';
 
 /**
@@ -27,9 +29,11 @@ const TEMPLATE = {
   argv: ['npx', 'vitest', 'run', '--reporter=json', '--outputFile={report}', '{spec}'],
 };
 
-function workspace(files: Record<string, string> = {}, base = ''): string {
-  const root = realpathSync(mkdtempSync(join(process.env['TMPDIR'] ?? tmpdir(), 'shrk-a33-wp5c-cli-')));
-  roots.push(root);
+function workspace(files: Record<string, string> = {}, base = '', name?: string): string {
+  const parent = realpathSync(mkdtempSync(join(process.env['TMPDIR'] ?? tmpdir(), 'shrk-a33-wp5c-cli-')));
+  roots.push(parent);
+  const root = name !== undefined ? join(parent, name) : parent;
+  if (name !== undefined) mkdirSync(root);
   const all: Record<string, string> = {
     'package.json': JSON.stringify({ name: 'demo', private: true, scripts: { test: 'bun test' } }),
     'sharkcraft/sharkcraft.config.mjs': `export default { testCommands: ${JSON.stringify([TEMPLATE])} };\n`,
@@ -106,7 +110,7 @@ describe('tests impact -> commands -> report -> tests confirm', () => {
     expect(doc.selection.specs.map((s) => s.path)).toEqual(['src/b.spec.ts', 'src/c.spec.ts']);
     expect(doc.selection.dependencyDigest.files.map((f) => f.path)).toEqual(['package.json', 'src/a.ts', 'src/b.ts', 'tsconfig.json']);
     expect(doc.selection.id).toMatch(/^[0-9a-f]{64}$/);
-    expect(doc.attempt.id).toMatch(/^[A-Za-z0-9_-]+$/);
+    expect(doc.attempt.id).toMatch(/^[0-9a-f]{24}$/);
     expect(doc.commands).toHaveLength(1);
     const c = doc.commands[0]!;
     // What `tests confirm` requires of a document: the report path verbatim and absolute in argv.
@@ -243,5 +247,103 @@ describe('tests impact -> commands -> report -> tests confirm', () => {
     const dir = await impact(root, ['--files', 'src/a.ts', '--out', join(root, 'out')]);
     expect(dir.exit).toBe(3);
     expect(dir.stderr).toContain('is a directory');
+  });
+
+  test('--out: a symlink at the leaf is refused, a missing parent is refused (none created), an existing file is overwritten', async () => {
+    const root = workspace();
+    buildFullIndex({ projectRoot: root });
+    const outside = join(root, 'outside.txt');
+    writeFileSync(outside, 'keep');
+    symlinkSync(outside, join(root, 'link.json'));
+    const leaf = await impact(root, ['--files', 'src/a.ts', '--out', join(root, 'link.json')]);
+    expect(leaf.exit).toBe(2);
+    expect(leaf.stderr).toContain('symbolic link');
+    expect(readFileSync(outside, 'utf8')).toBe('keep');
+    expect(leaf.stdout).not.toContain('tests confirm --selection');
+    const parent = await impact(root, ['--files', 'src/a.ts', '--out', join(root, 'nope', 'x.json')]);
+    expect(parent.exit).toBe(2);
+    expect(parent.stderr).toContain('parent directory does not exist');
+    expect(existsSync(join(root, 'nope'))).toBe(false);
+    const f = join(root, 'again.json');
+    writeFileSync(f, 'old');
+    expect((await impact(root, ['--files', 'src/a.ts', '--out', f])).exit).toBe(0);
+    expect(JSON.parse(readFileSync(f, 'utf8')).selection.id).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  test('the confirm line is one shell-quoted command for any root', async () => {
+    for (const name of ['a b', 'x;touch P', 'q$(id)', "it's"]) {
+      const root = workspace({}, '', name);
+      buildFullIndex({ projectRoot: root });
+      const file = join(root, 'sel.json');
+      const r = await impact(root, ['--files', 'src/a.ts', '--out', file]);
+      const line = r.stdout.split('\n').find((l) => l.startsWith('  shrk --cwd'))!;
+      expect(line).toBeDefined();
+      const parsed = spawnSync('sh', ['-c', `set -- ${line.trim()}; for a in "$@"; do printf '%s\\0' "$a"; done`], { cwd: root, encoding: 'utf8' });
+      expect(parsed.stdout.split('\0').slice(0, -1)).toEqual(['shrk', '--cwd', root, 'tests', 'confirm', '--selection', file]);
+      expect(existsSync(join(root, 'P'))).toBe(false);
+    }
+  });
+
+  test('the attempt directory: reports a symlink or a file refuses with exit 2, prints no command, creates nothing outside', async () => {
+    for (const kind of ['symlink', 'file'] as const) {
+      const root = workspace();
+      buildFullIndex({ projectRoot: root });
+      const outside = realpathSync(mkdtempSync(join(process.env['TMPDIR'] ?? tmpdir(), 'shrk-a33-wp5c-out-')));
+      roots.push(outside);
+      if (kind === 'symlink') symlinkSync(outside, join(root, '.sharkcraft', 'reports'));
+      else writeFileSync(join(root, '.sharkcraft', 'reports'), 'not a directory');
+      const r = await impact(root, ['--files', 'src/a.ts']);
+      expect(r.exit).toBe(2);
+      expect(r.stderr).toContain('attempt-dir-not-canonical');
+      expect(r.stdout).toBe('');
+      expect(readdirSync(outside)).toEqual([]);
+    }
+  });
+
+  test('createAttemptDirectory refuses a symlinked .sharkcraft and creates the canonical directory otherwise', () => {
+    const root = workspace();
+    const outside = realpathSync(mkdtempSync(join(process.env['TMPDIR'] ?? tmpdir(), 'shrk-a33-wp5c-out-')));
+    roots.push(outside);
+    const linked = join(root, 'linked');
+    mkdirSync(linked);
+    symlinkSync(outside, join(linked, '.sharkcraft'));
+    expect(createAttemptDirectory(linked, 's'.repeat(64), 'att')).toMatchObject({ ok: false });
+    expect(readdirSync(outside)).toEqual([]);
+    expect(createAttemptDirectory(root, 's'.repeat(64), 'att')).toEqual({ ok: true });
+    expect(statSync(join(root, '.sharkcraft/reports/tests', 's'.repeat(64), 'att')).isDirectory()).toBe(true);
+  });
+
+  test('an --attempt flag without a value is a usage error, never a skipped check; a clock moved before the attempt is refused', async () => {
+    const root = workspace();
+    buildFullIndex({ projectRoot: root });
+    const r = await impact(root, ['--files', 'src/a.ts', '--json']);
+    const doc = JSON.parse(r.stdout) as IDoc & { attempt: { createdAt: string } };
+    const file = join(root, 'selection.json');
+    writeFileSync(file, r.stdout);
+    const c = doc.commands[0]!;
+    writeFileSync(c.report, vitestReport(root, c.expectedSpecs));
+    for (const argv of [['--selection', file, '--attempt'], ['--selection', file, '--attempt', '-hdkf1A2UJ']]) {
+      const bad = await confirm(root, argv);
+      expect(bad.exit).toBe(3);
+    }
+    expect((await confirm(root, ['--selection', file, '--attempt', doc.attempt.id])).exit).toBe(0);
+    // attempt.createdAt is the build time: a report that claims to have started before it is refused.
+    const before = JSON.parse(vitestReport(root, c.expectedSpecs));
+    before.startTime = Date.parse(doc.attempt.createdAt) - 60_000;
+    writeFileSync(c.report, JSON.stringify(before));
+    const old = await confirm(root, ['--selection', file, '--json']);
+    expect(old.exit).toBe(2);
+    expect(JSON.parse(old.stdout).reasons.map((x: { code: string }) => x.code)).toContain('report-before-attempt');
+  });
+
+  test('the text says the selection cannot be fully confirmed for an unconfirmable command and for an uncommanded project', async () => {
+    const noReport = workspace({
+      'sharkcraft/sharkcraft.config.mjs': `export default { testCommands: ${JSON.stringify([{ ...TEMPLATE, argv: ['npx', 'vitest', 'run', '{spec}'] }])} };\n`,
+    });
+    buildFullIndex({ projectRoot: noReport });
+    expect((await impact(noReport, ['--files', 'src/a.ts'])).stdout).toContain('This selection cannot be fully confirmed: a command is not confirmable or a project has no command');
+    const none = workspace({ 'sharkcraft/sharkcraft.config.mjs': 'export default {};\n' });
+    buildFullIndex({ projectRoot: none });
+    expect((await impact(none, ['--files', 'src/a.ts'])).stdout).toContain('This selection cannot be fully confirmed: no command is configured');
   });
 });

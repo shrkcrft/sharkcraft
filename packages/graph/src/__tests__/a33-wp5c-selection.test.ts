@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, symlinkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
@@ -251,5 +251,62 @@ describe('the selection of tests impact', () => {
     expect(r.commands).toHaveLength(1);
     expect(existsSync(r.attempt!.dir)).toBe(false);
     expect(existsSync(join(root, '.sharkcraft', 'reports'))).toBe(false);
+  });
+
+  describe('a digest input that is a symbolic link out of the workspace makes the selection unavailable', () => {
+    const outsideFile = (body: string): string => {
+      const dir = realpathSync(mkdtempSync(join(process.env['TMPDIR'] ?? tmpdir(), 'shrk-a33-wp5c-ext-')));
+      roots.push(dir);
+      writeFileSync(join(dir, 'f'), body);
+      return join(dir, 'f');
+    };
+    const unavailable = async (root: string): Promise<ITestImpact> => {
+      buildFullIndex({ projectRoot: root });
+      return selectionFor(root, ['packages/p/src/a.ts']);
+    };
+    test('the lockfile', async () => {
+      const root = workspace({ ...BASIC, 'bun.lock': 'x' });
+      rmSync(join(root, 'bun.lock'));
+      symlinkSync(outsideFile('secret'), join(root, 'bun.lock'));
+      const r = await unavailable(root);
+      expect(r.selection).toBeUndefined();
+      expect(r.selectionUnavailable).toContain('dependency-outside-workspace: bun.lock');
+    });
+    test('a package.json on the path', async () => {
+      const root = workspace(BASIC);
+      rmSync(join(root, 'packages/p/package.json'));
+      symlinkSync(outsideFile('{"name":"x"}'), join(root, 'packages/p/package.json'));
+      const r = await unavailable(root);
+      expect(r.selection).toBeUndefined();
+      expect(r.selectionUnavailable).toContain('dependency-outside-workspace: packages/p/package.json');
+    });
+    test('a file of the forward closure', async () => {
+      const root = workspace({ ...BASIC, 'packages/p/src/ext.ts': 'export const e = 1;\n', 'packages/p/src/b.ts': "import { a } from './a';\nimport { e } from './ext';\nexport const b = a + e;\n" });
+      rmSync(join(root, 'packages/p/src/ext.ts'));
+      symlinkSync(outsideFile('export const e = 2;\n'), join(root, 'packages/p/src/ext.ts'));
+      const r = await unavailable(root);
+      expect(r.selection).toBeUndefined();
+      expect(r.selectionUnavailable).toContain('dependency-outside-workspace');
+    });
+  });
+
+  test('survivors: the digest omits the specs, lists project.json on the path, and the id hashes the verdict; attempt.createdAt is the build time', async () => {
+    const root = workspace({ ...BASIC, 'packages/p/project.json': JSON.stringify({ name: 'pp', targets: { test: { executor: '@nx/vitest:test' } } }) }, [
+      { ...TEMPLATE_DEFAULT, default: undefined, executor: '@nx/vitest:test' },
+    ]);
+    buildFullIndex({ projectRoot: root });
+    const inspection = await inspectSharkcraft({ cwd: root });
+    const graph = createTestImpactGraphSource({ projectRoot: root, api: GraphQueryApi.fromStore(root), index: { state: 'current', behind: 0, lastIndexedAt: null } });
+    const impact = analyzeTestImpact(inspection, { files: ['packages/p/src/a.ts'], graph });
+    const now = new Date('2030-01-02T03:04:05.000Z');
+    const input = { inspection, graph, workspaceRoot: testSelectionWorkspaceRoot(root), now, attemptId: 'x1' };
+    const pass = buildTestImpactSelection(impact, input);
+    const paths = pass.selection!.dependencyDigest.files.map((f) => f.path);
+    expect(paths).toContain('packages/p/project.json');
+    expect(paths).not.toContain('packages/p/src/b.spec.ts');
+    expect(pass.attempt!.createdAt).toBe(now.toISOString());
+    expect(pass.selection!.createdAt).toBe(now.toISOString());
+    const nv = buildTestImpactSelection({ ...impact, verdict: 'not-verified' }, input);
+    expect(nv.selection!.id).not.toBe(pass.selection!.id);
   });
 });

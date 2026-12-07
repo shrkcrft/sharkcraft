@@ -26,8 +26,9 @@ The answer is `sharkcraft.test-impact/v2`. It replaces v1 (file-name guesses wit
   continued in the current one from the files that still exist, keeping the distance already travelled. A spec whose
   shortest path used a previous-generation edge carries `historicalEdges: true`. A deleted file that is in neither
   retained generation gives `deleted-file-history-unavailable` naming it.
-- **Test-support files.** A reached file the graph tags `test` whose name has no `.spec.` or `.test.` part
-  (`__tests__/helpers.ts`, `__mocks__/x.ts`) is a test-support file: a runner does not execute it, so it is not a
+- **Test-support files.** A TypeScript or JavaScript file under a `__tests__/` or `__mocks__/` directory whose name
+  has no `.spec.` or `.test.` part (`__tests__/helpers.ts`, `__mocks__/x.ts`) is a test-support file. Every other
+  test-tagged file (Go `*_test.go`, Python `test_*.py`, JVM `*Test*`, …) stays a spec: a runner does not execute it, so it is not a
   spec and `tests confirm` would never find it in a report. The walk still goes through it, so the specs that import
   it are selected. Such files are listed in `testSupport[]` (sorted), also when one is itself an input. This is a
   recorded deviation (plan 26.3): WP4's first rule counted them as specs.
@@ -124,6 +125,28 @@ The text output prints, for each command, its `display` and its expected specs, 
 `shrk --cwd <root> tests confirm --selection <file>`, where `<file>` is the `--out` file of this run (the attempt printed in the text is the attempt in that file). It
 states that a non-zero exit of a test command is a failure whatever `tests confirm` says, because SharkCraft runs
 nothing and does not observe a process exit.
+
+### Limits of the digest
+
+- The resolver reads only the root `tsconfig.base.json` / `tsconfig.json` and does not follow `extends`; the digest
+  follows the same rule, so an edit to an extended tsconfig is not detected. Project-level tsconfigs
+  (`tsconfig.spec.json` and the like) are not in the digest.
+- Configuration files (tsconfig, runner configs, `package.json`/`project.json`, lockfile) are hashed from disk when
+  the selection is built; the specs and the closure files come from the generation's fingerprints. A config file
+  that appears after the selection (a new vitest config, a new lockfile) is not in the digest.
+- A digest or configuration input whose real path is outside the workspace (a symbolic link) makes the selection
+  unavailable (`selectionUnavailable`: `dependency-outside-workspace: <path>`); nothing outside is hashed.
+- The `plane:` report covers the manifest-level and `contributions.*` `testCommands` keys of valid packs.
+  `config.testCommands`, nested plane elements and invalid packs are never commands, but are not all reported.
+
+### Attempt directories
+
+Every run that prints commands creates its attempt directory under `.sharkcraft/reports/tests/<selectionId>/<attemptId>/`
+(also a text run without `--out`). It stays empty unless a report is written, and nothing cleans it up. The
+directory is created one component at a time and only under real directories: a symbolic link in any component, or a
+component that is not a directory, or a failed mkdir, creates nothing more, prints no command and exits 2 with
+`attempt-dir-not-canonical`. `--out` opens the file with `O_NOFOLLOW` (a symbolic link at the leaf is refused),
+creates no parent directory, overwrites an existing regular file and exits 2 when the write fails.
 
 ### Volatile fields
 

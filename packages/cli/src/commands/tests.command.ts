@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, constants as fsConstants, existsSync, openSync, readFileSync, statSync, writeSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import {
   formatUntrustedTestCommandsDiagnostic,
@@ -20,6 +20,7 @@ import {
   type ICommandHandler,
   type ParsedArgs,
 } from '../command-registry.ts';
+import { createAttemptDirectory } from './create-attempt-directory.ts';
 import { runTestImpact } from '../graph/run-test-impact.ts';
 import { asJson } from '../output/format-output.ts';
 
@@ -96,10 +97,11 @@ export const testsImpactCommand: ICommandHandler = {
     // The commands write into the attempt directory, so it exists once they are printed. It is the only
     // thing created: no attempt.json, because `tests confirm` reads the attempt from the selection file.
     if (result.attempt !== undefined && (result.commands?.length ?? 0) > 0) {
-      try {
-        mkdirSync(result.attempt.dir, { recursive: true });
-      } catch (err) {
-        process.stderr.write(`could not create the attempt directory ${result.attempt.dir}: ${(err as Error).message}\n`);
+      const made = createAttemptDirectory(result.selection!.workspaceRoot, result.selection!.id, result.attempt.id);
+      if (!made.ok) {
+        // NOT VERIFIED: nothing is printed that would send reports somewhere else.
+        process.stderr.write(`${printableTestImpactText(made.reason)}\n`);
+        return 2;
       }
     }
     for (const u of result.untrustedTestCommands ?? []) process.stderr.write(`plane: ${printableTestImpactText(formatUntrustedTestCommandsDiagnostic(u))}\n`);
@@ -107,13 +109,23 @@ export const testsImpactCommand: ICommandHandler = {
     const limitRaw = Number(flagString(args, 'limit') ?? '');
     const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.floor(limitRaw) : undefined;
     // `--out` writes exactly the document `--json` prints, at the path the user gave.
+    // The file is opened without following a symbolic link at the leaf, and no parent directory is created.
     let written: string | undefined;
+    let writeFailed = false;
     if (outPath !== undefined) {
+      let fd: number | undefined;
       try {
-        writeFileSync(outPath, asJson(result) + '\n');
+        fd = openSync(outPath, fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_TRUNC | fsConstants.O_NOFOLLOW);
+        writeSync(fd, asJson(result) + '\n');
         written = outPath;
       } catch (err) {
-        process.stderr.write(`could not write --out ${outPath}: ${(err as Error).message}\n`);
+        writeFailed = true;
+        const code = (err as NodeJS.ErrnoException).code;
+        process.stderr.write(
+          `could not write --out ${printableTestImpactText(outPath)}: ${code === 'ELOOP' ? 'the path is a symbolic link' : code === 'ENOENT' ? 'the parent directory does not exist (none is created)' : (err as Error).message}\n`,
+        );
+      } finally {
+        if (fd !== undefined) closeSync(fd);
       }
     }
     if (flagBool(args, 'json')) {
@@ -126,7 +138,8 @@ export const testsImpactCommand: ICommandHandler = {
         }),
       );
     }
-    // A result that is not verified ran and proved nothing: exit 2, never 0.
+    // A result that is not verified ran and proved nothing: exit 2, never 0. A failed --out write is exit 2 too.
+    if (writeFailed) return 2;
     return result.verdict === 'pass' ? 0 : 2;
   },
 };

@@ -1,6 +1,7 @@
 import { existsSync, lstatSync, realpathSync, statSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import type { IVerdictCoverage } from '@shrkcrft/core';
+import { renderPosixCommand } from '@shrkcrft/shared';
 import { resolveOwningProject } from '@shrkcrft/workspace';
 import { resolveWorkspaceGates } from './resolve-workspace-gates.ts';
 import type { ISharkcraftInspection } from './sharkcraft-inspector.ts';
@@ -383,8 +384,8 @@ export function analyzeTestImpact(inspection: ISharkcraftInspection, input: ITes
   const support = new Set<string>();
   for (const rec of records) {
     if (!isTest(rec.path) || !fileExists(rec.path)) continue;
-    if (isSpecName(rec.path)) addReason(rec.path, { kind: 'changed' });
-    else support.add(rec.path);
+    if (isTestSupportFile(rec.path)) support.add(rec.path);
+    else addReason(rec.path, { kind: 'changed' });
   }
   for (const rec of records) {
     if (isTest(rec.path)) continue;
@@ -394,7 +395,7 @@ export function analyzeTestImpact(inspection: ISharkcraftInspection, input: ITes
   }
   for (const [p, e] of reached) {
     if (!isTest(p)) continue;
-    if (!isSpecName(p)) {
+    if (isTestSupportFile(p)) {
       support.add(p);
       continue;
     }
@@ -629,9 +630,19 @@ function siblingCandidates(file: string): string[] {
   return [...new Set(out)];
 }
 
-/** A file a runner executes as a spec: its name has a `.spec.` or `.test.` part. */
-function isSpecName(path: string): boolean {
-  return /\.(?:spec|test)\./.test(path.slice(path.lastIndexOf('/') + 1));
+/**
+ * A test-tagged file that is NOT an expected spec: a TypeScript or JavaScript file under `__tests__/` or
+ * `__mocks__/` whose name has no `.spec.` or `.test.` part (a helper or a mock). Every other test-tagged file
+ * (Go `_test.go`, Python `test_*.py`, JVM `*Test*`, …) stays a spec.
+ */
+function isTestSupportFile(path: string): boolean {
+  const segments = path.split('/');
+  const name = segments[segments.length - 1] ?? '';
+  return (
+    /\.[cm]?[jt]sx?$/.test(name) &&
+    segments.slice(0, -1).some((s) => s === '__tests__' || s === '__mocks__') &&
+    !/\.(?:spec|test)\./.test(name)
+  );
 }
 
 /** `spec` or `test` as a dot- or dash-separated part of the file name, or a file under an `e2e` directory. */
@@ -747,7 +758,7 @@ export function renderTestImpactText(
     if (r.commands.length > 0 && confirmable === r.commands.length && (r.uncommanded ?? []).length === 0) {
       out.push(
         options.selectionFile !== undefined
-          ? `To confirm after running the commands above (the document with this attempt is ${q(options.selectionFile)}):\n  shrk --cwd ${q(r.selection.workspaceRoot)} tests confirm --selection ${q(options.selectionFile)}\n`
+          ? `To confirm after running the commands above (the document with this attempt is ${q(options.selectionFile)}):\n  ${q(renderPosixCommand(['shrk', '--cwd', r.selection.workspaceRoot, 'tests', 'confirm', '--selection', options.selectionFile]))}\n`
           : 'To confirm, `tests confirm` needs the selection document of the attempt whose commands you run. This text run wrote none: re-run with `--out <file>` (a new attempt, new commands) or with `--json`, and run the commands of that run.\n',
       );
     } else {

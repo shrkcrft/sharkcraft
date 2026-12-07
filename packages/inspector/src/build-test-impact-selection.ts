@@ -9,7 +9,7 @@ import type { IUncommandedTestProject } from './i-uncommanded-test-project.ts';
 import { readProjectTestExecutor } from './read-project-test-executor.ts';
 import { renderTestCommands } from './render-test-commands.ts';
 import type { ISharkcraftInspection } from './sharkcraft-inspector.ts';
-import type { ITestImpact } from './test-impact.ts';
+import { printableTestImpactText, type ITestImpact } from './test-impact.ts';
 import type { ITestImpactGraphSource } from './test-impact-graph-source.ts';
 import {
   attemptDirectory,
@@ -70,8 +70,19 @@ function realOrSelf(p: string): string {
 
 const byPath = (a: { path: string }, b: { path: string }): number => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
 
+/** True when the real path of `rel` (under the real root `root`) stays inside it; a path that cannot be resolved is outside. */
+function isInsideRealRoot(root: string, rel: string): boolean {
+  try {
+    const r = nodePath.relative(root, realpathSync(nodePath.join(root, rel)));
+    return r !== '' && r !== '..' && !r.startsWith('..' + nodePath.sep) && !nodePath.isAbsolute(r);
+  } catch {
+    return false;
+  }
+}
+
 function newAttemptId(): string {
-  return randomBytes(12).toString('base64url');
+  // Hex: never starts with `-`, so `tests confirm --attempt <id>` cannot read it as a flag.
+  return randomBytes(12).toString('hex');
 }
 
 /**
@@ -150,7 +161,11 @@ export function buildTestImpactSelection(impact: ITestImpact, input: IBuildTestI
   );
 
   // The dependency digest.
-  const dependencyFiles = collectDependencyDigest(graph, root, specPaths, groups.map((g) => g.project));
+  const digest = collectDependencyDigest(graph, root, specPaths, groups.map((g) => g.project));
+  if ('outside' in digest) {
+    return unavailable(`dependency-outside-workspace: ${printableTestImpactText(digest.outside)} resolves outside the workspace root (or cannot be resolved), so its content is not put in the selection`);
+  }
+  const dependencyFiles = digest.files;
 
   // Commands. The selection id hashes the commands without their report paths, and the attempt
   // directory is named by the id, so the commands are rendered twice: once against a stand-in
@@ -203,12 +218,13 @@ function collectDependencyDigest(
   root: string,
   specPaths: readonly string[],
   projects: readonly ITestCommandProject[],
-): ITestDependencyFile[] {
+): { files: ITestDependencyFile[] } | { outside: string } {
   const specSet = new Set(specPaths);
   const files = new Map<string, string>();
   // The forward import closure, from the generation's fingerprints.
   for (const p of graph.forwardClosure(specPaths)) {
     if (specSet.has(p)) continue;
+    if (!isInsideRealRoot(root, p)) return { outside: p };
     const sha1 = graph.fingerprintSha1(p);
     if (sha1 !== undefined) files.set(p, sha1);
   }
@@ -235,8 +251,9 @@ function collectDependencyDigest(
   for (const name of LOCKFILES) if (exists(name)) config.add(name);
   for (const rel of config) {
     if (specSet.has(rel) || files.has(rel)) continue;
+    if (!isInsideRealRoot(root, rel)) return { outside: rel };
     const sha1 = graph.fileSha1(rel);
     if (sha1 !== undefined) files.set(rel, sha1);
   }
-  return [...files].map(([path, sha1]) => ({ path, sha1 })).sort(byPath);
+  return { files: [...files].map(([path, sha1]) => ({ path, sha1 })).sort(byPath) };
 }
