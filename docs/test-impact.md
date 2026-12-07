@@ -135,7 +135,9 @@ nothing and does not observe a process exit.
   the selection is built; the specs and the closure files come from the generation's fingerprints. A config file
   that appears after the selection (a new vitest config, a new lockfile) is not in the digest.
 - A digest or configuration input whose real path is outside the workspace (a symbolic link) makes the selection
-  unavailable (`selectionUnavailable`: `dependency-outside-workspace: <path>`); nothing outside is hashed.
+  unavailable (`selectionUnavailable`: `dependency-outside-workspace: <path>`); nothing outside is hashed. The
+  containment guard reads the tree as it was when a directory was first asked about in one build: a directory
+  swapped for a symlink mid-build by someone who can write inside the workspace can get a stale "inside" answer.
 - The `plane:` report covers the manifest-level and `contributions.*` `testCommands` keys of valid packs.
   `config.testCommands`, nested plane elements and invalid packs are never commands, but are not all reported.
 
