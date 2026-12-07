@@ -5,7 +5,7 @@ import type { IToolDefinition } from '../server/tool-definition.ts';
 export const getTestImpactTool: IToolDefinition = {
   name: 'get_test_impact',
   description:
-    'Test impact for changed files: the specs the import graph reaches, the impacted and test projects, a verdict (pass | not-verified) and the coverage behind it. Answers from the cached generation and never refreshes or writes: a tree that is behind the index is NOT VERIFIED, with the command that fixes it. An empty selection with `complete` is a graph observation, not permission to skip verification. Also returns the confirmable `selection`, the `attempt` (a computed path: its directory is NOT created here) and the `commands` that `shrk tests confirm` settles; run them yourself, SharkCraft runs nothing. Read-only.',
+    'Test impact for changed files: the specs the import graph reaches, the impacted and test projects, a verdict (pass | not-verified) and the coverage behind it. Answers from the cached generation and never refreshes or writes: a tree that is behind the index is NOT VERIFIED, with the command that fixes it. An empty selection with `complete` is a graph observation, not permission to skip verification. For a `pass` analysis it also returns the confirmable `selection`, the `attempt` (a computed path: its directory is NOT created here) and the `commands` that `shrk tests confirm` settles; run them yourself, SharkCraft runs nothing. A NOT VERIFIED analysis has none of these, and `selectionUnavailable` says whether it is conclusive or temporary. Read-only.',
   inputSchema: {
     type: 'object',
     properties: {

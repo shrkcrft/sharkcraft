@@ -73,8 +73,9 @@ walk's own, so that drift is reported once (`index-not-current`), not again as `
 `testSupport[]`, `totals`, and, for a run that analyzed a generation, the confirmable selection: `selection`,
 `attempt`, `commands[]`, `uncommanded[]`, `untrustedTestCommands[]` (and `selectionUnavailable` instead of `selection`
 and `attempt` when none could be made). Every list is complete in JSON and sorted; `--limit <n>` shapes the text only.
-`verdict` and `completeness` are the analysis's alone: a selection with an unconfirmable command or a project with no
-command is still a valid analysis, and `shrk tests confirm` settles it NOT VERIFIED.
+`verdict` and `completeness` are the analysis's alone: a `pass` analysis whose selection has an unconfirmable command or
+a project with no command is still a valid analysis, and `shrk tests confirm` settles it NOT VERIFIED. A NOT VERIFIED
+analysis carries no selection at all (see below).
 
 ### The selection
 
@@ -85,10 +86,13 @@ A selection is built only for a `pass` analysis. For a NOT VERIFIED analysis the
 `commands[]`, no spec is pinned and no dependency digest is computed (`tests confirm` refuses such a selection anyway,
 `selection-verdict-not-pass`), and `selectionUnavailable` names the class. Conclusively unverifiable: a completeness
 code a re-run alone cannot clear (`depth-limit`, `unresolved-input`, `input-not-in-graph`,
-`unclassified-test-candidates`, `no-inputs`, `input-outside-workspace`, `spec-outside-workspace`); the text lists the
-codes and says `tests confirm` could never settle the analysis pass. Verification temporarily unavailable: every other
-case (an index that is not current, an analysis deadline, inputs that changed during the walk); a re-run once the
-cause clears may pass. A code not in the conclusive list counts as temporary. The whole-suite command line is still
+`unclassified-test-candidates`, `no-inputs`, `input-outside-workspace`, `spec-outside-workspace`) on an index that is
+current; the text lists the codes and says `tests confirm` could never settle the analysis pass. On an index that is
+not current those codes can come from the stale walk, so they are never conclusive there. Verification temporarily
+unavailable: an index that is not current, an analysis deadline, inputs that changed during the walk; a re-run once
+the cause clears may pass. `deleted-file-history-unavailable` on a current index cannot be told apart (a deleted
+file in no retained generation, or an unreadable previous generation), so its text promises no pass. A code not in
+the lists counts as temporary. The whole-suite command line is still
 printed.
 
 - `specs[]`: the selected specs with their SHA-1 from the pinned generation's fingerprints. A selected spec the

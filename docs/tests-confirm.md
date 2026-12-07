@@ -34,7 +34,7 @@ attempt, and a workflow that runs the printed commands must check each command's
 
 | Part | Fields |
 |---|---|
-| `verdict` | the analysis verdict; anything but `pass` makes the selection result NOT VERIFIED |
+| `verdict` | the analysis verdict; `tests impact` builds a selection only for `pass`, and `confirm` still settles any other verdict NOT VERIFIED (a hand-edited or older document) |
 | `selection` | `id`, `createdAt`, `workspaceRoot` (real path), `generation`, `specs[]` (`path`, `sha1`), `dependencyDigest.files[]` (`path`, `sha1`) |
 | `attempt` | `id`, `createdAt`, `dir` = `<workspaceRoot>/.sharkcraft/reports/tests/<selectionId>/<attemptId>/` |
 | `commands[]` | `index`, `project`, `cwd`, `argv`, `display`, `displayShell`, `scope`, `expectedSpecs[]`, `template`, `templateId`, `report`, `binary`, `confirmable`, `unconfirmableReason?` (`confirm` judges by `index`, `project`, `cwd`, `argv`, `expectedSpecs`, `template`, `report`, `confirmable`; the others are for the person running the command) |

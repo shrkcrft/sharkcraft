@@ -106,6 +106,25 @@ describe('alpha.33 MCP get_test_impact', () => {
     }
   });
 
+  test('a new file not yet indexed: stale, temporary text, never conclusive', async () => {
+    const root = project();
+    try {
+      buildFullIndex({ projectRoot: root });
+      await new Promise((r) => setTimeout(r, 20));
+      writeFileSync(join(root, 'src/new.ts'), 'export const n = 1;\n');
+      writeFileSync(join(root, 'src/new.spec.ts'), "import { n } from './new';\nvoid n;\n");
+      const doc = await call(root, { files: ['src/new.ts'] });
+      expect(doc.verdict).toBe('not-verified');
+      expect(doc.index.state).toBe('stale');
+      expect(doc.nextCommand).toBe('shrk graph index --changed');
+      expect(doc.selection).toBeUndefined();
+      expect(doc.selectionUnavailable).toContain('temporarily unavailable');
+      expect(doc.selectionUnavailable).not.toContain('conclusively');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   test('no index: file-name, NOT VERIFIED, and no .sharkcraft/ directory is created', async () => {
     const root = project();
     try {

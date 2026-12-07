@@ -113,12 +113,27 @@ describe('D12: no selection for an analysis that cannot pass', () => {
     expect(calls).toEqual([]);
   });
 
-  test('a conclusive code outranks a stale index: the text never promises a pass', async () => {
+  test('on a stale index the codes of the stale walk are temporary, never conclusive', async () => {
     const root = workspace();
     const { impact, build } = await analyzed(root, ['README.md'], 'stale');
+    expect(impact.completeness.reasons.map((c) => c.code)).toContain('input-not-in-graph');
     const r = build(impact);
-    expect(r.selectionUnavailable).toContain('conclusively unverifiable');
+    expect(r.selectionUnavailable).toContain('temporarily unavailable');
+    expect(r.selectionUnavailable).toContain('input-not-in-graph');
+    expect(r.selectionUnavailable).not.toContain('conclusively');
+    expect(r.selectionUnavailable).not.toContain('could never');
+  });
+
+  test('a deleted input in no retained generation on a current index: no promise of a pass, no claim of never', async () => {
+    const root = workspace();
+    // A path that is on no disk and in no generation (a typo) reads as a deleted input.
+    const { impact, build } = await analyzed(root, ['src/ghost.ts']);
+    expect(impact.completeness.reasons.map((c) => c.code)).toContain('deleted-file-history-unavailable');
+    const r = build(impact);
+    expect(r.selection).toBeUndefined();
+    expect(r.selectionUnavailable).toContain('deleted-file-history-unavailable');
     expect(r.selectionUnavailable).not.toContain('may pass');
+    expect(r.selectionUnavailable).not.toContain('conclusively');
   });
 
   test('a pass analysis is unchanged: selection, attempt and commands', async () => {
