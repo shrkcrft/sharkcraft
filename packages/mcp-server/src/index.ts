@@ -5,7 +5,7 @@ export {
   type StartMcpServerOptions,
   type CreateSharkcraftServerOptions,
 } from './server/create-mcp-server.ts';
-export { startHttpServer, type HttpServerHandle } from './server/http-transport.ts';
+export { MCP_HTTP_REMOVED_MESSAGE } from './server/http-transport-removed-message.ts';
 export { startSharkcraftWatcher } from './server/sharkcraft-watcher.ts';
 export { ALL_TOOLS } from './tools/index.ts';
 // DX#4 — `ALL_TOOLS_FOR_AUDIT` was deleted. Consumers that need the

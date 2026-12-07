@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { MCP_HTTP_REMOVED_MESSAGE } from './server/http-transport-removed-message.ts';
 import { startMcpServer, type StartMcpServerOptions } from './server/create-mcp-server.ts';
 
 function extractFlag(argv: readonly string[], name: string): string | undefined {
@@ -21,22 +22,16 @@ function hasFlag(argv: readonly string[], name: string): boolean {
 const argv = process.argv.slice(2);
 const verbose = hasFlag(argv, 'verbose') || process.env.SHARKCRAFT_MCP_VERBOSE === '1';
 const watch = hasFlag(argv, 'watch');
+if (hasFlag(argv, 'http') || extractFlag(argv, 'port') !== undefined || extractFlag(argv, 'host') !== undefined) {
+  process.stderr.write(`${MCP_HTTP_REMOVED_MESSAGE}\n`);
+  process.exit(2);
+}
 const cliCwd = extractFlag(argv, 'cwd');
-const useHttp = hasFlag(argv, 'http');
-const host = extractFlag(argv, 'host');
-const portStr = extractFlag(argv, 'port');
-const port = portStr ? Number(portStr) : undefined;
-
 const opts: StartMcpServerOptions = {
   cwd: cliCwd,
   verbose,
   watch,
 };
-if (useHttp) {
-  opts.transport = 'http';
-  if (host) opts.host = host;
-  if (port !== undefined && Number.isFinite(port)) opts.port = port;
-}
 
 startMcpServer(opts).catch((e) => {
   process.stderr.write(`[mcp] fatal: ${e instanceof Error ? e.message : String(e)}\n`);

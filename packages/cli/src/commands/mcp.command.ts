@@ -1,4 +1,5 @@
 import {
+  MCP_HTTP_REMOVED_MESSAGE,
   startMcpServer,
   type IMcpGateDecision,
   type IToolDefinition,
@@ -6,7 +7,6 @@ import {
 } from '@shrkcrft/mcp-server';
 import {
   flagBool,
-  flagNumber,
   flagString,
   resolveCwd,
   type ICommandHandler,
@@ -29,16 +29,23 @@ export const mcpCommand: ICommandHandler = {
   subverbs: [
     {
       name: 'serve',
-      description: 'Start the read-only MCP server (stdio, or --http).',
-      usage: 'shrk [--cwd <dir>] mcp serve [--verbose] [--watch] [--http] [--port <n>] [--host <h>]',
+      description: 'Start the read-only MCP server (stdio).',
+      usage: 'shrk [--cwd <dir>] mcp serve [--verbose] [--watch]',
+      // The removed HTTP transport's flags stay declared so that using one reaches the
+      // refusal below instead of the generic unknown-flag message.
+      flags: new Set(['verbose', 'watch', 'http', 'port', 'host']),
     },
   ],
   description: 'MCP server operations (subcommand required).',
   usage:
-    'shrk [--cwd <dir>] mcp serve [--verbose] [--watch] [--http] [--port <n>] [--host <h>]',
+    'shrk [--cwd <dir>] mcp serve [--verbose] [--watch]',
   async run(args: ParsedArgs): Promise<number> {
     const sub = args.positional[0];
     if (sub === 'serve') {
+      if (flagBool(args, 'http') || flagString(args, 'port') !== undefined || flagString(args, 'host') !== undefined) {
+        process.stderr.write(`${MCP_HTTP_REMOVED_MESSAGE}\n`);
+        return 2;
+      }
       try {
         const cwd = resolveCwd(args);
         const opts: StartMcpServerOptions = {
@@ -47,13 +54,6 @@ export const mcpCommand: ICommandHandler = {
           watch: flagBool(args, 'watch'),
           gateResolver: await buildMcpGateResolver(cwd),
         };
-        if (flagBool(args, 'http')) {
-          opts.transport = 'http';
-          const host = flagString(args, 'host');
-          if (host) opts.host = host;
-          const port = flagNumber(args, 'port');
-          if (port !== undefined) opts.port = port;
-        }
         await startMcpServer(opts);
         return 0;
       } catch (e) {
@@ -61,7 +61,7 @@ export const mcpCommand: ICommandHandler = {
         return 1;
       }
     }
-    process.stderr.write('Usage: shrk mcp serve [--http] [--port N] [--watch]\n');
+    process.stderr.write('Usage: shrk mcp serve [--verbose] [--watch]\n');
     return 2;
   },
 };
