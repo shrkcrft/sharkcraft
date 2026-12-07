@@ -5,6 +5,465 @@ follows [Keep a Changelog](https://keepachangelog.com/) and SharkCraft uses
 [semver](https://semver.org/). During alpha, breaking changes can land in
 any release — pin exact versions.
 
+## [0.1.0-alpha.33] — One graph, one walk, commands built for the repository
+
+The graph store is published as immutable generations and one refresh keeps
+the index in step with the working tree; `graph impact`, its MCP tool and the
+impact engine share one reverse walk; `tests impact` answers
+`sharkcraft.test-impact/v2` (a verdict that can say NOT VERIFIED) and writes a
+selection that the new `tests confirm` checks against test reports; every
+command printed for the repository you point SharkCraft at is built from that
+repository's own package manager and scripts; text a caller supplies is one
+quoted shell word wherever a command is printed; and the contradiction check
+resolves a path a document names by one precedence. The full, per-item notes
+are in `shrk changelog`. This section lists what you need to know first when
+upgrading from alpha.32. The store layout is in
+[`docs/graph-store.md`](docs/graph-store.md), the command builder in
+[`docs/workspace-commands.md`](docs/workspace-commands.md), test impact in
+[`docs/test-impact.md`](docs/test-impact.md) and the confirmation step in
+[`docs/tests-confirm.md`](docs/tests-confirm.md).
+
+### BEHAVIOUR CHANGE — the graph store is published in generations; reads are NOT VERIFIED when the index is behind
+
+- **New store format, first reindex.** The schema is `sharkcraft.graph/v2`,
+  laid out as `pointers/`, `generations/` and `building/` under
+  `.sharkcraft/graph/`. A store from alpha.32 or earlier (a top-level
+  `meta.json`) is never read: there is no index until `shrk graph index`
+  runs, and the first publication removes the old files. `shrk doctor`
+  reports the old layout. Going back to alpha.32 works the other way round:
+  it finds no top-level `meta.json` and rebuilds its old layout beside the new
+  one with its own `shrk graph index`.
+- **A read is one generation.** A read takes the current pointer once and
+  loads only that generation. One pruned while it is read is a failed read,
+  retried once; a second failure is NOT VERIFIED, never a mixed answer.
+- **`--no-refresh` can answer NOT VERIFIED.** Read verbs (`search`, `context`,
+  `impact`, `hubs`, `importers`, `callers`, `path`) refresh first, within a 10 s
+  budget (`SHRK_GRAPH_READ_BUDGET_MS`). With `--no-refresh` (or
+  `SHRK_GRAPH_NO_REFRESH`) nothing is written and the freshness check still
+  runs; an index behind the working tree, or not measured in time, exits `2`
+  with `"verified": false` and an `index` object in the JSON. The same exit
+  `2` applies to a refresh that cannot finish (too many changed files for a
+  read, a configuration change, the deadline, a writer holding the lock).
+- **One refresh for every writer.** A read's refresh, `graph index --changed`
+  (also `--since`, `--watch`) and `graph index` share one entry point. An
+  incremental refresh produces the same graph as a full build of the same
+  tree. `--changed` takes the full build after a configuration change, or when
+  the drift (modified + added + deleted files, plus changed assets, each
+  counted as one) exceeds `max(1000, 60 % of the indexed files)`
+  (`SHRK_GRAPH_CROSSOVER_FILES` overrides it). The 60 % share replaces
+  alpha.32's absence of a crossover and an interim fixed 12,000 files; it is
+  provisional until it is measured on the release commit (see Open items).
+- **Package dependency count.** The `count` on a package dependency edge is
+  the number of distinct importing file to imported file pairs that cross the
+  two packages. Several import statements from one file to one target are one
+  pair. Both builders derive it the same way.
+- **Edge merging and kept specifiers.** Several statements on one import edge
+  are merged by one order-independent rule. The import is a value (runtime)
+  dependency when any statement is; the representative statement is the
+  strongest runtime coupling (a value import, then static, `require`,
+  side-effect, dynamic, then the earliest line); every distinct specifier that
+  resolved to the target is kept in `specifiers` when there is more than one.
+  A reference, call or heritage edge rewritten through a barrel keeps the
+  targets it was stitched to in `data.via`.
+- **Exported-symbol classification.** A name declared locally and also
+  exported is exported, with the declaration's kind and line. When one symbol
+  is declared more than once, its visibility is the most visible one
+  (`default`, then `export`, then `re-export`, then `local`), and `isExported`
+  is true only for `export` and `default`.
+- **Refusal through a symlinked `.sharkcraft`.** Nothing is written or removed
+  through a symbolic link. `.sharkcraft`, `.sharkcraft/graph` and its
+  `pointers/`, `generations/` and `building/` must be real directories, or
+  writers refuse; a read then answers NOT VERIFIED with the reason. A store
+  read through a symlinked `.sharkcraft` answers like any other store.
+- **Filesystem and process-namespace assumptions.** Publication uses an
+  exclusive hard link, so a filesystem without hard links cannot publish.
+  Process identity is the pid plus the start time `ps` reports; a pid that
+  runs but `ps` cannot show (another pid namespace, a `ps` without `lstart`)
+  counts as alive, and a writer in another pid namespace looks dead, so every
+  writer of one store must share a pid namespace.
+- **No power-loss durability, no distributed writers.** Consistency is
+  guaranteed across a killed process, not across an operating-system crash or
+  power loss (no `fsync`). The lock is advisory and local.
+
+### Breaking
+
+JSON contracts and schemas:
+
+- **`sharkcraft.graph-impact` v1 to v2** (`graph impact`, MCP
+  `get_graph_impact`). `truncated` now means only that a displayed list was
+  capped. `totalReached`, `totalDirect` and `totalTransitive` are true counts;
+  the walk is never cut; `depthLimited` says `maxDepth` stopped it. MCP
+  package anchors now walk past depth 1. Read the totals, not the list length.
+- **`sharkcraft.graph-impact-analysis` v3 to v4** (`graph impact --full`).
+  The walk is not cut; `truncations` count entries a display cap left out;
+  new `totalDirect`, `totalTransitive`, `depthLimited`; a depth-limited walk
+  adds the risk reason "counts are a lower bound".
+- **`sharkcraft.changed-preflight` v1 to v2.** New gate action `not-runnable`
+  and `verdict.action: "not-verified"`. `shrk preflight` exits `2` when a gate
+  the profile wants has no script, including a Recommend-only tests gate.
+- **`sharkcraft.test-impact` v1 to v2** (`tests impact`, MCP
+  `get_test_impact`, and everything that reads `analyzeTestImpact`). v1's
+  file-name guesses with a percentage `confidence` are gone; v1 is
+  `deprecated` in `shrk schemas inventory` and there is no compatibility
+  layer. The result carries `inputs`, `index`, `analysis`, `completeness`,
+  `verdict` (`pass` or `not-verified`, exit `2`), `coverage`, `specs`,
+  `impactedProjects`, `testProjects`, `commands`, `uncommanded` and `totals`;
+  JSON lists are complete and sorted, `--limit` shapes the text only. A
+  consumer that read v1 fields reads the new ones; one that treated an empty
+  list as "nothing to run" must check `verdict`. The schema files are
+  `docs/schemas/test-impact.schema.json` and `test-selection.schema.json`.
+  `analyzeTestImpact` takes a new option (the injected reverse walk) and
+  returns the v2 result type.
+- **`tests confirm` contract.** New verb and schema
+  `sharkcraft.tests-confirm/v1`: `pass`, `fail` or `not-verified` (exit `0`,
+  `1`, `2`; `3` for a malformed invocation), settled from Vitest or Jest JSON
+  reports against the selection `tests impact` wrote. Scripts that treated a
+  test command's exit status as the whole answer should also run
+  `tests confirm`: a runner that silently skips a spec exits `0`. It does not
+  observe the process exit status, so a non-zero exit is still a failure.
+- **`testCommands` in `sharkcraft.config.*`.** New local-config key. The
+  config schema is strict, so **alpha.32 refuses a configuration that holds
+  it**: pin one version across a team, or keep the key out of a shared config
+  until everyone has upgraded. Pack `testCommands` are never used (listed in
+  `untrustedTestCommands`).
+- **Diagnostics JSON** (`IFailureDiagnostic`, `IDiagnosticsSuggestion`):
+  `nextCommand` is optional; without a buildable command the reason is in
+  `nextCommandReason`. The healing plan puts reasons in `notes`, never in
+  `recommendedCommands`; `recommend` falls back to `shrk doctor`.
+- **Command arrays hold commands only.** Orchestration, agent handoff, plan
+  review, task decomposition, codemod, move plan, constructs impact,
+  validate-change, `shrk presets` and MCP `get_preset` carry "nothing to run"
+  reasons in sibling `*NothingToRun` fields.
+- **Absent `next` and `applyCommand`.** The `delegate` analysis
+  `escalation.next` and `delegate_task`'s `next` are absent when the task holds
+  a character that cannot be printed safely (they were always present); the
+  result then carries `nextOmitted`. `task-packet`'s `applyCommand` and
+  `IGatedRecommendation.enableHint` are optional. A consumer reads them as
+  optional.
+- **Pipeline commands with non-shrk programs take no caller values.** In a
+  pack pipeline step, a `<task>` or input placeholder is filled only on a plain
+  command line and only into the arguments of `shrk` / `sharkcraft` (also via
+  `npx|bunx|pnpx shrk`, `bun run|x shrk`, `pnpm exec|dlx shrk`,
+  `yarn run shrk`), `cd`, so a step such as `git log <task>` or `npm run x
+  <task>` is printed as `nothing to run — <step>: not shown — …` with the
+  reason. A caller value never becomes the command, the verb, a redirection
+  target, the operand of an option that loads code (`--cwd`, `--from`,
+  `--contract`, `--consumer`, `--pack-paths`, `migrate`'s arguments) or a path
+  outside the workspace; the trusted project root may stand where a value
+  may not. Caller `inputs` can no longer replace `<task>`, `<repo>` or
+  `<pipelineId>`. Pack authors: move such steps to fixed commands or `shrk`
+  wrappers.
+
+Commands and scaffolds:
+
+- **Workspace commands.** Every command printed for the target repository is
+  built by one builder (`buildWorkspaceCommand`) from that repository's own
+  package manager and scripts. The `bun test` and `bun x tsc` fallbacks are
+  gone: a gate with no script prints `nothing to run — <reason>`. The
+  `has-bun` profile no longer selects Bun. With no lockfile and no
+  `packageManager` field, install and frozen install are refused and scripts
+  run through npm. Set `packageManager` or add the scripts.
+- **CI scaffolds refuse.** `ci scaffold`, `review scaffold`, `gate
+  scaffold-ci`, `gate scaffold-hook`, `bundle replay` and MCP
+  `get_ci_scaffold_preview` refuse (exit `1`, or `isError`) when the manager
+  is ambiguous, when there is no manager evidence, or when the repository
+  cannot run `shrk` (no `node_modules/.bin/shrk`, no `shrk` script). The
+  `bunVersion` option is removed from `ICiScaffoldOptions`,
+  `IBundleReplayScaffoldOptions` and `IDemoWorkflowOptions`; the render
+  functions require `toolchain`.
+- **Configured commands are marked.** A command from `verificationCommands`,
+  a pack pipeline step or a knowledge action hint that the builder does not
+  build is printed with `  # not checked: configured text, not built by shrk`
+  and carries `not-checked`. A `<pm-run> <script>` template prints the
+  builder's own command (npm arguments after `--`; `pnpm run` and `yarn run`).
+- **Member names must be valid package names**, or no command is built
+  (`unsafe-name`). pnpm members are selected with `--filter=<name>`, npm
+  members with `--workspace=<name>`.
+- **Playbooks.** `playbooks runbook`, `preview`, `script` and MCP
+  `preview_playbook_script` build step commands for the repository
+  (`<pm-run>` placeholders expanded), mark configured text not-checked, and
+  show what cannot be built as a `nothing to run` line or a `# nothing to run`
+  script comment. `playbooks get`, `list`, `recommend` and MCP `get_playbook`
+  keep the stored playbook.
+- **Generated scripts** (`playbooks script`, `pipelines script`). Every
+  comment line that carries pack or user text is prefixed per line. Titles,
+  descriptions and the agent-step echo are single-quoted. A command text with a
+  line break, or a `<pm-run> S …` text whose script `S` is missing, is dropped
+  with a reason.
+- **Printed commands quote caller text.** Caller-supplied text in printed
+  commands (a task, a query, a path, a reason) is now one quoted shell word:
+  `shrk recommend 'add login'`, `--task 'add login'`. A value that holds a
+  character that cannot be printed safely, or starts with `-`, prints as the
+  placeholder `"<task>"`; a hint that would carry `--apply` or `--write` is
+  left out instead. `shrk pipelines plan` substitutes `<repo>`,
+  `<pipelineId>` and step descriptions the way `script` and `next` do.
+  Scripts that matched the old double-quoted forms need updating.
+- **Unsafe text is escaped.** One class in `@shrkcrft/shared`
+  (`hasUnsafeTextChar`: control characters, separators, every bidirectional
+  control, zero-width and other invisible characters, tag characters, lone
+  surrogates) governs every surface. `quoteIfUnprintable` and
+  `shellCommentLines` escape it, so pack or caller text with such characters
+  prints escaped wherever those helpers are used.
+- **Session and bundle ids** are validated as one path segment, quoted where
+  printed, and stored `nextAction` strings are recomputed or matched against
+  the builder, never echoed.
+- **Command-safety labels.** A command behind `cd <dir> &&` is classified by
+  the command: `cd … && npm install` is `runs-shell`.
+- **`packageManager` field.** Only a string is read; a version reaches a CI
+  file only when it is a plain semantic version (a `+sha` suffix is stripped).
+  Odd values are quoted in the evidence.
+- **Refused git revisions.** A revision that is empty, longer than 512
+  characters, starts with `-`, or contains whitespace or control characters is
+  refused before git runs (impact `--since`, `graph impact` gitref, `changes`,
+  `brief`, MCP `task-context`, `knowledge propose`, `smart-context --since`).
+  The engine says the revision was refused.
+- **Preset writes** refuse a target that is a symbolic link or leaves the
+  workspace, and write without following links.
+
+Contradictions:
+
+- **A path a document names resolves by one precedence.** `./` and `../` paths
+  resolve beside the document only; a path whose first segment exists at the
+  repository root resolves at the root only; `/x` resolves at the root; a path
+  that leaves the repository, also through a symbolic link, never resolves;
+  `x` and `./x` on one line are separate references; the message shows the
+  form as stated. The number of findings changes (on the NGE repository 292
+  findings became 155); see
+  [`docs/contradictions.md`](docs/contradictions.md). A baseline of findings
+  needs regenerating.
+
+### Added
+
+- **`shrk tests confirm --selection <file>`** (see Breaking), with
+  `--attempt`, `--report` and `--json`; it joins the gate verbs.
+- **`testCommands` in the local config.** Per-executor command templates with
+  `{spec}`, `{project}`, `{projectRoot}` and `{report}` placeholders, scope
+  `specs` or `project`, cwd `project` or `workspace`. `tests impact` prints the
+  selected specs as commands built from them, one per impacted test project; a
+  project with no template is listed in `uncommanded` with the reason.
+- **`tests impact` writes a confirmable selection.** `selection` (an id over
+  the root, generation, specs with their SHA-1, dependency digest and commands),
+  `attempt`, per-command report paths under
+  `.sharkcraft/reports/tests/<selection>/<attempt>/`, and `testSupport[]` for
+  helpers under `__tests__/` and `__mocks__/`. `--out <file>` writes the JSON
+  document (regular files only: a symlink leaf, FIFO, `/dev/null` or a missing
+  parent exits `2`; a directory exits `3`; a new file gets mode `0600`), so
+  one run gives the readable text and the document to confirm.
+- **Ownership by `project.json` first.** `resolveOwningProject(workspaceRoot,
+  path)` (`@shrkcrft/workspace`): the nearest ancestor with a `project.json`,
+  and only when there is none the nearest with a `package.json` other than the
+  root's. A path that leaves the root, also through a symlink, has no owner.
+- **`@shrkcrft/shared/browser`**: a browser-safe entry with the quoting
+  helpers (`callerShellWord`, `quotePosixArg`, `renderPosixCommand`), so the
+  dashboard's copyable commands go through the same quoting as the CLI and MCP.
+- **`bun run fuzz:graph`**: the differential fuzzers that compare an
+  incremental graph refresh with a full build (`scripts/fuzz/`, not shipped).
+- **Documents:** `docs/graph-store.md`, `docs/workspace-commands.md`,
+  `docs/tests-confirm.md`; schema files for `test-selection` and
+  `tests-confirm`.
+- **A test preload** refuses a `TMPDIR` inside a project (see Test
+  environment).
+
+### Changed
+
+Graph and freshness:
+
+- `graph impact --full` loads the graph once and counts from one reverse
+  closure shared with `graph impact` and the MCP tool.
+- The read deadline is measured from process start in a fresh CLI process
+  (`FRESH_PROCESS_MS`) and from the call start in a long-lived one.
+- `shrk graph impact --limit 0` is unbounded. `shrk impact --via-graph --limit
+  0` uses the default of 200 (the engine treats 0, negative and NaN as the
+  default).
+
+Test impact:
+
+- The walk follows value, type-only, dynamic `import()`, `require`,
+  side-effect imports and `export … from`; a deleted input is walked in the
+  previous generation. Test files are the graph's `test` tag; an input that
+  looks like a test but is not tagged one is an unclassified candidate and
+  makes the result `partial` (stricter than the plan text, reviewed).
+- A file deleted during the analysis that had importers makes the result
+  `partial` (`changed-during-analysis`) rather than letting it stand.
+- The second observation is stat-only; a file whose stat differs is hashed
+  once, so a touched file with equal bytes is not a change.
+- `testSupport[]` lists TypeScript and JavaScript helpers under `__tests__/` or
+  `__mocks__/` that have no spec or test name part; they are not counted as
+  specs.
+- Added completeness codes `no-inputs`, `input-outside-workspace`,
+  `analysis-timed-out` and `spec-outside-workspace`; `index.state` is
+  documented as volatile.
+- The selection digest build uses a per-digest directory-once containment
+  guard instead of one `realpathSync` per closure file, and one probe per
+  ancestor. On the NGE repository the digest and the selection id are
+  byte-equal to the earlier build.
+
+Commands and quoting:
+
+- `@shrkcrft/mcp-server` now depends on `@shrkcrft/shared` for the quoting helpers.
+- `pipelines next` also shows a step's `nothing to run` lines written as
+  `<step> (<text>): …`, and `next --json` carries `nothingToRun`; `plan`,
+  `next` and `context` print descriptions, instructions and the task through
+  `quoteIfUnprintable`.
+- `bundle commands` shows only plain stored `shrk` hints.
+
+Presets and MCP:
+
+- `shrk presets` and MCP `get_preset` list "nothing to run" reasons apart from
+  commands; preset preview and apply refuse an unsafe target (see Breaking).
+- MCP `get_graph_impact` and `get_graph_impact_analysis` return the true
+  totals (see Breaking); `get_test_impact` returns the v2 document;
+  `get_dev_session` and the bundle tools take a session or bundle id only as
+  one path segment.
+
+### Fixed
+
+- **A re-export whose deleted target went unresolved** adds no wildcard, and
+  deletions re-target only the (file, name) pairs a change can move.
+- **The brief reports the detector's package manager**; it read a field the
+  detector does not have.
+- **A session id naming another directory** (`../…`) no longer reads outside
+  `.sharkcraft/sessions`.
+- **Hint commands in MCP tools, the inspector and the CLI** print caller text
+  as one quoted word (see Breaking).
+- **Package-manager detection** reports `ambiguous` when two managers'
+  lockfiles exist and no `packageManager` field says which.
+- **Generated pipeline and playbook scripts** no longer expand `$`, backticks
+  or quotes in titles and descriptions.
+
+### Behaviour notes
+
+- A mutating `shrk` verb from a pack pipeline prints unmarked: it is
+  SharkCraft's own verb with its own write gate.
+- `tests confirm` refuses a symlinked `--selection` file, `.sharkcraft` or
+  attempt directory, even one set up on purpose
+  (`selection-unreadable`, `attempt-dir-not-canonical`). Reads open with
+  `O_NOFOLLOW | O_NONBLOCK` (POSIX filesystems). The engine creates nothing;
+  the dispatcher's usage log (`.sharkcraft/usage/commands.jsonl`) is the one
+  write of the verb (`SHARKCRAFT_USAGE_DISABLED=1` turns it off).
+- Every `tests impact` run that prints commands leaves an attempt directory
+  under `.sharkcraft/reports/tests/<selection>/<attempt>/` (empty unless a
+  report is written; no cleanup).
+- Definition displays keep the stored entry: `knowledge get --json`, `rules get
+  --json` and the MCP `data` of `get_knowledge`, `get_rule` and `get_pipeline`
+  carry placeholders and plain pack commands as written (their `text` is
+  expanded). Run-this surfaces expand and mark every command text.
+- `shrk contradictions` finds fewer false findings, so a stored baseline
+  count is lower.
+- The Angular unit-test builder and Vitest each exit `0` on a silently skipped
+  spec; only `tests confirm` catches it. The Angular builder's report is
+  usable; its template needs `cwd: workspace`.
+
+### Limitations
+
+- Consistency is guaranteed across a killed process, not across an
+  operating-system crash or power loss, and there is no distributed-writer
+  claim.
+- POSIX filesystems and shells only: atomic rename and hard links, process
+  identity through `ps`, `display` quoting. Every writer of one store must
+  share a pid namespace.
+- Static imports only: registration, dependency injection, event names,
+  manifests, templates and styles are not seen (`analysis.blindTo`).
+- `tests confirm` reads Vitest and Jest JSON only and does not observe the
+  process exit status.
+- A deletion older than the previous generation has no history (`partial`).
+- A selection's consistency holds for the source state observed at the end of
+  the analysis, not for later edits.
+- A read with many deleted files can answer NOT VERIFIED within the 10 s
+  budget: the refresh re-reads the importers of the deleted files. The
+  deletion path is measured again on the release commit.
+- **Touched files after a checkout.** Files rewritten with equal content are
+  hashed on each freshness check until the next publication renews their
+  fingerprints (reads of 10.5 to 11.3 s against 4.2 to 7.4 s were measured on
+  a large repository). There is no second fingerprint authority and no
+  republication on a query with no drift.
+- A file modified within 2 s of its generation's write time is hashed on each
+  freshness check until the next publication. Explicit paths (`--since`)
+  update only those files; other edits are reported by the next freshness
+  check.
+- A resolution target inside a skipped directory (`node_modules`, `dist`, …)
+  is not a freshness input, except a workspace package's entry. An asset
+  import that leaves the project is not probed.
+- Deadlines are cooperative; the overshoot is the longest uninterruptible
+  unit.
+- Incremental and full builds still differ for imports of dot-files (found by
+  the differential fuzzers; present before alpha.33, which the fuzzers do not
+  exercise).
+- Generations are not digest-verified on read: a tampered `edges/` file with
+  an unchanged row count and a consistent `files.json` is accepted.
+- `display` strings embed the absolute workspace path (`cd <abs> &&`). They
+  appear in JSON, MCP and review packets; do not commit them.
+- The builder checks that a script exists, not what it does: a default `npm
+  init` test script is printed as the test gate.
+- pnpm and Yarn commands are construction-tested only; Yarn classic may
+  consume global flags after a script name.
+- A program that re-parses its argument (`sh -c`, `ssh`, `find -exec`,
+  `npx <x>`, `node -e`) treats a value as code, and only `shrk`, `sharkcraft`
+  and `cd` ever receive a caller value in a pipeline command. The list of
+  positions in which `shrk` loads code from an argument is by name and not
+  complete; the outside-the-workspace rule bounds the rest. Inside the
+  workspace a path option (`--save-plan`, `--plan`, `--out`) can name any file
+  (`package.json`, `.git/hooks/…`), and an in-workspace symlink that points out
+  is followed: pack authors keep values out of path positions or prefix them
+  with `<repo>/`. Free text that starts with `/`, `~` or `-`, holds `/../`, a
+  tab or a line break leaves its command out, named and never printed. An
+  unfilled pack placeholder glued to a filled one leaves a quote seam. A
+  data-flow such as `echo <x> | sh` is outside what quoting can govern.
+- A spec path or project name that holds a zero-width joiner or non-joiner
+  (U+200C or U+200D: Persian, some Indic scripts, emoji sequences), a soft
+  hyphen or U+FEFF gets no test command (`uncommanded`; the reason names the
+  escaped character). `tests confirm` text writes such characters as
+  `\uXXXX`, so a literal `\u001b` in a document prints like a real ESC.
+- `shrk <verb> <id>` recommendations interpolate pipeline, template and bundle
+  ids that are not slug-validated (knowledge ids are).
+- U+0085 (NEL) is not treated as a line break, as in bash; a viewer that
+  breaks on it shows a split line.
+- The test that locks the run-this surfaces is a line-based scan of four call
+  names; aliased imports and indirection are not seen.
+- `shrk contradictions` follows symlinked directories when it collects docs.
+- After a not-verified `--full` read, the "index behind" hint runs an
+  unbounded freshness walk.
+- `graph impact --full`: `totalDirect` counts dependents whose file was
+  deleted and pruned from the list.
+- `tests impact`: the digest reads only the root tsconfig files (no `extends`,
+  no project tsconfigs), and config files are hashed at build time. The
+  containment guard reads the tree as it was when a directory was first asked
+  about in one build; a directory swapped for a symlink mid-build by someone
+  who can write inside the workspace can get a stale "inside" answer. A digest
+  input outside the workspace (symlink) makes the selection unavailable. A
+  parent directory swapped for a symlink between the canonical-path check and
+  the open of a `tests confirm` file is not caught.
+- A non-spec input that fans out through barrels (928 specs in 53 projects for
+  one widely imported helper on the NGE repository) needs one confirmed run per
+  impacted project, which is impractical beyond a handful.
+- `tests impact --json` on an input with thousands of impacted specs measured
+  5.5 s against the 5 s target at a machine load of 36 to 40 (see Open items).
+
+### Open items before release
+
+These are pending owner decisions and measurements, not decided here:
+
+- **D11.** The NGE pack's `npx nx …` pipeline steps with a caller value are
+  printed as `nothing to run` under the strict allow-list. Either NGE moves
+  those steps to fixed commands or `shrk` wrappers at adoption, or `npx nx` is
+  admitted with its command-running subcommands refused.
+- **D12.** Whether an analysis whose verdict cannot be `pass` (a partial one)
+  builds no selection, commands or attempt. It would bring the high fan-in
+  input to about 5.1 s; it changes what a partial result prints.
+- **OD-17.** The wording of the entries that describe fixes also relevant to
+  the published alpha.32, and any advisory or patch release.
+- **Measured on the release commit:** the 60 % crossover with both paths forced
+  at about 40 %, 60 % and 75 % drift in modification-, addition- and
+  deletion-heavy mixes; deletion-path latency (T1); the `tests impact` target.
+
+### Test environment
+
+The suite refuses a `TMPDIR` with a project marker at or above it
+(`test/preload-tmpdir.ts`). The supported environment is the system default
+temporary directory, or any fresh directory with no marker above it.
+`r78-changed-files-nested-git.test.ts` is known to fail once under heavy load
+and pass alone.
+
 ## [0.1.0-alpha.32] — An input the tool accepts is an input it honours
 
 Round 15 fixes two defects found by re-verifying rounds 11–14 in a consumer
