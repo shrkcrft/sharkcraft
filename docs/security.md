@@ -7,7 +7,10 @@ local TypeScript code.
 
 **Trust model (0.1.x).** Running `shrk` or `shrk mcp serve` executes the
 repository's config and knowledge files and every installed package that
-declares a `sharkcraft` field. Do not run it in an untrusted checkout.
+declares a `sharkcraft` field. It also takes environment variables from the
+project's `.env` file (any variable not already set, and child processes such
+as `git` and `node` inherit them), and the `git` commands it runs apply the
+repository's own git configuration. Do not run it in an untrusted checkout.
 
 ## 1. Generation never escapes the project root
 
@@ -52,8 +55,10 @@ installed package that declares a `sharkcraft` field (auto-discovered from
 like `vite.config.ts`, `eslint.config.js`, or `nx.json`, and they execute during
 load. `shrk mcp serve` does this at start, before any tool call, and MCP tools
 load the repository's configuration and discovered packs' contributions (the
-0.1.x trust model). Do not run `shrk` or `shrk mcp serve` in an
-untrusted checkout.
+0.1.x trust model). The project's `.env` file sets any environment variable
+that is not already set, for `shrk` and the processes it starts, and `git`
+runs with the repository's git configuration. Do not run `shrk` or
+`shrk mcp serve` in an untrusted checkout.
 
 - **Yes:** files and packages chosen by the repo's maintainers.
 - **No:** content downloaded from elsewhere, content checked into the repo by

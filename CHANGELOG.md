@@ -514,6 +514,10 @@ Presets and MCP:
   large repository). Both paths publish the same graph.
 - The MCP server executes the repository's configuration and discovered packs
   when it starts (the 0.1.x trust model).
+- The project's `.env` file sets any environment variable that is not already
+  set, for `shrk` and the processes it starts; `git` runs with the
+  repository's own git configuration. Both are part of the trust model: do not
+  run `shrk` in an untrusted checkout.
 - MCP tools may read files a caller names, including outside the project
   root; the server has the user's file access.
 - Discovered packs are trusted code: their declared contributions are loaded
