@@ -36,7 +36,7 @@ Without `--write`, no files are touched. Even with `--write`:
 
 ## 3. MCP tool inputs: partial runtime validation
 
-The MCP server is stdio only. 26 of the 284 tools have a runtime (zod) input
+The MCP server is stdio only. Some tools (26 at present) have a runtime (zod) input
 schema (`packages/mcp-server/src/server/tool-input-validators.ts`); a call to
 one of them with invalid input returns a structured error before the handler
 runs. The other tools receive the arguments as sent, and their handlers coerce
