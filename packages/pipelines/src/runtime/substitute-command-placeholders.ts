@@ -36,7 +36,11 @@ const CODE_RUNNERS = new Set([
   'sh', 'bash', 'zsh', 'dash', 'ksh', 'mksh', 'fish', 'csh', 'tcsh',
   'env', 'xargs', 'sudo', 'doas', 'su', 'runuser', 'pkexec', 'nohup', 'nice', 'ionice', 'timeout', 'stdbuf',
   'setsid', 'flock', 'strace', 'ltrace', 'script', 'parallel', 'busybox', 'watch', 'chroot', 'unshare',
-  'nsenter', 'caffeinate',
+  'nsenter', 'caffeinate', 'taskset', 'numactl', 'chrt', 'unbuffer', 'entr', 'systemd-run', 'fakeroot', 'xvfb-run',
+  'ash', 'rbash', 'yash', 'posh', 'osh', 'nu', 'pwsh', 'xonsh',
+  // zsh built-ins and precommand modifiers (commands are pasted into zsh, the macOS default shell).
+  'print', 'noglob', 'nocorrect', 'integer', 'float', 'emulate', 'vared', 'autoload', 'zmodload', 'sched',
+  'functions', 'setopt', 'unsetopt', 'disable', 'repeat', '-',
 ]);
 
 export type CommandSubstitution =
@@ -153,7 +157,9 @@ function judgeSimpleCommand(tokens: readonly Token[]): string | null {
     if (t.keys.length === 0) continue;
     if (!BARE_NAME.test(program.raw)) return `${names} is an argument of "${program.raw}", which is not a plain program name`;
     const base = program.raw.split('/').pop()!;
-    if (CODE_RUNNERS.has(base) || KEYWORDS.has(base)) {
+    // A versioned name (`bash-5.2`, `zsh5`) is the same program.
+    const unversioned = base.replace(/[-.]?[0-9][0-9.]*$/, '');
+    if (CODE_RUNNERS.has(base) || KEYWORDS.has(base) || CODE_RUNNERS.has(unversioned)) {
       return `${names} is an argument of "${base}", which may run its arguments as a command or as code`;
     }
   }
@@ -201,6 +207,9 @@ function lex(
     }
     if (SEPARATOR.test(c)) {
       if (c === '(' && command[i + 1] === '(') notPlain ??= 'it holds an arithmetic command';
+      // `$(…)`, `<(…)`, `>(…)` and a subshell nest a command inside this one: the simple commands this lexer
+      // reads would not be the ones a shell runs.
+      if (c === '(' || c === ')') notPlain ??= 'it holds a subshell or a command substitution';
       tokens.push({ kind: 'separator', raw: c });
       commandPosition = true;
       operandNext = false;
@@ -253,6 +262,7 @@ function lex(
         continue;
       }
       if (WORD_END.test(ch)) break;
+      if (ch === '`') notPlain ??= 'it holds a command substitution';
       if (!PLAIN_CHAR.test(ch)) knowable = false;
       append(ch, false);
       i += 1;

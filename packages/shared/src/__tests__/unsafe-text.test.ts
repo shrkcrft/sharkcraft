@@ -8,7 +8,7 @@ describe('the unsafe text class', () => {
     for (const c of unsafe) expect(hasUnsafeTextChar(`a${c}b`)).toBe(true);
     // Every format and default-ignorable character too (soft hyphen, CGJ, Hangul fillers, Mongolian vowel
     // separator, deprecated format controls, annotation controls, ideographic variation selectors).
-    for (const cp of [0xad, 0x34f, 0x115f, 0x1160, 0x17b4, 0x180e, 0x206a, 0x206f, 0x3164, 0xffa0, 0xfff9, 0xfffb, 0xe0100, 0xe01ef]) {
+    for (const cp of [0x600, 0x6dd, 0x110bd, 0x2800, 0xfffc, 0xad, 0x34f, 0x115f, 0x1160, 0x17b4, 0x180e, 0x206a, 0x206f, 0x3164, 0xffa0, 0xfff9, 0xfffb, 0xe0100, 0xe01ef]) {
       expect(hasUnsafeTextChar(`a${String.fromCodePoint(cp)}b`)).toBe(true);
     }
     // Emoji presentation selectors and ordinary text are not unsafe.

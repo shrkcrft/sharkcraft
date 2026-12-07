@@ -100,10 +100,12 @@ caller's values (`<task>`, `<repo>`, `<pipelineId>`, `--var name=value` /
 
 A value goes only into an **argument** (or a redirection target, `> <name>.log`)
 of a simple command whose program name is one bare word, compared by its
-basename, that is not a shell keyword, a shell built-in that can run code
-(everything but `echo`, `cd`, `pwd`, `true`, `false`, `:`), a shell, or a
-command wrapper (`env`, `xargs`, `sudo`, `su`, `nohup`, `nice`, `timeout`,
-`setsid`, `busybox`, `watch`, …). Otherwise the command is left out, and named
+basename (a version suffix such as `bash-5.2` ignored), that is not a shell
+keyword, a bash, POSIX or zsh built-in that can run code (everything but
+`echo`, `cd`, `pwd`, `true`, `false`, `:`; zsh's `print`, `noglob`, `emulate`
+… included), a shell, or a command wrapper (`env`, `xargs`, `sudo`, `su`,
+`nohup`, `nice`, `timeout`, `setsid`, `busybox`, `watch`, `taskset`,
+`fakeroot`, …). Otherwise the command is left out, and named
 as `nothing to run — <step>: not shown — <reason>: <command>` (a comment in a
 script, `nothingToRun` in JSON and in `next --json`). The reasons:
 
@@ -124,7 +126,9 @@ script, `nothingToRun` in JSON and in `next --json`). The reasons:
   runs its arguments (`/usr/bin/env <x>`, `printf -v <x>`, `[ -v <x> ]`);
 - the command is not a plain command line: it spans lines (a `\` continuation
   included), holds a here-document (`<<`), an arithmetic command (`((`), or a
-  reserved word in command position (`if`, `{`, `!`, `time`, `[[`, `case` …).
+  reserved word in command position (`if`, `{`, `!`, `time`, `[[`, `case` …),
+  or a subshell or command substitution (an unquoted `(`, `)` or backtick:
+  `$(…)`, `<(…)`, `>(…)`), which nests a command inside this one.
 
 From an unquoted `#` (a comment) to the end of the command nothing is
 substituted, and a placeholder with no value is left as written (`--task
@@ -132,7 +136,7 @@ substituted, and a placeholder with no value is left as written (`--task
 is not named.
 
 **Limit, for pack authors:** the list of programs that run their arguments is
-fixed. A program outside it that parses an argument again as code or as a
+fixed and cannot be complete. A program outside it that parses an argument again as code or as a
 command (`sh -c '… <task>'` inside quotes, `ssh host "… <repo>"`,
 `find -exec <x>`, `npx <name>`, `node -e`) sees the value as code or as the
 program to run. SharkCraft does not detect this; never put a placeholder there.
