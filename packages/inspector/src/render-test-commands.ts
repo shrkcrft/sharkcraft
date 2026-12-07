@@ -8,7 +8,7 @@ import {
   type ITestCommandArgPart,
   type ITestCommandTemplate,
 } from '@shrkcrft/config';
-import { renderPosixCommand } from '@shrkcrft/shared';
+import { escapeUnsafeTextChars, hasUnsafeTextChar, renderPosixCommand } from '@shrkcrft/shared';
 import type { IRenderTestCommandsInput } from './i-render-test-commands-input.ts';
 import { TEST_REPORT_PLACEHOLDER, type ITestCommand } from './tests-selection-contract.ts';
 import { MAX_TEST_COMMAND_ARGV_BYTES } from './max-test-command-bytes.ts';
@@ -17,15 +17,9 @@ import type { TestCommandRenderResult } from './test-command-render-result.ts';
 import { WorkspaceBinaryCheck } from './workspace-binary-check.ts';
 import { WorkspaceDisplayShell } from './workspace-display-shell.ts';
 
-// C0, DEL, C1, the line/paragraph separators and the bidi controls: none can be part of a path or name a person can read as printed.
-// eslint-disable-next-line no-control-regex
-const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/;
-
-/** Text from the repository, safe to put in a reason: every control character is written as `\uXXXX`. */
+/** Text from the repository, safe to put in a reason: every unsafe character is written as `\uXXXX`. */
 function safeText(text: string): string {
-  return text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, (c) =>
-    `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`,
-  );
+  return escapeUnsafeTextChars(text);
 }
 
 function realOrSelf(p: string): string {
@@ -87,7 +81,7 @@ export function renderTestCommands(input: IRenderTestCommandsInput): TestCommand
     uncommanded: { project: safeText(project.name), code: r.code, reason: r.reason },
   });
 
-  if (CONTROL_CHARS.test(project.name) || (project.executor !== undefined && CONTROL_CHARS.test(project.executor))) {
+  if (hasUnsafeTextChar(project.name) || (project.executor !== undefined && hasUnsafeTextChar(project.executor))) {
     return uncommanded(
       new Refusal(
         TestCommandRefusalCode.UnsafeValue,
@@ -235,7 +229,7 @@ function build(
         default:
           value = reportValue!;
       }
-      if (CONTROL_CHARS.test(value)) {
+      if (hasUnsafeTextChar(value)) {
         throw new Refusal(
           TestCommandRefusalCode.UnsafeValue,
           `a value for {${p.placeholder}} contains a newline or control character (${safeText(JSON.stringify(value))}): it cannot be put on a command line safely`,
@@ -256,7 +250,7 @@ function build(
   }
 
   const argv = expandArgv(report);
-  const bad = [cwd, ...argv].find((e) => CONTROL_CHARS.test(e));
+  const bad = [cwd, ...argv].find((e) => hasUnsafeTextChar(e));
   if (bad !== undefined) {
     throw new Refusal(
       TestCommandRefusalCode.UnsafeValue,

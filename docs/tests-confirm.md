@@ -117,8 +117,9 @@ the verdict `not-verified` through its selection result.
 - **Reading.** `--selection` (at most 16 MiB) and the reports (at most 128 MiB) are opened with `O_NOFOLLOW` and
   `O_NONBLOCK`, and the type and size are checked on the opened descriptor before the read: a symbolic link at the
   leaf, a FIFO, a device, a directory or an oversized file is unreadable, never read.
-- **Text output** replaces control characters (C0, C1, U+2028/U+2029, and the bidirectional embedding, override and
-  isolate controls) in report-derived text with `?`; `--json` is raw.
+- **Text output** writes every character of the shared unsafe-text class (`@shrkcrft/shared`: C0, C1, the line
+  and paragraph separators, every bidi control, zero-width and other invisible characters) in report-derived text
+  as a `\uXXXX` escape; `--json` is raw.
 
 ## Output: `sharkcraft.tests-confirm/v1`
 

@@ -159,7 +159,8 @@ describe('shrk tests confirm', () => {
     const r = await confirm(['--selection', f.selection]);
     expect(r.out).not.toContain('\u001b');
     expect(r.out).not.toContain('\u0007');
-    expect(r.out).toContain('bad?[31mred?');
+    // Escaped through the one unsafe-text class (@shrkcrft/shared), so the text shows what the document holds.
+    expect(r.out).toContain('bad\\u001b[31mred\\u0007');
   });
   test('a FIFO as --selection does not hang: not-verified (bounded in a child process, so a regression fails instead of blocking)', () => {
     const f = fixture(['passed']);
@@ -193,10 +194,11 @@ describe('shrk tests confirm', () => {
     const f = fixture(['passed']);
     const doc = JSON.parse(require('node:fs').readFileSync(f.selection, 'utf8'));
     doc.commands[0].confirmable = false;
-    doc.commands[0].unconfirmableReason = 'a\u202eb\u2066c\u2028d\u2029e';
+    // Every bidi control, the separators and the invisible characters the shared class covers.
+    doc.commands[0].unconfirmableReason = 'a\u202eb\u2066c\u2028d\u2029e\u061cf\u200eg\u200fh\u200bi\ufeffj';
     writeFileSync(f.selection, JSON.stringify(doc));
     const r = await confirm(['--selection', f.selection]);
-    expect(r.out).toContain('a?b?c?d?e');
+    expect(r.out).toContain('a\\u202eb\\u2066c\\u2028d\\u2029e\\u061cf\\u200eg\\u200fh\\u200bi\\ufeffj');
   });
   test('a malformed completeness block is refused at parse', async () => {
     const f = fixture(['passed']);
