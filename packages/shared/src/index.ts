@@ -10,3 +10,4 @@ export { isSafeGitRevision } from './git-revision.ts';
 export { quotePosixArg, renderPosixCommand } from './posix-quote.ts';
 export { shellCommentLines } from './shell-comment-lines.ts';
 export { quoteIfUnprintable } from './quote-if-unprintable.ts';
+export { escapeUnsafeTextChars, hasUnsafeTextChar } from './unsafe-text.ts';
