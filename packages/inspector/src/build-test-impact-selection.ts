@@ -10,7 +10,7 @@ import type { IUncommandedTestProject } from './i-uncommanded-test-project.ts';
 import { readProjectTestExecutor } from './read-project-test-executor.ts';
 import { renderTestCommands } from './render-test-commands.ts';
 import type { ISharkcraftInspection } from './sharkcraft-inspector.ts';
-import { printableTestImpactText, type ITestImpact } from './test-impact.ts';
+import { printableTestImpactText, type ITestImpact, type TestImpactCompletenessCode } from './test-impact.ts';
 import type { ITestImpactGraphSource } from './test-impact-graph-source.ts';
 import {
   attemptDirectory,
@@ -69,6 +69,36 @@ function realOrSelf(p: string): string {
   }
 }
 
+/**
+ * Completeness codes a re-run alone cannot clear: the inputs or the options of this analysis are the
+ * cause. Every other code (and every code added later) counts as temporary, so the text never says
+ * "can pass on re-run" for something that cannot, and never says "could never pass" without proof.
+ */
+const CONCLUSIVE_COMPLETENESS_CODES: ReadonlySet<TestImpactCompletenessCode> = new Set<TestImpactCompletenessCode>([
+  'depth-limit',
+  'unresolved-input',
+  'input-not-in-graph',
+  'unclassified-test-candidates',
+  'no-inputs',
+  'input-outside-workspace',
+  'spec-outside-workspace',
+]);
+
+/**
+ * Why a `not-verified` analysis gets no selection. Conclusive when any completeness code is one a
+ * re-run alone cannot clear (such an analysis never passes, whatever else clears); otherwise
+ * temporarily unavailable (index not current, an analysis deadline, inputs changed during the walk).
+ */
+function unconfirmableAnalysisReason(impact: ITestImpact): string {
+  const codes = [...new Set(impact.completeness.reasons.map((r) => r.code))].sort();
+  const conclusive = codes.filter((c) => CONCLUSIVE_COMPLETENESS_CODES.has(c));
+  if (conclusive.length > 0) {
+    return `the analysis is conclusively unverifiable (${conclusive.join(', ')}): \`tests confirm\` could never settle it pass, so no selection or commands are made; change the inputs or options rather than re-running it`;
+  }
+  const causes = [...codes, ...(impact.index.state === 'current' || impact.index.state === 'refreshed' ? [] : [`index ${impact.index.state}`])];
+  return `verification is temporarily unavailable (${causes.join(', ') || 'not verified'}), so no selection or commands are made; a re-run once the cause clears may pass`;
+}
+
 const byPath = (a: { path: string }, b: { path: string }): number => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
 
 function newAttemptId(): string {
@@ -84,6 +114,7 @@ function newAttemptId(): string {
  * creates nothing: the attempt is a computed path (`attemptDirectory`), and the
  * CLI creates the directory when it prints the commands.
  *
+ * An analysis whose verdict is not `pass` gets none of this (see `unconfirmableAnalysisReason`).
  * The analysis (`verdict`, `completeness`, `specs`) is not changed: a selection
  * with an unconfirmable command or a project with no command is still a valid
  * analysis, and `tests confirm` settles it NOT VERIFIED. Without a graph
@@ -101,6 +132,10 @@ export function buildTestImpactSelection(impact: ITestImpact, input: IBuildTestI
   const untrustedTestCommands = collectUntrustedTestCommands(inspection.packs.validPacks ?? []);
   const base: ITestImpact = { ...impact, untrustedTestCommands };
   const unavailable = (why: string): ITestImpact => ({ ...base, selectionUnavailable: why });
+
+  // `tests confirm` refuses a selection whose analysis verdict is not `pass`, so none is built
+  // (no spec pinning, no dependency digest) for an analysis that cannot be confirmed.
+  if (impact.verdict !== 'pass') return unavailable(unconfirmableAnalysisReason(impact));
 
   if (!graph) return unavailable('no code-graph walk ran, so there is no generation to pin the selection to');
   const generation = graph.generation;
