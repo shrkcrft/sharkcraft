@@ -46,6 +46,12 @@ bun run dashboard:build
 bun run dashboard:dev          # vite dev server (proxies /api → :4567)
 ```
 
+The Vite proxy sets `changeOrigin` so the API server sees its own Host; the API server and the
+live session server answer only a Host header that names a loopback host or the host they are bound
+to, at their own port (`localhost:<port>`, `127.0.0.1:<port>`, `[::1]:<port>`), and refuse any other
+or missing Host with a 403. A reverse proxy or port mapping must forward that Host, or rewrite it as
+the Vite proxy does.
+
 `bun run release:preflight` includes `dashboard-build` as a required step.
 
 ## Run
@@ -59,6 +65,10 @@ shrk dashboard --static-only                     # fail if assets are missing
 shrk dashboard --cwd /path/to/project            # inspect a different repo
 shrk dashboard --host 0.0.0.0                    # WARN logged; opt-in
 ```
+
+With `--host 0.0.0.0` the bound host is `0.0.0.0`: clients that reach the server by another name or
+IP (a LAN address, a DNS name) get a 403, because their Host does not name the bound host. Use
+`--host <the address clients use>` or a proxy that rewrites Host.
 
 ## API endpoints
 
