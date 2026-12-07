@@ -23,9 +23,10 @@ function refused(command: string, values: Record<string, string>): string {
 const sandbox = mkdtempSync(join(tmpdir(), 'shrk-subst-sh-'));
 afterAll(() => rmSync(sandbox, { recursive: true, force: true }));
 
-/** The words `/bin/sh` reads from `line` (printf prints one NUL-terminated word per argument). */
+/** The words `/bin/sh` reads from `line`: the function `p` prints each of its arguments NUL-terminated. */
 function shellWords(line: string): string[] {
-  const r = spawnSync('/bin/sh', ['-c', line], { encoding: 'utf8', cwd: sandbox, input: '', timeout: 5000 });
+  const define = 'p() { for a in "$@"; do printf \'%s\\0\' "$a"; done; }; ';
+  const r = spawnSync('/bin/sh', ['-c', define + line], { encoding: 'utf8', cwd: sandbox, input: '', timeout: 5000 });
   expect(r.status).toBe(0);
   expect(readdirSync(sandbox)).toEqual([]);
   return r.stdout.split('\0').slice(0, -1);
@@ -74,7 +75,7 @@ describe('substituteCommandPlaceholders', () => {
       '=cmd',
     ];
     for (const v of values) {
-      const line = ok(`printf '%s\\0' --task "<task>" end`, { task: v });
+      const line = ok('p --task "<task>" end', { task: v });
       expect(shellWords(line)).toEqual(['--task', v, 'end']);
     }
   });
@@ -98,6 +99,12 @@ describe('substituteCommandPlaceholders', () => {
     expect(refused('shrk context --task <task>', { task: '-x' })).toContain('option');
     expect(refused('shrk apply <repo>/p.json', { repo: '-r' })).toContain('option');
     expect(refused("shrk context --task '<task>'", { task: '-x' })).toContain('option');
+    // An empty value before it does not hide where the word's first character comes from.
+    expect(refused('p "<a>"<task>', { a: '', task: '-x' })).toContain('option');
+    expect(refused('p <a><b>', { a: '', b: '-x' })).toContain('option');
+    expect(refused("p '<a>''<b>'", { a: '', b: '-x' })).toContain('option');
+    expect(refused('p "<a>"<b>', { a: '', b: '--cwd=/etc' })).toContain('option');
+    expect(ok('p "x<task>"', { task: '-a' })).toBe('p x-a');
     expect(refused('shrk context --task "<task>"', { task: '-x' })).toContain('option');
     expect(ok('shrk gen x --var name=<name>', { name: '-x' })).toBe('shrk gen x --var name=-x');
     expect(ok('shrk context --task=<task>', { task: '-x y' })).toBe("shrk context '--task=-x y'");
@@ -106,6 +113,11 @@ describe('substituteCommandPlaceholders', () => {
   test('a command that is not a plain command line takes no value', () => {
     const cases = [
       'cat <<EOF\nTask: <task>\nEOF',
+      'shrk x\r<task>',
+      'shrk x\u000b<task>',
+      'shrk x\u000c<task>',
+      'shrk x\u2028<task>',
+      'shrk "a\u2029b" <task>',
       'cat <<<<task>',
       'cat <<< "<task>"',
       'if true; then shrk x <task>; fi',
@@ -118,7 +130,7 @@ describe('substituteCommandPlaceholders', () => {
       '! shrk x <task>',
       'case x in x) shrk x <task>;; esac',
     ];
-    for (const c of cases) expect(refused(c, { task: 'x' })).toMatch(/not a plain command line|command name/);
+    for (const c of cases) expect(refused(c, { task: 'x' })).toMatch(/not a plain command line|command name|may run its arguments/);
     // The same shapes without a substituted value are copied as written.
     expect(ok('if true; then shrk doctor; fi', { task: 'x' })).toBe('if true; then shrk doctor; fi');
   });
@@ -127,17 +139,38 @@ describe('substituteCommandPlaceholders', () => {
     expect(refused('<tool> run', { tool: 'rm' })).toContain('command name');
     expect(refused('shrk doctor && <tool> run', { tool: 'rm' })).toContain('command name');
     expect(refused('shrk doctor; <tool>', { tool: 'rm' })).toContain('command name');
-    expect(refused('X=<name> shrk doctor', { name: 'a' })).toContain('command name');
+    expect(refused('X=<name> shrk doctor', { name: 'a' })).toContain('assignment word');
     expect(refused('A=1 <tool>', { tool: 'rm' })).toContain('command name');
     expect(refused('>out <tool>', { tool: 'rm' })).toContain('command name');
     expect(refused('2>out <tool> x', { tool: 'rm' })).toContain('command name');
-    expect(refused('command <tool>', { tool: 'rm' })).toMatch(/not a plain command line|command name/);
+    expect(refused('command <tool>', { tool: 'rm' })).toContain('may run its arguments');
     expect(refused('(<tool>)', { tool: 'rm' })).toContain('command name');
     expect(refused('shrk doctor | <tool>', { tool: 'rm' })).toContain('command name');
     expect(refused('shrk doctor\n<tool>', { tool: 'rm' })).toMatch(/command name|not a plain command line/);
     for (const w of ['env', 'xargs', 'sudo', 'nohup', 'timeout 5']) {
-      expect(refused(`${w} <tool> x`, { tool: 'rm' })).toContain('not a plain command line');
+      expect(refused(`${w} <tool> x`, { tool: 'rm' })).toContain('may run its arguments');
     }
+    // A redirection written with `&` or `|` is one operator: the word after its target is the command name.
+    for (const c of ['2>&1 <tool>', '>&2 <tool>', '>|o <tool>', '<&0 <tool>', '1>&2 <tool>', 'shrk x; 2>&1 <tool>',
+      'shrk x && >&2 <tool>', '0<in <tool>', '&>out <tool>', '<in <tool>', 'shrk x |& <tool>']) {
+      expect(refused(c, { tool: 'rm' })).toContain('command name');
+    }
+  });
+
+  test('a value is never an argument of a program that runs its arguments, however the program is written', () => {
+    for (const c of ['\\eval <task>', '"eval" <task>', "'xargs' <task>", 'e""val <task>', '\\command <task>', '/usr/bin/env <task>',
+      '/usr/bin/sudo x <task>', 'exec <task>', 'let x=<task>', 'trap <task> EXIT', 'source <task>', '. <task>', 'declare -i x=<task>',
+      'typeset -i x=<task>', 'printf -v <task> x', 'read <task>', 'test -v <task>', '[ -v <task> ]', 'bash <task>', 'sh -c <task>',
+      'setsid <task>', 'ionice <task>', 'busybox <task>', 'su -c <task>', 'shrk\u00a0<task>']) {
+      expect(refused(c, { task: 'x' })).toMatch(/may run its arguments|not a plain program name|command name/);
+    }
+    for (const c of ['{ shrk x <task>; }', 'function f { shrk x <task>; }', 'coproc shrk x <task>', 'shrk x <task>; }']) {
+      expect(refused(c, { task: 'x' })).toMatch(/not a plain command line|may run its arguments/);
+    }
+    // Plain programs keep their values as arguments.
+    expect(ok('cd <repo> && shrk doctor', { repo: '/my repo' })).toBe("cd '/my repo' && shrk doctor");
+    expect(ok('shrk x --task <task> | cat', { task: 'a b' })).toBe("shrk x --task 'a b' | cat");
+    expect(ok('echo <task>', { task: 'a b' })).toBe("echo 'a b'");
   });
 
   test('a redirection operand and arguments after a redirection are words', () => {
@@ -146,6 +179,8 @@ describe('substituteCommandPlaceholders', () => {
     );
     expect(ok('shrk x 2>/dev/null --task <task>', { task: 'a b' })).toBe("shrk x 2>/dev/null --task 'a b'");
     expect(ok('shrk x >&2 <task>', { task: 'a b' })).toBe("shrk x >&2 'a b'");
+    expect(ok('shrk x &>out <task>', { task: 'a b' })).toBe("shrk x &>out 'a b'");
+    expect(ok('shrk x 2>&1 <task>', { task: 'a b' })).toBe("shrk x 2>&1 'a b'");
     expect(ok('> <name>.log shrk doctor', { name: 'x y' })).toBe("> 'x y.log' shrk doctor");
   });
 
@@ -164,6 +199,7 @@ describe('substituteCommandPlaceholders', () => {
 
   test('a key is looked up as an own property only', () => {
     expect(ok('echo <constructor> <toString> <task>', { task: 'a b' })).toBe("echo <constructor> <toString> 'a b'");
+    expect(ok("echo '<constructor>' <task>", { task: 'a b' })).toBe("echo '<constructor>' 'a b'");
   });
 
   test('an unclosed quote leaves its placeholders as written', () => {

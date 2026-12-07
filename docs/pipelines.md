@@ -96,38 +96,46 @@ shrk pipelines plan feature-dev --task "<task>"           # plan, no execution
 caller's values (`<task>`, `<repo>`, `<pipelineId>`, `--var name=value` /
 `inputs`) into a step's `cliCommands` as ONE quoted POSIX shell word each:
 `--task "<task>"` with the task `add login` prints `--task 'add login'`, and
-`<repo>/plans/<name>.json` is one word. A command is left out, and named as
-`nothing to run — <step>: not shown — <reason>: <command>` (a comment in a
-script, `nothingToRun` in JSON), when:
+`<repo>/plans/<name>.json` is one word.
 
-- a value holds a line break, a tab, another control character or an
-  invisible one (C0, DEL, C1, U+2028/2029, every bidi control, zero-width and
-  tag characters; the class is `hasUnsafeTextChar` in `@shrkcrft/shared`);
-- a word begins with a value that begins with `-` (`--task <task>` with the
-  task `--cwd=/etc`): the program would read it as an option. After a prefix
-  (`--var name=<name>`, `--task=<task>`) it is text;
+A value goes only into an **argument** (or a redirection target, `> <name>.log`)
+of a simple command whose program name is one bare word, compared by its
+basename, that is not a shell keyword, a shell built-in that can run code
+(everything but `echo`, `cd`, `pwd`, `true`, `false`, `:`), a shell, or a
+command wrapper (`env`, `xargs`, `sudo`, `su`, `nohup`, `nice`, `timeout`,
+`setsid`, `busybox`, `watch`, …). Otherwise the command is left out, and named
+as `nothing to run — <step>: not shown — <reason>: <command>` (a comment in a
+script, `nothingToRun` in JSON and in `next --json`). The reasons:
+
+- a value holds a line break, a tab, another control character, a format
+  character or an invisible one (`hasUnsafeTextChar` in `@shrkcrft/shared`:
+  C0, DEL, C1, `\p{Cf}` including every bidi control, the separators, lone
+  surrogates and every default-ignorable code point; the emoji variation
+  selectors U+FE00–U+FE0F are text);
+- a word's first character comes from a value that begins with `-`
+  (`--task <task>` with the task `--cwd=/etc`): the program would read it as
+  an option. After a prefix (`--var name=<name>`, `--task=<task>`) it is text;
 - the placeholder is in a word whose text the shell decides (`$`, `~`, a glob,
-  a backslash, an unclosed quote, `$` / backtick / backslash inside `"…"`);
-- the placeholder stands where the shell reads a command name: after a
-  separator, an assignment word (`A=1 <x>`) or a redirection (`>out <x>`). The
-  caller would choose the program;
-- the command is not a plain command line: it spans lines, holds a
-  here-document (`<<`), an arithmetic command (`((`), or, in command
-  position, a reserved word, a code-reading built-in or a command wrapper
-  (`if`, `{`, `!`, `time`, `[[`, `eval`, `command`, `env`, `xargs`, `sudo`,
-  `nohup`, `timeout` …).
+  a backslash, an unclosed quote, `$` / backtick / backslash inside `"…"`, a
+  non-ASCII blank);
+- the value would be the program name (also after an assignment word or a
+  redirection, `2>&1 <x>`), part of an assignment word (`X=<x>`), or an
+  argument of a program that is not a bare name (`"eval"`, `\env`) or that
+  runs its arguments (`/usr/bin/env <x>`, `printf -v <x>`, `[ -v <x> ]`);
+- the command is not a plain command line: it spans lines (a `\` continuation
+  included), holds a here-document (`<<`), an arithmetic command (`((`), or a
+  reserved word in command position (`if`, `{`, `!`, `time`, `[[`, `case` …).
 
-A redirection's target is a word like any other (`> <name>.log`). From an
-unquoted `#` (a comment) to the end of the command nothing is substituted, and
-a placeholder with no value is left as written (`--task "<task>"` when no task
-was given). A refused command of a skipped optional step is not named.
-`pipelines next --json` carries the step's `nothingToRun` when it has one.
+From an unquoted `#` (a comment) to the end of the command nothing is
+substituted, and a placeholder with no value is left as written (`--task
+"<task>"` when no task was given). A refused command of a skipped optional step
+is not named.
 
-**Limit, for pack authors:** the value is one word for the shell that reads the
-line. A program that parses its argument again as code or as a command line
-(`sh -c '… <task>'`, `ssh host "… <repo>"`, `npx <name>`, `node -e`) sees the
-value as code or as the program to run. SharkCraft does not detect this; never put a
-placeholder there.
+**Limit, for pack authors:** the list of programs that run their arguments is
+fixed. A program outside it that parses an argument again as code or as a
+command (`sh -c '… <task>'` inside quotes, `ssh host "… <repo>"`,
+`find -exec <x>`, `npx <name>`, `node -e`) sees the value as code or as the
+program to run. SharkCraft does not detect this; never put a placeholder there.
 
 Descriptions and instructions are text: they get the values as given. The
 text printers (`plan`, `next`, the `context` header) print them on one line,
