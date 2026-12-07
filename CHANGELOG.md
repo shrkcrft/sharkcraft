@@ -239,9 +239,9 @@ Commands and scaffolds:
 - **`packageManager` field.** Only a string is read; a version reaches a CI
   file only when it is a plain semantic version (a `+sha` suffix is stripped).
   Odd values are quoted in the evidence.
-- **Git revisions are validated** before git runs, on every CLI and MCP path
-  that passes one; an invalid revision is refused and the result says so (see
-  GHSA-B).
+- **Git revisions are validated** before git runs, at each call site that
+  passes a caller's revision (CLI and MCP); an invalid revision is refused and
+  the result says so (see GHSA-B).
 - **Preset writes** refuse a target that is a symbolic link or leaves the
   workspace, and write without following links.
 
@@ -375,9 +375,10 @@ Presets and MCP:
   project root.
 - **A refused MCP tool call** is an error result with its error text; it
   returned `(empty)`, and an error without `isError` read as a success. A tool
-  that fails unexpectedly reports `Tool "<name>" failed (<class>)`, and a
-  failed read of a caller-named file names the failure class; neither echoes
-  the exception message, the path or the file's content.
+  that fails unexpectedly reports `Tool "<name>" failed (<class>)`, without
+  the exception message. The tools that read a caller-named plan, contract,
+  graph or snapshot file report a failure class, not the exception message or
+  the file's content.
 - **The local dashboard and live-session servers** answer only requests whose
   `Host` names a loopback host, or the host they are bound to, at their own
   port; others get 403. The dashboard's Vite dev proxy forwards the API
