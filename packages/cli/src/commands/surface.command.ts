@@ -382,11 +382,15 @@ async function runExplain({ cwd, json, target }: IExplainArgs): Promise<number> 
         "It maintains SharkCraft itself (its docs set, examples, release artifacts or command catalog), so it does not apply to this repository. Invoking it exits 78 — this is not a check failure.\n",
       );
     }
-    const remedy = refusal.enableCommand.endsWith('--write') ? refusal.enableCommand : `${refusal.enableCommand} --write`;
+    const remedy = refusal.enableCommand
+      ? refusal.enableCommand.endsWith('--write') ? refusal.enableCommand : `${refusal.enableCommand} --write`
+      : undefined;
     const allowAgain =
       refusal.reasonCode === SurfaceRefusalReason.Disabled && view.deniedBy?.origin === SurfaceLayer.Config;
-    process.stdout.write(allowAgain ? '\nTo allow it again:\n' : '\nTo enable:\n');
-    process.stdout.write(`  $ ${remedy}\n`);
+    if (remedy) {
+      process.stdout.write(allowAgain ? '\nTo allow it again:\n' : '\nTo enable:\n');
+      process.stdout.write(`  $ ${remedy}\n`);
+    }
     // Another profile only helps when the profile is what gates it.
     const profileGated =
       refusal.reasonCode === SurfaceRefusalReason.Experimental || view.deniedBy?.origin === SurfaceLayer.Profile;

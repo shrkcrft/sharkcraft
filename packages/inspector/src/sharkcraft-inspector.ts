@@ -1266,7 +1266,9 @@ export function runDoctor(
           advisory: true,
           message:
             `surface.profile is "${cfgSurface.profile}" but the workspace now looks like "${detected.profile}" (${detected.reason})`,
-          fix: `Re-run with: shrk init --surface-profile ${callerShellWord(detected.profile) ?? '"<id>"'} --write`,
+          fix: callerShellWord(detected.profile)
+            ? `Re-run with: shrk init --surface-profile ${callerShellWord(detected.profile)} --write`
+            : 'Re-run `shrk init` with a surface profile that matches the workspace.',
           category: 'surface-profile',
         });
       }

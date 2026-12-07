@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
+import { callerShellWord } from '@shrkcrft/shared/browser';
 import { getGraph, getGraphNode, getGraphWhy } from '../api/endpoints.ts';
 import { useApi } from '../api/useApi.ts';
 import { PageHeader } from '../components/layout/PageHeader.tsx';
@@ -177,7 +178,7 @@ export function GraphPage(): JSX.Element {
           )}
           {selectedId ? (
             <div style={{ marginTop: 10 }}>
-              <CommandBlock command={`shrk graph node ${selectedId}`} purpose="Inspect this node in the CLI" safety="read-only" />
+              <CommandBlock command={`shrk graph node ${callerShellWord(selectedId) ?? '"<id>"'}`} purpose="Inspect this node in the CLI" safety="read-only" />
             </div>
           ) : null}
         </Card>

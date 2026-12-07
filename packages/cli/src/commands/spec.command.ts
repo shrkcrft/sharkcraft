@@ -930,7 +930,7 @@ export const specVerifyCommand: ICommandHandler = {
       spec.status !== SpecStatus.Verified
     ) {
       process.stderr.write(
-        `Refusing: spec ${spec.id} is in status "${spec.status}". Implement first via \`shrk spec implement ${callerShellWord(spec.id) ?? '"<id>"'} --write-plan\`.\n`,
+        `Refusing: spec ${spec.id} is in status "${spec.status}". Implement it first.${callerShellWord(spec.id) ? ` Use \`shrk spec implement ${callerShellWord(spec.id)} --write-plan\`.` : ''}\n`,
       );
       return 1;
     }

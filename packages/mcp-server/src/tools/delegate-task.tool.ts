@@ -62,6 +62,7 @@ export const delegateTaskTool: IToolDefinition = {
     const provider = recipe.provider ?? delegation.provider ?? 'auto';
     // A task that cannot be one shell word leaves the writing command out.
     const taskWord = callerShellWord(task);
+    const recipeWord = callerShellWord(recipe.id);
     const briefMarkdown = buildBriefMarkdown(task, recipe, provider);
     // Compress the brief body (CCR-reversible when the server store is present).
     // Small briefs pass through unchanged via the net-loss guard.
@@ -82,9 +83,9 @@ export const delegateTaskTool: IToolDefinition = {
         riskCeiling: recipe.riskCeiling ?? null,
         brief: compressed.compressed,
         ...(compressed.ccrKey ? { ccrKey: compressed.ccrKey } : {}),
-        ...(taskWord
-          ? { next: `shrk delegate run ${taskWord} --recipe ${callerShellWord(recipe.id) ?? '"<id>"'} --apply` }
-          : { nextOmitted: 'the task text has a line break, control or invisible character, a leading "-", a backtick or is empty, so it cannot be printed as one shell word; no --apply command is given' }),
+        ...(taskWord && recipeWord
+          ? { next: `shrk delegate run ${taskWord} --recipe ${recipeWord} --apply` }
+          : { nextOmitted: 'the task text or the recipe id cannot be printed as one shell word (a line break, control or invisible character, a leading "-", a backtick, or empty); no --apply command is given' }),
         note: READONLY_NOTE,
       },
     };

@@ -19,6 +19,9 @@ import { join, relative } from 'node:path';
  * - a template literal that spans lines (only the line holding `shrk <verb>`
  *   and what follows it is read), and `shrk` in a string that does not read
  *   `shrk <lowercase letter or dash>`;
+ * - a wrapped call is accepted only as the WHOLE expression (`isWrapped`: one helper call, optionally
+ *   `?? <literal>`); `callerShellWord(x) + raw` is flagged. What follows the expression in the enclosing
+ *   string is not read, so raw text next to a wrapped interpolation in the same word is not seen;
  * - a stored command: a command string read from a file (`session.json`, `bundle.json`
  *   `nextAction` / `commandHints`) is not an interpolation, so this scan cannot see it.
  *   The readers recompute it (`devNextCommand`, `printableBundleNextAction`) or show it only
@@ -127,12 +130,9 @@ const ALLOWED: readonly IAllowed[] = [
   { file: "packages/cli/src/surface/no-args-landing.ts", expr: "SHARKCRAFT_VERSION", reason: CONSTANT },
   { file: "packages/cli/src/surface/not-enabled-error.ts", expr: "shellWord(command)", reason: BOUND },
   { file: "packages/cli/src/surface/not-enabled-error.ts", expr: "shellWord(view.command)", reason: BOUND },
-  { file: "packages/cli/src/surface/not-enabled-error.ts", expr: "shellWord(selector)", reason: BOUND },
   { file: "packages/cli/src/surface/resolve-command-string.ts", expr: "run[0] ?? raw", reason: PROSE },
   { file: "packages/cli/src/surface/resolve-command-string.ts", expr: "a.text", reason: PROSE },
   { file: "packages/compress/src/text/finalize.ts", expr: "key", reason: CONSTANT },
-  { file: "packages/dashboard/src/routes/graph.page.tsx", expr: "selectedId", reason: PROSE },
-  { file: "packages/dashboard/src/routes/knowledge.page.tsx", expr: "e.id", reason: PROSE },
   { file: "packages/importer/src/emit/synthesize-populated.ts", expr: "description || ''", reason: PROSE },
   { file: "packages/importer/src/emit/synthesize-populated.ts", expr: "sourceLabel", reason: PROSE },
   { file: "packages/inspector/src/agent-contract.ts", expr: "t", reason: BOUND },
@@ -144,6 +144,8 @@ const ALLOWED: readonly IAllowed[] = [
   { file: "packages/inspector/src/dashboard/dashboard-data.ts", expr: "tail", reason: PROSE },
   { file: "packages/inspector/src/delegate-grounding.ts", expr: "riskTask", reason: BOUND },
   { file: "packages/inspector/src/delegate-grounding.ts", expr: "taskWord", reason: BOUND },
+  { file: "packages/inspector/src/delegate-grounding.ts", expr: "recipeWord", reason: BOUND },
+  { file: "packages/inspector/src/dev-session.ts", expr: "planWord", reason: BOUND },
   { file: "packages/inspector/src/failure-diagnostics.ts", expr: "missing.map((m) => `--var ${callerShellWord(m) ?? '\"<name>\"'}=<value>`).join(' ')", reason: BOUND },
   { file: "packages/inspector/src/feature-bundle.ts", expr: "word", reason: BOUND },
   { file: "packages/inspector/src/fix-preview.ts", expr: "c.outcome === ReferenceCheckOutcome.Missing ? '--drop-missing' : '--drop-stale'", reason: CONSTANT },
@@ -175,6 +177,7 @@ const ALLOWED: readonly IAllowed[] = [
   { file: "packages/inspector/src/template-authoring.ts", expr: "opId", reason: CONSTANT },
   { file: "packages/inspector/src/universal-search.ts", expr: "report.query", reason: PROSE },
   { file: "packages/mcp-server/src/tools/delegate-task.tool.ts", expr: "taskWord", reason: BOUND },
+  { file: "packages/mcp-server/src/tools/delegate-task.tool.ts", expr: "recipeWord", reason: BOUND },
   { file: "packages/mcp-server/src/tools/preview-preset-application.tool.ts", expr: "idWord", reason: BOUND },
   { file: "packages/mcp-server/src/tools/preview-preset-application.tool.ts", expr: "(force ? ' --force' : '')", reason: CONSTANT },
   { file: "packages/mcp-server/src/tools/r27-polyglot.tool.ts", expr: "lang && lang !== 'all' ? ' --language ' + (callerShellWord(lang) ?? '\"<language>\"') : ''", reason: BOUND },
@@ -189,7 +192,31 @@ const ALLOWED: readonly IAllowed[] = [
   { file: "packages/presets/src/emit/synthesize-files.ts", expr: "preset.id", reason: PROSE },
 ];
 
-const WRAPPED = /^\(?(callerShellWord|quotePosixArg|renderPosixCommand)\(/;
+const HELPER = /^\(?(callerShellWord|quotePosixArg|renderPosixCommand)\(/;
+
+/**
+ * True when the whole expression is ONE helper call, optionally followed by `?? <literal>` (the placeholder).
+ * `callerShellWord(x) + raw` or `callerShellWord(x) ?? raw` is not wrapped.
+ */
+function isWrapped(expr: string): boolean {
+  const m = HELPER.exec(expr);
+  if (!m) return false;
+  let depth = 0;
+  let end = -1;
+  for (let i = m[0].length - 1; i < expr.length; i++) {
+    if (expr[i] === '(') depth++;
+    else if (expr[i] === ')' && --depth === 0) {
+      end = i + 1;
+      break;
+    }
+  }
+  // the scan can cut an expression one `)` short (a concatenation ends at the next `)`)
+  if (end < 0 && depth === 1) end = expr.length;
+  if (end < 0) return false;
+  const rest = expr.slice(end).trim();
+  const afterLiteral = /^\?\?\s*(?:'[^']*'|"[^"]*"|`[^`$]*`)([\s)\]}`:,;'"?]*)$/.exec(rest);
+  return rest.replace(/^[\s)\]}`:,;'"?]*$/, '') === '' || afterLiteral !== null;
+}
 
 function sources(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
@@ -249,7 +276,7 @@ function scan(): { file: string; line: number; expr: string }[] {
 
 describe('alpha.33: caller and repo text in printed shrk commands', () => {
   const found = scan();
-  const unwrapped = found.filter((f) => !WRAPPED.test(f.expr));
+  const unwrapped = found.filter((f) => !isWrapped(f.expr));
 
   test('every interpolation is wrapped by the quoting helper or listed with its reason', () => {
     const unreviewed = unwrapped.filter((f) => !ALLOWED.some((a) => a.file === f.file && a.expr === f.expr));
@@ -261,6 +288,17 @@ describe('alpha.33: caller and repo text in printed shrk commands', () => {
     expect(stale.map((a) => `${a.file}: ${a.expr}`)).toEqual([]);
   });
 
+  test('isWrapped accepts one helper call (with a literal placeholder) and refuses anything that continues', () => {
+    expect(isWrapped('callerShellWord(x)')).toBe(true);
+    expect(isWrapped(`callerShellWord(x) ?? '"<task>"'`)).toBe(true);
+    expect(isWrapped(`(callerShellWord(x) ?? '"<task>"'`)).toBe(true);
+    expect(isWrapped('quotePosixArg(files.join(","))')).toBe(true);
+    expect(isWrapped('callerShellWord(x) + rawY')).toBe(false);
+    expect(isWrapped('callerShellWord(x) ?? rawY')).toBe(false);
+    expect(isWrapped(`callerShellWord(x) ?? '"<t>"' + rawY`)).toBe(false);
+    expect(isWrapped('rawY')).toBe(false);
+  });
+
   test('no entry is listed twice', () => {
     const keys = ALLOWED.map((a) => `${a.file}\t${a.expr}`);
     expect(keys.filter((k, i) => keys.indexOf(k) !== i)).toEqual([]);
@@ -268,8 +306,8 @@ describe('alpha.33: caller and repo text in printed shrk commands', () => {
 
   test('the scan sees the known sites, wrapped', () => {
     expect(found.length).toBeGreaterThan(300);
-    const wrapped = (file: string): boolean => found.some((f) => f.file === file && WRAPPED.test(f.expr));
-    expect(wrapped('packages/mcp-server/src/tools/delegate-task.tool.ts')).toBe(true);
+    const wrapped = (file: string): boolean => found.some((f) => f.file === file && isWrapped(f.expr));
+    expect(wrapped('packages/mcp-server/src/tools/dev-session.tool.ts')).toBe(true);
     expect(wrapped('packages/mcp-server/src/tools/r29-query-resolver.tool.ts')).toBe(true);
     expect(wrapped('packages/inspector/src/uncertainty.ts')).toBe(true);
     expect(wrapped('packages/cli/src/commands/ide.command.ts')).toBe(true);

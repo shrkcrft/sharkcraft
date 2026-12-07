@@ -24,6 +24,7 @@ const CONFIG = {
     enabled: true,
     recipes: [
       { id: 'arch-risk-review', title: 'Architecture / risk review', mode: 'analysis', groundedOn: 'task-risk' },
+      { id: 'x`y', title: 'W', guardrailGlobs: ['src/**/index.ts'], allowedOps: ['export'], verificationIds: [], riskCeiling: 'low' },
       { id: 'add-barrel-export', title: 'B', guardrailGlobs: ['src/**/index.ts'], allowedOps: ['export'], verificationIds: [], riskCeiling: 'low' },
     ],
   },
@@ -98,6 +99,13 @@ describe('MCP tools keep hostile text inside one word', () => {
     const res = (await tool.handler({ task: 'x\ntouch PWN', recipe: 'add-barrel-export' }, ctx as never)) as { data: { next?: string; nextOmitted?: string } };
     expect(res.data.next).toBeUndefined();
     expect(res.data.nextOmitted).toContain('one shell word');
+  });
+
+  test('delegate_task with a recipe id that cannot be one word: no --apply command, a nextOmitted reason', async () => {
+    const tool = ALL_TOOLS.find((t) => t.name === 'delegate_task')!;
+    const res = (await tool.handler({ task: 'add a re-export', recipe: 'x`y' }, ctx as never)) as { data: { next?: string; nextOmitted?: string } };
+    expect(res.data.next).toBeUndefined();
+    expect(res.data.nextOmitted).toContain('recipe id');
   });
 
   test('create_contract_approval_preview: a hostile --by / --reason is one word or the placeholder', async () => {

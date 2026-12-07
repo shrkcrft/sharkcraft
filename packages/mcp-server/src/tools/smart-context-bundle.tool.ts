@@ -107,7 +107,7 @@ export const smartContextBundleTool: IToolDefinition = {
   },
 };
 
-function nextCommandHints(task: string, taskType: TaskType): readonly string[] {
+export function nextCommandHints(task: string, taskType: TaskType): readonly string[] {
   const quotedTask = callerShellWord(task) ?? '"<task>"';
   if (taskType === TaskType.Architecture) {
     return [

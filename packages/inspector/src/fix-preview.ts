@@ -166,7 +166,7 @@ function buildActionHintFix(issue: IActionHintQualityIssue): IFixPreviewSuggesti
     description: `${issue.code}: ${issue.message}`,
     nextCommands: [
       `shrk knowledge get ${callerShellWord(issue.entryId) ?? '"<id>"'}`,
-      `shrk fix preview --action-hints --target ${callerShellWord(issue.entryId) ?? '"<id>"'} --write-preview`,
+      ...(callerShellWord(issue.entryId) ? [`shrk fix preview --action-hints --target ${callerShellWord(issue.entryId)} --write-preview`] : []),
     ],
     draftBody,
     previewFileName: `action-hints-${slug(issue.entryId)}.preview.md`,
@@ -302,7 +302,7 @@ export function buildFixPreview(
             `shrk paths list`,
             // `--target <id>`: `fix` takes no positional, so `--template-drift <id>`
             // read the id as the flag's value and previewed every kind (F4).
-            `shrk fix preview --template-drift --target ${callerShellWord(e.templateId) ?? '"<id>"'} --write-preview`,
+            ...(callerShellWord(e.templateId) ? [`shrk fix preview --template-drift --target ${callerShellWord(e.templateId)} --write-preview`] : []),
           ],
           ...(i.suggestedFix ? { draftBody: `// suggestion: ${i.suggestedFix}` } : {}),
           previewFileName: `template-drift-${slug(e.templateId)}-${i.code}.preview.md`,

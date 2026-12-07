@@ -540,9 +540,10 @@ function escalationHint(input: IBuildAnalysisReportInput): { recipe: string; tas
   const task = anchor.message.slice(0, 120);
   // A task that cannot be one shell word leaves the writing command out.
   const taskWord = callerShellWord(task);
+  const recipeWord = callerShellWord(input.escalateTo);
   return {
     recipe: input.escalateTo,
     task,
-    ...(taskWord ? { next: `shrk delegate run ${taskWord} --recipe ${callerShellWord(input.escalateTo) ?? '"<id>"'} --apply` } : {}),
+    ...(taskWord && recipeWord ? { next: `shrk delegate run ${taskWord} --recipe ${recipeWord} --apply` } : {}),
   };
 }

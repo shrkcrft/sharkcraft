@@ -54,19 +54,9 @@ describe('dev session ids over MCP', () => {
     expect(existsSync(join(root, 'PWN'))).toBe(false);
   });
 
-  test('list_dev_sessions lists it and a stored nextAction is never echoed', async () => {
-    writeFileSync(
-      join(root, '.sharkcraft', 'sessions', HOSTILE_DIR, 'session.json'),
-      JSON.stringify({ schema: 'sharkcraft.dev-session/v1', id: HOSTILE_DIR, task: 't', phase: 'started', nextAction: 'shrk dev plan x; touch PWN; #', plans: [], reports: [], validations: [], appliedPlans: [], warnings: [], selectedTemplates: [], createdAt: 'a', updatedAt: 'b', projectRoot: root }),
-    );
+  test('list_dev_sessions lists the directory named with shell syntax (the readers of a stored command are tested in inspector)', async () => {
     const res = (await tool('list_dev_sessions').handler({}, ctx as never)) as { data: unknown };
-    const text = JSON.stringify(res.data);
-    expect(text).toContain('x; touch PWN; #');
-    expect(text).not.toContain('shrk dev plan x; touch PWN');
-    for (const m of text.matchAll(/"nextAction":"([^"]*)"/g)) {
-      if (m[1]) argvOf(m[1]);
-    }
-    expect(existsSync(join(root, 'PWN'))).toBe(false);
+    expect(JSON.stringify(res.data)).toContain('x; touch PWN; #');
   });
 
   test('a plan intent file named with shell syntax: the next command is one word, the reason one line', async () => {
@@ -89,6 +79,10 @@ describe('dev session ids over MCP', () => {
   });
 
   test('get_dev_session returns the recomputed next command in state, not the stored one', async () => {
+    writeFileSync(
+      join(root, '.sharkcraft', 'sessions', HOSTILE_DIR, 'session.json'),
+      JSON.stringify({ schema: 'sharkcraft.dev-session/v1', id: HOSTILE_DIR, task: 't', phase: 'started', nextAction: 'shrk dev plan x; touch PWN; #', plans: [], reports: [], validations: [], appliedPlans: [], warnings: [], selectedTemplates: [], createdAt: 'a', updatedAt: 'b', projectRoot: root }),
+    );
     const res = (await tool('get_dev_session').handler({ id: HOSTILE_DIR }, ctx as never)) as { data: { state: { nextAction: string } | null } };
     expect(res.data.state).not.toBeNull();
     expect(res.data.state!.nextAction).not.toContain('shrk dev plan x; touch PWN');

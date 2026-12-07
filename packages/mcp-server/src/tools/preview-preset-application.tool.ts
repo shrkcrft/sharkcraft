@@ -71,8 +71,10 @@ export const previewPresetApplicationTool: IToolDefinition = {
         warnings: plan.warnings,
         ...(applyCommand ? { humanRunsApply: applyCommand } : {}),
         ...(patchCommand ? { humanRunsPatch: patchCommand } : {}),
-        note:
-          'MCP servers are read-only. To apply this preset, ask the human to run the apply or patch command above.',
+        ...(idWord ? {} : { humanRunsOmitted: 'the preset id cannot be printed as one shell word (a line break, control or invisible character, a leading "-", a backtick, or empty); no apply or patch command is given' }),
+        note: idWord
+          ? 'MCP servers are read-only. To apply this preset, ask the human to run the apply or patch command above.'
+          : 'MCP servers are read-only. No apply or patch command is given for this preset id (see humanRunsOmitted); the human applies it from the CLI with the id quoted.',
       },
     };
   },

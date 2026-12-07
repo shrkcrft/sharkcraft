@@ -1261,9 +1261,9 @@ async function runDelegateBrief(args: ParsedArgs): Promise<number> {
     provider: r.provider ?? 'auto',
     model: r.model ?? null,
     // A task that cannot be one shell word leaves the writing command out.
-    ...(taskWord
-      ? { next: `shrk delegate run ${taskWord} --recipe ${callerShellWord(r.id) ?? '"<id>"'} --apply` }
-      : { nextOmitted: 'the task text cannot be one shell word; no --apply command is given' }),
+    ...(taskWord && callerShellWord(r.id)
+      ? { next: `shrk delegate run ${taskWord} --recipe ${callerShellWord(r.id)} --apply` }
+      : { nextOmitted: 'the task text or the recipe id cannot be one shell word; no --apply command is given' }),
     note: 'Read-only. The worker may only emit the allowed ops, only touch the guardrail globs, and the edit is verified deterministically before it is kept.',
   };
   if (wantJson) {

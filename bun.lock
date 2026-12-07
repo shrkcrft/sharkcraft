@@ -300,6 +300,7 @@
       "version": "0.1.0-alpha.32",
       "dependencies": {
         "@shrkcrft/dashboard-api": "workspace:*",
+        "@shrkcrft/shared": "workspace:*",
         "react": "^18.3.0",
         "react-dom": "^18.3.0",
       },

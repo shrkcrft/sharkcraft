@@ -62,4 +62,27 @@ describe('CLI store ids', () => {
     expect(out).toContain('(1 stored hint(s) not shown');
     expect(existsSync(join(root, 'PWN'))).toBe(false);
   });
+
+  test('dev archive of a traversal id under --json is JSON, not a fatal text line', async () => {
+    let code = -1;
+    const out = await captureStdout(async () => {
+      code = await devCommand.run(makeArgs(root, ['archive', '../../outside'], { json: true }));
+    });
+    expect(code).not.toBe(0);
+    const parsed = JSON.parse(out) as { archived: boolean; reason: string };
+    expect(parsed.archived).toBe(false);
+    expect(parsed.reason).toContain('one path segment');
+  });
+
+  test('dev start prints the recomputed next command, the one dev list and the reports print', async () => {
+    let code = -1;
+    const out = await captureStdout(async () => {
+      code = await devCommand.run(makeArgs(root, ['start', 'add a field to the form']));
+    });
+    expect(code).toBe(0);
+    const printed = /\nNext: (.*)\n/.exec(out)![1]!;
+    const { scanDevSession, devNextCommand, listDevSessions } = await import('@shrkcrft/inspector');
+    const id = listDevSessions(root).find((d) => d.includes('add-a-field'))!;
+    expect(printed).toBe(devNextCommand(scanDevSession(root, id)!)!);
+  });
 });

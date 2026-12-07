@@ -19,7 +19,8 @@
     "verbatimModuleSyntax": false,
     "baseUrl": ".",
     "paths": {
-      "@shrkcrft/dashboard-api": ["../dashboard-api/src/index.ts"]
+      "@shrkcrft/dashboard-api": ["../dashboard-api/src/index.ts"],
+      "@shrkcrft/shared/browser": ["../shared/src/browser.ts"]
     }
   },
   "include": ["src/**/*.ts", "src/**/*.tsx"]

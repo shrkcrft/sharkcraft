@@ -195,7 +195,10 @@ async function startSession(args: ParsedArgs): Promise<number> {
         phase: state.phase,
         selectedPipeline: state.selectedPipeline,
         selectedTemplates: state.selectedTemplates,
-        nextAction: state.nextAction,
+        nextAction: (() => {
+          const fresh = scanDevSession(cwd, id);
+          return (fresh && devNextCommand(fresh)) ?? state.nextAction;
+        })(),
         briefFile: briefFile ?? null,
         files,
       }) + '\n',
@@ -251,7 +254,9 @@ async function startSession(args: ParsedArgs): Promise<number> {
       `\nTip: run \`shrk brief ${callerShellWord(task) ?? '"<task>"'} --session ${callerShellWord(id) ?? '"<session>"'} --output .sharkcraft/sessions/${callerShellWord(id) ?? '"<session>"'}/brief.md\` to add a brief.\n`,
     );
   }
-  process.stdout.write(`\nNext: ${state.nextAction}\n`);
+  // One source: the recomputed command, as `dev list` and the reports print it.
+  const freshLoad = scanDevSession(cwd, id);
+  process.stdout.write(`\nNext: ${(freshLoad && devNextCommand(freshLoad)) ?? state.nextAction}\n`);
   return 0;
 }
 

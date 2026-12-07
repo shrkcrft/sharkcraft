@@ -7,6 +7,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@shrkcrft/dashboard-api': resolve(__dirname, '../dashboard-api/src/index.ts'),
+      '@shrkcrft/shared/browser': resolve(__dirname, '../shared/src/browser.ts'),
     },
   },
   server: {

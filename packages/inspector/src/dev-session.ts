@@ -350,9 +350,19 @@ export function computeDevNextAction(load: IDevSessionLoad): IDevNextAction {
   const unappliedPlans = load.plansOnDisk.filter((p) => !appliedNames.has(p.replace(/\.json$/, '')));
   if (unappliedPlans.length > 0) {
     const planFile = nodePath.join(load.dir, 'plans', unappliedPlans[0]!);
+    const planWord = callerShellWord(planFile);
+    if (!planWord) {
+      // The apply command is left out: the plan path cannot be one shell word.
+      return {
+        action: 'Apply a reviewed plan (human approval required)',
+        command: `shrk dev plans ${callerShellWord(id) ?? '"<session>"'}`,
+        reason: 'All saved plans have been reviewed; apply is the human step that writes files. No apply command is printed: the plan file name cannot be one shell word.',
+        requiresHumanApproval: true,
+      };
+    }
     return {
       action: 'Apply a reviewed plan (human approval required)',
-      command: `shrk apply ${callerShellWord(planFile) ?? '"<plan>"'} --verify-signature`,
+      command: `shrk apply ${planWord} --verify-signature`,
       reason: 'All saved plans have been reviewed; apply is the human step that writes files.',
       requiresHumanApproval: true,
     };
@@ -583,7 +593,10 @@ export interface IArchiveResult {
  * a reason rather than overwriting.
  */
 export function archiveDevSession(cwd: string, id: string): IArchiveResult {
-  const from = getDevSessionDir(cwd, id);
+  const from = safeStoreChild(getSessionsRoot(cwd), id);
+  if (from === null) {
+    return { archived: false, from: nodePath.join(getSessionsRoot(cwd), '<invalid id>'), to: nodePath.join(getSessionsArchiveRoot(cwd), '<invalid id>'), reason: 'the session id is not one path segment inside the sessions store' };
+  }
   const to = nodePath.join(getSessionsArchiveRoot(cwd), id);
   if (!existsSync(from)) {
     return { archived: false, from, to, reason: 'source missing' };
