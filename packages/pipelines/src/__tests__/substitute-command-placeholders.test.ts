@@ -237,6 +237,10 @@ describe('substituteCommandPlaceholders', () => {
       expect(refused(c, { t: 'migrate', repo: '/r' }, new Set(['repo']))).toContain('choose the SharkCraft command');
     }
     expect(ok('shrk --compress-query <t> doctor', { t: 'some query' })).toBe("shrk --compress-query 'some query' doctor");
+    // An option name assembled from a value is still that option.
+    expect(refused('shrk --compress-t<a> json <b>', { a: 'ype', b: 'migrate' })).toContain('choose the SharkCraft command');
+    // Every key of a word is judged on its own value, not only the first.
+    expect(refused('shrk x <a><b>', { a: 'x', b: '/etc' })).toContain('the value of <b> is a path outside');
     // A boolean option is not followed by an operand: the next word is the verb.
     expect(refused('shrk --no-hints <t>', { t: 'migrate' })).toContain('choose the SharkCraft command');
     // --consumer on its own, without the packs verb.

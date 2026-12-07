@@ -222,7 +222,8 @@ function judgeSimpleCommand(
     let isVerbPosition = false;
     if (isShrk && !verbSeen) {
       if (skipVerbOperand) skipVerbOperand = false;
-      else if (t.text.startsWith('-')) skipVerbOperand = t.keys.length === 0 && SHRK_GLOBAL_VALUE_OPTIONS.has(t.text);
+      // Judged on the word's text, so an option name assembled from a value (`--compress-t<x>`) is the same option.
+      else if (t.text.startsWith('-')) skipVerbOperand = SHRK_GLOBAL_VALUE_OPTIONS.has(t.text);
       else {
         verbSeen = true;
         isVerbPosition = true;
