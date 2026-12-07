@@ -53,7 +53,7 @@ export interface IGraphRefreshRequest {
   lockWaitMs?: number;
   /** Read mode: a drift larger than this is not attempted (answer NOT VERIFIED at once). */
   readDriftLimit?: number;
-  /** Changed mode: a drift larger than this takes the full build (default: 60 % of the indexed files). */
+  /** Changed mode: a drift larger than this takes the full build (default: 60 % of the indexed files); each deleted file counts 1.5. */
   crossoverFiles?: number;
   /** Explicit paths instead of a freshness walk (`--since`, `updateChanged`). */
   explicit?: { changed: readonly string[]; deleted: readonly string[] };
@@ -95,6 +95,15 @@ export const GRAPH_READ_DRIFT_LIMIT = 2000;
  * refresh of a 23,675-file drift (47 %) took 27 s, a full build 38–42 s.
  */
 export const GRAPH_CROSSOVER_SHARE = 0.6;
+/**
+ * Each deleted file counts this much toward the crossover comparison (the plain
+ * count is what the read drift limit and the result report). Measured on NGE:
+ * deletion-heavy drifts tie between the two paths near 40 % of the indexed
+ * files, while modification- and addition-heavy ones still favour the
+ * incremental refresh at 75 %. `SHRK_GRAPH_CROSSOVER_FILES` and
+ * `crossoverFiles` are thresholds in these weighted units.
+ */
+export const GRAPH_CROSSOVER_DELETION_WEIGHT = 1.5;
 
 function envNumber(name: string): number | undefined {
   const v = Number(process.env[name] ?? '');
@@ -179,6 +188,15 @@ export function refreshGraphIndex(req: IGraphRefreshRequest): IGraphRefreshResul
       : f
         ? f.modified.length + f.added.length + f.deleted.length + (f.assetsChanged?.length ?? 0)
         : 0;
+  const crossoverDriftOf = (f: IGraphFreshness | undefined): number =>
+    req.explicit
+      ? req.explicit.changed.length + req.explicit.deleted.length * GRAPH_CROSSOVER_DELETION_WEIGHT
+      : f
+        ? f.modified.length +
+          f.added.length +
+          f.deleted.length * GRAPH_CROSSOVER_DELETION_WEIGHT +
+          (f.assetsChanged?.length ?? 0)
+        : 0;
   if (req.mode === GraphRefreshMode.Read) {
     if (needsFull(freshness)) {
       return result(GraphIndexState.Stale, {
@@ -229,7 +247,7 @@ export function refreshGraphIndex(req: IGraphRefreshRequest): IGraphRefreshResul
     if (
       req.mode === GraphRefreshMode.Changed &&
       (needsFull(freshness) ||
-        driftOf(freshness) >
+        crossoverDriftOf(freshness) >
           (req.crossoverFiles ??
             envNumber('SHRK_GRAPH_CROSSOVER_FILES') ??
             Math.max(1000, Math.floor((freshness?.indexedFiles ?? 0) * GRAPH_CROSSOVER_SHARE))))
