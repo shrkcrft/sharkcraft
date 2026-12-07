@@ -122,7 +122,9 @@ takes values at all:
    (the operand of `--cwd`, `--from`, `--contract`, `--consumer` or
    `--pack-paths`, or an argument of `migrate` or `packs`), or — in any
    argument of `shrk` or `cd` — a path outside the workspace (absolute,
-   starting with `~`, or with a `..` segment). The list of code-loading
+   including `C:\` and `\\server` forms, starting with `~`, or with a `..`
+   segment; judged on the value and on the whole word it builds, so `.<x>`
+   with the value `.` is refused too). The list of code-loading
    positions is NOT complete; the outside-path rule is what bounds the rest:
    a caller value can only name something inside the user's own workspace.
    So no list of programs that run their arguments has to be complete.
@@ -158,7 +160,11 @@ not named.
 line. What SharkCraft does with an argument word beyond the positions above is
 that command's own meaning: a caller value in a path option (`--save-plan
 <x>`, `--plan <x>`, `--out <x>`) chooses that file. Keep caller values out of
-path positions, or prefix them with `<repo>/`. A value a pack pipes into, writes to, or `cd`s toward a program that
+path positions, or prefix them with `<repo>/`. Inside the workspace the rule
+does not stop a value naming any file (`package.json`, `.git/hooks/…`), and a
+symlink inside the workspace that points out is followed like any path: the
+workspace is the user's own, and a cloned untrusted repository is outside what
+this rule protects. A value a pack pipes into, writes to, or `cd`s toward a program that
 executes it (`echo <x> | sh`, `echo <x> > run.sh && sh run.sh`, `cd <x> && sh
 install.sh`) is still the pack author's responsibility.
 

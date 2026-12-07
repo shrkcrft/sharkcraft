@@ -50,7 +50,7 @@ const SHRK_CODE_PATH_VERBS: ReadonlySet<string> = new Set(['migrate', 'packs']);
  * workspace, whatever the option does with it. (This list of code-loading positions is not complete; this rule
  * is what bounds the rest.)
  */
-const OUTSIDE_PATH = /^[/~]|(^|[/\\])\.\.([/\\]|$)/;
+const OUTSIDE_PATH = /^([/~\\]|[A-Za-z]:[/\\])|(^|[/\\])\.\.([/\\]|$)/;
 
 export type CommandSubstitution =
   | { readonly ok: true; readonly command: string }
@@ -63,6 +63,8 @@ interface IWordToken {
   readonly keys: readonly string[];
   /** True when the word's first character came from a value. */
   readonly leadsWithValue: boolean;
+  /** The word's text in pieces, each with the key it came from (null for the pack's own text). */
+  readonly pieces: readonly { readonly text: string; readonly key: string | null }[];
   /** The word is a descriptor number written against a redirection (`2>`). */
   readonly fd: boolean;
 }
@@ -243,6 +245,13 @@ function judgeSimpleCommand(
     if (outside.length > 0) {
       return `the value of ${[...new Set(outside)].map((k) => `<${k}>`).join(', ')} is a path outside the workspace (absolute, ~ or ..)`;
     }
+    // The assembled word too: two harmless values (or a value beside the pack's `.`) can build `..`. A trusted
+    // value stands in as a plain name, so `<repo>/plans/<name>.json` is judged as `R/plans/<name>.json`.
+    if (untrusted) {
+      let assembled = t.pieces.map((piece) => (piece.key !== null && trustedKeys.has(piece.key) ? 'R' : piece.text)).join('');
+      if (assembled.startsWith('-') && assembled.includes('=')) assembled = assembled.slice(assembled.indexOf('=') + 1);
+      if (OUTSIDE_PATH.test(assembled)) return `${names} would make a path outside the workspace (absolute, ~ or ..)`;
+    }
   }
   return null;
 }
@@ -304,20 +313,22 @@ function lex(
     let text = '';
     const keys: string[] = [];
     let leadsWithValue: boolean | null = null;
-    const append = (piece: string, fromValue: boolean): void => {
-      if (text === '' && piece !== '') leadsWithValue ??= fromValue;
+    const pieces: { text: string; key: string | null }[] = [];
+    const append = (piece: string, key: string | null): void => {
+      if (text === '' && piece !== '') leadsWithValue ??= key !== null;
       text += piece;
+      if (piece !== '') pieces.push({ text: piece, key });
     };
     const appendQuoted = (inner: string): void => {
       let last = 0;
       for (const m of inner.matchAll(/<([a-zA-Z][a-zA-Z0-9_-]*)>/g)) {
         if (!Object.prototype.hasOwnProperty.call(values, m[1]!)) continue;
-        append(inner.slice(last, m.index), false);
+        append(inner.slice(last, m.index), null);
         keys.push(m[1]!);
-        append(values[m[1]!]!, true);
+        append(values[m[1]!]!, m[1]!);
         last = m.index! + m[0].length;
       }
-      append(inner.slice(last), false);
+      append(inner.slice(last), null);
     };
     while (i < n) {
       const ch = command[i]!;
@@ -338,7 +349,7 @@ function lex(
         const p = known(i);
         if (p === null) break;
         keys.push(p.key);
-        append(values[p.key]!, true);
+        append(values[p.key]!, p.key);
         i += p.length;
         continue;
       }
@@ -346,18 +357,18 @@ function lex(
       // Anything else a shell may escape, expand, glob or substitute: `\`, `$`, backtick, `*`, `?`, `[`, `{`,
       // `~`, `!`, a non-ASCII blank …
       if (!PLAIN_CHAR.test(ch)) notPlain ??= `it holds ${escapeUnsafeTextChars(JSON.stringify(ch))} outside single quotes`;
-      append(ch, false);
+      append(ch, null);
       i += 1;
     }
     if (i === start) {
       // A character no branch above reads (cannot happen with the sets above): keep it, and refuse the line.
       notPlain ??= 'it holds a character this reader does not know';
-      append(command[i]!, false);
+      append(command[i]!, null);
       i += 1;
     }
     const raw = command.slice(start, i);
     const fd = keys.length === 0 && /^[0-9]+$/.test(raw) && (command[i] === '<' || command[i] === '>');
-    tokens.push({ kind: 'word', raw, text, keys, leadsWithValue: leadsWithValue ?? false, fd });
+    tokens.push({ kind: 'word', raw, text, keys, leadsWithValue: leadsWithValue ?? false, fd, pieces });
   }
   return { tokens, notPlain, unfilled };
 }

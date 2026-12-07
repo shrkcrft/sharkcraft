@@ -66,7 +66,7 @@ describe('substituteCommandPlaceholders', () => {
 
   test('shell syntax in a value stays text: the shell reads the value back as one word', () => {
     const values = ['add login', "it's", 'a"b', '$(touch pwned)', '`id`', '; rm -rf x', '&& echo hi', '| cat', '$HOME', '*',
-      'x -n', '', '\\', '#x', '<task>x', '=cmd', '!!', '{a,b}', 'a b\u00a0c', 'wait...'];
+      'x -n', '', 'a\\b', '#x', '<task>x', '=cmd', '!!', '{a,b}', 'a b\u00a0c', 'wait...'];
     for (const v of values) {
       const line = ok('shrk x --task "<task>" end', { task: v });
       expect(shellWords(line)).toEqual(['x', '--task', v, 'end']);
@@ -209,6 +209,19 @@ describe('substituteCommandPlaceholders', () => {
     // Trust is per key: a word that mixes a trusted and a caller value is a caller word; nothing is trusted by default.
     expect(refused('shrk --cwd <repo>/<name> x', { repo: '/r', name: 'n' }, new Set(['repo']))).toContain('loads code from');
     expect(refused('shrk --cwd <repo> x', { repo: '/r' })).toMatch(/loads code from|outside the workspace/);
+  });
+
+  test('round 9: the assembled word is judged too; Windows absolute paths are outside', () => {
+    expect(refused('shrk x --out .<t>/y', { t: '.' })).toContain('outside the workspace');
+    expect(refused('shrk x --out <t><t>', { t: '.' })).toContain('outside the workspace');
+    expect(refused('shrk x --out <t><b>', { t: '.', b: '.' })).toContain('outside the workspace');
+    expect(refused('shrk x --out=.<t>/y', { t: '.' })).toContain('outside the workspace');
+    for (const v of ['C:\\x', 'C:/x', '\\\\srv\\share', '\\x']) expect(refused('shrk x --task <t>', { t: v })).toContain('outside the workspace');
+    // A task that merely starts with a letter and a colon is text; a trusted root assembles as a plain name.
+    expect(ok('shrk x --task <t>', { t: 'a: fix it' })).toBe("shrk x --task 'a: fix it'");
+    expect(ok('shrk apply <repo>/.sharkcraft/plans/<name>-x.json', { repo: '/r', name: 'n' }, new Set(['repo']))).toBe(
+      'shrk apply /r/.sharkcraft/plans/n-x.json',
+    );
   });
 
   test('interpolatePipeline passes the project root as trusted, and a caller value after --cwd is refused', () => {
