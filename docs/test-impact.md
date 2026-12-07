@@ -26,6 +26,11 @@ The answer is `sharkcraft.test-impact/v2`. It replaces v1 (file-name guesses wit
   continued in the current one from the files that still exist, keeping the distance already travelled. A spec whose
   shortest path used a previous-generation edge carries `historicalEdges: true`. A deleted file that is in neither
   retained generation gives `deleted-file-history-unavailable` naming it.
+- **Test-support files.** A reached file the graph tags `test` whose name has no `.spec.` or `.test.` part
+  (`__tests__/helpers.ts`, `__mocks__/x.ts`) is a test-support file: a runner does not execute it, so it is not a
+  spec and `tests confirm` would never find it in a report. The walk still goes through it, so the specs that import
+  it are selected. Such files are listed in `testSupport[]` (sorted), also when one is itself an input. This is a
+  recorded deviation (plan 26.3): WP4's first rule counted them as specs.
 - **Ownership.** `impactedProjects` and `testProjects` use `resolveOwningProject` (`@shrkcrft/workspace`): the nearest
   ancestor with a `project.json`, else with a `package.json` other than the root's, else the workspace root.
   `impactedProjects` holds every project that has an input or a reached file, with or without specs;
@@ -64,17 +69,65 @@ walk's own, so that drift is reported once (`index-not-current`), not again as `
 
 `inputs[]`, `index`, `analysis`, `completeness`, `verdict`, `coverage`, `specs[]` (with `reasons[]` of kind
 `changed`, `sibling`, `imports-changed`), `impactedProjects[]`, `testProjects[]`, `unclassifiedTestCandidates[]`,
-`totals`. Every list is complete in JSON and sorted; `--limit <n>` shapes the text only.
+`testSupport[]`, `totals`, and, for a run that analyzed a generation, the confirmable selection: `selection`,
+`attempt`, `commands[]`, `uncommanded[]`, `untrustedTestCommands[]` (and `selectionUnavailable` instead of `selection`
+and `attempt` when none could be made). Every list is complete in JSON and sorted; `--limit <n>` shapes the text only.
+`verdict` and `completeness` are the analysis's alone: a selection with an unconfirmable command or a project with no
+command is still a valid analysis, and `shrk tests confirm` settles it NOT VERIFIED.
 
-Commands (`commands[]`, `selection`, `uncommanded[]`) are not part of this schema yet. The text output names the
-repository's whole-suite test command (built by the one workspace command builder), labelled as the whole-suite
-command and never as a targeted one, or says "nothing to run" and why.
+### The selection
+
+`selection` is `{ id, createdAt, workspaceRoot, generation, specs[], dependencyDigest }` (`buildTestImpactSelection`,
+`@shrkcrft/inspector`; the contract types are in `tests-selection-contract.ts`, see `docs/tests-confirm.md`).
+
+- `specs[]`: the selected specs with their SHA-1 from the pinned generation's fingerprints. A selected spec the
+  generation does not hold (a sibling spec written after the index) cannot be pinned: there is then no selection, and
+  `selectionUnavailable` says so.
+- `id`: `computeSelectionId` over the root, the generation, the verdict, the completeness status, the specs, the digest
+  and the commands with their report paths written back as `{report}`.
+- `dependencyDigest.files[]` (`path`, `sha1`, sorted, the selected specs excluded):
+  - the **forward import closure** of the selected specs, from the generation's fingerprints. It is the walk that
+    `GraphQueryApi.reverseClosure` runs, turned around (`GraphQueryApi.forwardClosure`; one walk function, a different
+    step), over every import kind the reverse walk follows. A package or an unresolved import is no file of the
+    generation and is not in it (the lockfile covers packages);
+  - the **configuration and dependency-resolution inputs**, from the files on disk: the tsconfig files the resolver
+    reads (`tsconfig.base.json`, `tsconfig.json` at the root), the runner configs (`vitest.config.*`, `vite.config.*`,
+    `vitest.workspace.*`, `jest.config.*`, `jest.preset.*`, `bunfig.toml`) in each test project's root and in the
+    workspace root, the `package.json` and `project.json` files from each spec's directory up to the root, and the
+    lockfile (`bun.lock`, `bun.lockb`, `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock`, `pnpm-lock.yaml`). A
+    file that is absent is not listed.
+- `workspaceRoot`: the real path of the root `inspectWorkspace({ startDir: cwd })` finds, the function `tests confirm`
+  uses. When the analysis root (the graph's and `inspectSharkcraft`'s) is another directory, there is no selection
+  (`selectionUnavailable`): run from the workspace root.
+
+`attempt` is `{ id, createdAt, dir }`: a random id, the time, and `attemptDirectory`. The CLI creates `dir` when it
+prints commands, and creates nothing else (no `attempt.json`: `tests confirm` reads the attempt from the selection
+document). The MCP tool returns the same data and never creates it.
+
+`commands[]` holds one command per impacted test project that has selected specs, built by `renderTestCommands` from
+the LOCAL `testCommands` with the project executor (`readProjectTestExecutor`), numbered `0, 1, 2, …` in print order
+(projects in name, then root, order; a project with no command consumes no index), each `report` =
+`attemptReportPath(attempt.dir, index)`. The choice between a project's `specs` and `project` template does not depend
+on the attempt directory (the byte bound is measured on the `{report}` template text). `uncommanded[]` lists the test
+projects that got no command with their code and reason; with no `testCommands` at all every project is there, and
+the text keeps the whole-suite command, labelled not targeted and not confirmable. Pack `testCommands` are refused
+(local configuration only): each is in `untrustedTestCommands[]` and on stderr as `plane: pack <name>: <where>
+ignored — <reason>`.
+
+The text output prints, for each command, its `display` and its expected specs, the attempt id, and how to confirm:
+`shrk --cwd <root> tests confirm --selection <file>`, where `<file>` is this run's `--json` output saved to a file (the
+attempt id printed in text is the attempt of that run: save the `--json` output of the run whose commands you ran). It
+states that a non-zero exit of a test command is a failure whatever `tests confirm` says, because SharkCraft runs
+nothing and does not observe a process exit.
 
 ### Volatile fields
 
 Equal trees and an equal generation give byte-identical output once these are removed: `index.lastIndexedAt`,
-`index.reason` and `index.state` (a refresh in this run reports `refreshed`, the next run `current`). (Later releases add `selection.id`, `createdAt` and report paths.) `shrk tests impact` run twice on
-an unchanged tree prints the same bytes.
+`index.reason` and `index.state` (a refresh in this run reports `refreshed`, the next run `current`),
+`selection.createdAt`, `attempt.*` (id, time and directory) and every `commands[].report` and the part of
+`commands[].argv` and `commands[].display` that is the report path. `selection.id` is stable for equal trees,
+generation and configuration: it does not hash the attempt. `shrk tests impact` run twice on an unchanged tree prints
+the same bytes apart from these.
 
 ## Helpers
 
@@ -92,9 +145,9 @@ index behind the tree is `stale` and NOT VERIFIED.
 
 ## MCP
 
-`get_test_impact` returns the same v2 document with `verdict` and `coverage`. It answers from the cached generation,
+`get_test_impact` returns the same v2 document with `verdict`, `coverage` and the selection (`selection`, `attempt` as a computed path, `commands[]`). It answers from the cached generation,
 measures it against the working tree, and never refreshes or writes (no file, no directory, no spawn). A tree behind
-the index is NOT VERIFIED, with `nextCommand`.
+the index is NOT VERIFIED, with `nextCommand`. The attempt directory is never created there.
 
 ## Limits
 

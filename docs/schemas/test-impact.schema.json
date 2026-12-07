@@ -15,6 +15,7 @@
     "impactedProjects",
     "testProjects",
     "unclassifiedTestCandidates",
+    "testSupport",
     "totals"
   ],
   "properties": {
@@ -335,6 +336,13 @@
         }
       }
     },
+    "testSupport": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Files tagged test whose name has no .spec. or .test. part: reached through, never expected specs."
+    },
     "totals": {
       "type": "object",
       "required": [
@@ -353,6 +361,235 @@
           "type": "integer"
         }
       }
+    },
+    "selection": {
+      "type": "object",
+      "required": [
+        "id",
+        "createdAt",
+        "workspaceRoot",
+        "generation",
+        "specs",
+        "dependencyDigest"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "SHA-256 (hex) of the canonical identity payload."
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "ISO-8601. Volatile."
+        },
+        "workspaceRoot": {
+          "type": "string",
+          "description": "Real path."
+        },
+        "generation": {
+          "type": "string"
+        },
+        "specs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "path",
+              "sha1"
+            ],
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "sha1": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "dependencyDigest": {
+          "type": "object",
+          "required": [
+            "files"
+          ],
+          "properties": {
+            "files": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "path",
+                  "sha1"
+                ],
+                "properties": {
+                  "path": {
+                    "type": "string"
+                  },
+                  "sha1": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "attempt": {
+      "type": "object",
+      "required": [
+        "id",
+        "createdAt",
+        "dir"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Random; distinct from the selection id."
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "ISO-8601. A report that started before it is refused."
+        },
+        "dir": {
+          "type": "string",
+          "description": "<workspaceRoot>/.sharkcraft/reports/tests/<selectionId>/<attemptId>/"
+        }
+      }
+    },
+    "commands": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "index",
+          "project",
+          "cwd",
+          "argv",
+          "expectedSpecs",
+          "template",
+          "report",
+          "confirmable"
+        ],
+        "properties": {
+          "index": {
+            "type": "integer",
+            "description": "0, 1, 2, … in print order."
+          },
+          "project": {
+            "type": "string"
+          },
+          "cwd": {
+            "type": "string"
+          },
+          "argv": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "With the absolute report path expanded."
+          },
+          "display": {
+            "type": "string",
+            "description": "`cd <cwd> && <argv>` quoted for a POSIX shell (`tests impact` sets it; `tests confirm` ignores it)."
+          },
+          "displayShell": {
+            "const": "posix"
+          },
+          "scope": {
+            "enum": [
+              "specs",
+              "project"
+            ]
+          },
+          "templateId": {
+            "type": "string"
+          },
+          "binary": {
+            "const": "not-checked"
+          },
+          "expectedSpecs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "template": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The argv with `{report}` unexpanded."
+          },
+          "report": {
+            "type": "string",
+            "description": "<attempt dir>/<index>.json, assigned to every command."
+          },
+          "confirmable": {
+            "type": "boolean"
+          },
+          "unconfirmableReason": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "uncommanded": {
+      "type": "array",
+      "description": "Test projects that got no command (no local testCommands template fits).",
+      "items": {
+        "type": "object",
+        "required": [
+          "project",
+          "code",
+          "reason"
+        ],
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "code": {
+            "enum": [
+              "no-template",
+              "no-project-template",
+              "no-specs",
+              "unsafe-value",
+              "unsafe-path",
+              "unsafe-project-name",
+              "no-report-path"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "untrustedTestCommands": {
+      "type": "array",
+      "description": "Pack testCommands that were refused (local configuration only).",
+      "items": {
+        "type": "object",
+        "required": [
+          "packageName",
+          "where",
+          "reason"
+        ],
+        "properties": {
+          "packageName": {
+            "type": "string"
+          },
+          "where": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "selectionUnavailable": {
+      "type": "string",
+      "description": "Why there is no selection, when there is none."
     }
   }
 }
