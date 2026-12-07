@@ -1,4 +1,5 @@
 import { buildContext, type IContextResult } from '@shrkcrft/context';
+import { callerShellWord } from '@shrkcrft/shared';
 import {
   aggregateActionHints,
   type IAggregatedActionHints,
@@ -349,9 +350,9 @@ export function buildTaskPacket(
       templateId: tpl.id,
       templateName: tpl.name,
       dryRunCommand:
-        `shrk gen ${tpl.id} ${namePlaceholder}${varStr ? ' ' + varStr : ''} --dry-run --save-plan ./.sharkcraft/plans/${tpl.id}.json`,
+        `shrk gen ${callerShellWord(tpl.id) ?? '"<id>"'} ${namePlaceholder}${varStr ? ' ' + varStr : ''} --dry-run --save-plan ./.sharkcraft/plans/${callerShellWord(tpl.id) ?? '"<id>"'}.json`,
       applyCommand:
-        `shrk apply ./.sharkcraft/plans/${tpl.id}.json --verify-signature  # human-approved only`,
+        `shrk apply ./.sharkcraft/plans/${callerShellWord(tpl.id) ?? '"<id>"'}.json --verify-signature  # human-approved only`,
       requiredVariables: required,
     };
   }

@@ -15,6 +15,7 @@
  * uses.
  */
 import { spawnSync } from 'node:child_process';
+import { callerShellWord } from '@shrkcrft/shared';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import type {
@@ -473,7 +474,7 @@ export function evaluateBaselineRule(
       missingBaseline: true,
       error:
         first.error ??
-        `committed baseline ${rule.baseline} does not exist — create it with \`shrk baseline update --id ${rule.id}\``,
+        `committed baseline ${rule.baseline} does not exist — create it with \`shrk baseline update --id ${callerShellWord(rule.id) ?? '"<id>"'}\``,
     };
   }
   let committed: string;
@@ -613,7 +614,7 @@ function pinLabel(rule: IBaselineRule): string {
 }
 
 function hintFor(rule: IBaselineRule): string {
-  return rule.hint ?? `review the diff, then bless it with \`shrk baseline update --id ${rule.id}\``;
+  return rule.hint ?? `review the diff, then bless it with \`shrk baseline update --id ${callerShellWord(rule.id) ?? '"<id>"'}\``;
 }
 
 function outcomeJson(o: IBaselineOutcome): Record<string, unknown> {
@@ -926,7 +927,7 @@ export const baselineCheckCommand: ICommandHandler = {
         if (o.missingBaseline && o.currentCount > 0) {
           process.stdout.write(
             `      the compute currently yields ${o.currentCount} entr${o.currentCount === 1 ? 'y' : 'ies'} — ` +
-              `run \`shrk baseline update --id ${o.rule.id}\` to bless them.\n`,
+              `run \`shrk baseline update --id ${callerShellWord(o.rule.id) ?? '"<id>"'}\` to bless them.\n`,
           );
         }
         continue;
@@ -947,7 +948,7 @@ export const baselineCheckCommand: ICommandHandler = {
         process.stdout.write(
           `  ✗ ${o.rule.id}  OVER CEILING — ${o.ceiling.value} is ${over} ` +
             `${o.ceiling.direction === 'at-most' ? 'above' : 'below'} the limit of ${o.ceiling.ceiling}\n` +
-            `      lower the measurement, or raise the ceiling deliberately: \`shrk baseline update --id ${o.rule.id}\`\n`,
+            `      lower the measurement, or raise the ceiling deliberately: \`shrk baseline update --id ${callerShellWord(o.rule.id) ?? '"<id>"'}\`\n`,
         );
         continue;
       }

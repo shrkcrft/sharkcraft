@@ -347,10 +347,10 @@ function buildSuggestions(
     return out;
   }
   if (rules.length > 0) {
-    out.push(`shrk rules get ${rules[0]!.id}`);
+    out.push(`shrk rules get ${callerShellWord(rules[0]!.id) ?? '"<id>"'}`);
   }
   if (knowledge.length > 0) {
-    out.push(`shrk knowledge get ${knowledge[0]!.id}`);
+    out.push(`shrk knowledge get ${callerShellWord(knowledge[0]!.id) ?? '"<id>"'}`);
   }
   out.push(`shrk check boundaries --since origin/main`);
   out.push(`shrk impact ${callerShellWord(target.relativePath) ?? '"<path>"'}`);

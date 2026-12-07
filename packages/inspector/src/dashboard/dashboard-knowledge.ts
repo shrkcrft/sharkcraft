@@ -5,6 +5,7 @@
  * wraps these with @shrkcrft/dashboard-api envelopes.
  */
 import { relative } from 'node:path';
+import { callerShellWord } from '@shrkcrft/shared';
 import type {
   IDashboardKnowledgeActionHints,
   IDashboardKnowledgeDetail,
@@ -219,8 +220,8 @@ export function buildDashboardKnowledgeEntry(
     outbound,
     related,
     commandHints: [
-      commandHint(`shrk knowledge get ${entry.id}`, 'Read this entry in the terminal'),
-      commandHint(`shrk graph node ${entry.id}`, 'Inspect this node and its edges'),
+      commandHint(`shrk knowledge get ${callerShellWord(entry.id) ?? '"<id>"'}`, 'Read this entry in the terminal'),
+      commandHint(`shrk graph node ${callerShellWord(entry.id) ?? '"<id>"'}`, 'Inspect this node and its edges'),
     ],
   };
 }

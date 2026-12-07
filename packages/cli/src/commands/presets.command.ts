@@ -563,7 +563,7 @@ export const presetsDoctorCommand: ICommandHandler = {
     }
     const conforms = missing.length === 0 && references.totalMissing === 0 && resolved.issues.length === 0;
     process.stdout.write(
-      `\nVerdict: ${conforms ? 'matches ✓' : `not conforming — run \`shrk presets patch ${preset.id} --write\``}\n`,
+      `\nVerdict: ${conforms ? 'matches ✓' : `not conforming — run \`shrk presets patch ${callerShellWord(preset.id) ?? '"<id>"'} --write\``}\n`,
     );
     return conforms ? 0 : 1;
   },
@@ -678,7 +678,7 @@ export const presetsDiffCommand: ICommandHandler = {
     process.stdout.write(
       conforms
         ? 'Verdict: repo matches preset ✓\n'
-        : `Verdict: run \`shrk presets patch ${id} --write\` to write the missing pieces.\n`,
+        : `Verdict: run \`shrk presets patch ${callerShellWord(id) ?? '"<id>"'} --write\` to write the missing pieces.\n`,
     );
     return conforms ? 0 : 1;
   },

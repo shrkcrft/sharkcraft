@@ -235,25 +235,25 @@ export const traceCommand: ICommandHandler = {
       const best = resolution.bestMatch;
       process.stdout.write('\nFollow-up commands:\n');
       if (best.kind === QueryMatchKind.Construct) {
-        process.stdout.write(`  shrk constructs trace ${best.id} --deep\n`);
-        process.stdout.write(`  shrk constructs impact ${best.id} --json\n`);
+        process.stdout.write(`  shrk constructs trace ${callerShellWord(best.id) ?? '"<id>"'} --deep\n`);
+        process.stdout.write(`  shrk constructs impact ${callerShellWord(best.id) ?? '"<id>"'} --json\n`);
       } else if (best.kind === QueryMatchKind.File) {
-        process.stdout.write(`  shrk impact ${best.id}\n`);
+        process.stdout.write(`  shrk impact ${callerShellWord(best.id) ?? '"<id>"'}\n`);
       } else if (best.kind === QueryMatchKind.Knowledge) {
-        process.stdout.write(`  shrk knowledge get ${best.id}\n`);
+        process.stdout.write(`  shrk knowledge get ${callerShellWord(best.id) ?? '"<id>"'}\n`);
       } else if (best.kind === QueryMatchKind.Template) {
-        process.stdout.write(`  shrk templates get ${best.id}\n`);
-        process.stdout.write(`  shrk templates preview ${best.id}\n`);
+        process.stdout.write(`  shrk templates get ${callerShellWord(best.id) ?? '"<id>"'}\n`);
+        process.stdout.write(`  shrk templates preview ${callerShellWord(best.id) ?? '"<id>"'}\n`);
       } else if (best.kind === QueryMatchKind.Helper) {
-        process.stdout.write(`  shrk helper get ${best.id}\n`);
-        process.stdout.write(`  shrk helper plan ${best.id} --json\n`);
+        process.stdout.write(`  shrk helper get ${callerShellWord(best.id) ?? '"<id>"'}\n`);
+        process.stdout.write(`  shrk helper plan ${callerShellWord(best.id) ?? '"<id>"'} --json\n`);
       } else if (best.kind === QueryMatchKind.Playbook) {
-        process.stdout.write(`  shrk playbooks get ${best.id}\n`);
-        process.stdout.write(`  shrk playbooks runbook ${best.id}\n`);
+        process.stdout.write(`  shrk playbooks get ${callerShellWord(best.id) ?? '"<id>"'}\n`);
+        process.stdout.write(`  shrk playbooks runbook ${callerShellWord(best.id) ?? '"<id>"'}\n`);
       } else if (best.kind === QueryMatchKind.Policy) {
-        process.stdout.write(`  shrk policy get ${best.id}\n`);
+        process.stdout.write(`  shrk policy get ${callerShellWord(best.id) ?? '"<id>"'}\n`);
       } else if (best.kind === QueryMatchKind.Command) {
-        process.stdout.write(`  shrk help ${best.id}\n`);
+        process.stdout.write(`  shrk help ${callerShellWord(best.id) ?? '"<id>"'}\n`);
       }
     }
     return 0;

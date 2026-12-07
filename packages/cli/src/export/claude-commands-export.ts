@@ -31,6 +31,7 @@
  */
 
 import type { ISharkcraftInspection } from '@shrkcrft/inspector';
+import { callerShellWord } from '@shrkcrft/shared';
 
 export interface IClaudeCommandFile {
   /** Path relative to project root (e.g. `.claude/commands/new-service.md`). */
@@ -213,7 +214,7 @@ When the user invokes \`/${templateSlash(template.id)} <name>\`:
 
 1. **Generate a plan (no writes yet):**
    \`\`\`bash
-   shrk gen ${template.id} <name> --dry-run --save-plan /tmp/${templateSlash(template.id)}.plan.json
+   shrk gen ${callerShellWord(template.id) ?? '"<id>"'} <name> --dry-run --save-plan /tmp/${templateSlash(template.id)}.plan.json
    \`\`\`
 
 2. **Read the plan back** from \`/tmp/${templateSlash(template.id)}.plan.json\` and show the user which files will be created.

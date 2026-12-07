@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { callerShellWord } from '@shrkcrft/shared';
 import * as nodePath from 'node:path';
 import {
   AssetKind,
@@ -312,7 +313,7 @@ export const rulesRemoveCommand: ICommandHandler = {
     }
     if (entry.type !== 'rule') {
       process.stderr.write(
-        `Entry "${id}" exists but type=${entry.type}, not "rule". Use \`shrk knowledge remove ${id}\` instead.\n`,
+        `Entry "${id}" exists but type=${entry.type}, not "rule". Use \`shrk knowledge remove ${callerShellWord(id) ?? '"<id>"'}\` instead.\n`,
       );
       return 1;
     }
@@ -356,7 +357,7 @@ export const rulesUpdateCommand: ICommandHandler = {
     }
     if (entry.type !== 'rule') {
       process.stderr.write(
-        `Entry "${id}" exists but type=${entry.type}, not "rule". Use \`shrk knowledge update ${id}\` instead.\n`,
+        `Entry "${id}" exists but type=${entry.type}, not "rule". Use \`shrk knowledge update ${callerShellWord(id) ?? '"<id>"'}\` instead.\n`,
       );
       return 1;
     }

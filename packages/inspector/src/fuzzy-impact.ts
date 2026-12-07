@@ -299,7 +299,7 @@ function buildResolution(
         `Construct "${best.id}" has no files[] entries or none exist on disk — running impact will be empty.`,
       );
     }
-    followUps.push(`shrk constructs trace ${best.id} --deep`);
+    followUps.push(`shrk constructs trace ${callerShellWord(best.id) ?? '"<id>"'} --deep`);
     if (files.length > 0) followUps.push(`shrk impact ${callerShellWord(files[0]!) ?? '"<path>"'} --json`);
     return {
       schema: FUZZY_IMPACT_RESOLUTION_SCHEMA,
@@ -329,7 +329,7 @@ function buildResolution(
       diagnostics.push(
         `Could not map ${best.kind} "${best.id}" back to a construct file set — try \`shrk constructs trace\`.`,
       );
-      followUps.push(`shrk constructs trace ${best.id}`);
+      followUps.push(`shrk constructs trace ${callerShellWord(best.id) ?? '"<id>"'}`);
     }
     return {
       schema: FUZZY_IMPACT_RESOLUTION_SCHEMA,
@@ -371,7 +371,7 @@ function buildResolution(
       alternatives,
       shouldRunImpact: !opts.resolveOnly && auto && files.length > 0,
       followUpCommands: files.length === 0
-        ? [`shrk constructs facets ${best.kind === QueryMatchKind.EventToken ? '--event' : '--token'} ${best.id}`]
+        ? [`shrk constructs facets ${best.kind === QueryMatchKind.EventToken ? '--event' : '--token'} ${callerShellWord(best.id) ?? '"<id>"'}`]
         : [],
       diagnostics,
       matchKind: best.kind,
@@ -381,8 +381,8 @@ function buildResolution(
   if (best.kind === QueryMatchKind.Template) {
     const targetPaths = templateFilesFor(inspection, best.id);
     const present = filesExist(inspection.projectRoot, targetPaths);
-    followUps.push(`shrk templates get ${best.id}`);
-    followUps.push(`shrk templates preview ${best.id}`);
+    followUps.push(`shrk templates get ${callerShellWord(best.id) ?? '"<id>"'}`);
+    followUps.push(`shrk templates preview ${callerShellWord(best.id) ?? '"<id>"'}`);
     if (present.length === 0 && targetPaths.length > 0) {
       diagnostics.push(
         `Template "${best.id}" target path does not exist yet — running impact on a non-existent file returns no dependents.`,
@@ -407,8 +407,8 @@ function buildResolution(
   if (best.kind === QueryMatchKind.Helper) {
     const targets = helperFiles(best.id);
     const present = filesExist(inspection.projectRoot, targets);
-    followUps.push(`shrk helper get ${best.id}`);
-    followUps.push(`shrk helper plan ${best.id} --json`);
+    followUps.push(`shrk helper get ${callerShellWord(best.id) ?? '"<id>"'}`);
+    followUps.push(`shrk helper plan ${callerShellWord(best.id) ?? '"<id>"'} --json`);
     return {
       schema: FUZZY_IMPACT_RESOLUTION_SCHEMA,
       query,
@@ -428,8 +428,8 @@ function buildResolution(
   if (best.kind === QueryMatchKind.Playbook) {
     const targets = playbookFiles(inspection, best.id);
     const present = filesExist(inspection.projectRoot, targets);
-    followUps.push(`shrk playbooks get ${best.id}`);
-    followUps.push(`shrk playbooks runbook ${best.id}`);
+    followUps.push(`shrk playbooks get ${callerShellWord(best.id) ?? '"<id>"'}`);
+    followUps.push(`shrk playbooks runbook ${callerShellWord(best.id) ?? '"<id>"'}`);
     return {
       schema: FUZZY_IMPACT_RESOLUTION_SCHEMA,
       query,
@@ -449,7 +449,7 @@ function buildResolution(
   if (best.kind === QueryMatchKind.Knowledge) {
     const targets = knowledgeFileReferences(inspection, best.id);
     const present = filesExist(inspection.projectRoot, targets);
-    followUps.push(`shrk knowledge get ${best.id}`);
+    followUps.push(`shrk knowledge get ${callerShellWord(best.id) ?? '"<id>"'}`);
     return {
       schema: FUZZY_IMPACT_RESOLUTION_SCHEMA,
       query,
@@ -480,7 +480,7 @@ function buildResolution(
       resolvedLabel: best.label,
       alternatives,
       shouldRunImpact: false,
-      followUpCommands: [`shrk help ${best.id}`, `shrk ${best.id} --help`],
+      followUpCommands: [`shrk help ${callerShellWord(best.id) ?? '"<id>"'}`, `shrk ${callerShellWord(best.id) ?? '"<id>"'} --help`],
       diagnostics: [
         `"${best.id}" resolves to a CLI command, not a code construct. Use \`shrk impact <file>\` to analyse files this command would touch.`,
       ],

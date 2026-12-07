@@ -450,7 +450,7 @@ function runBaselinePlane(
       violations: [
         ...(o.diff?.added ?? []).map((e) => ({ id: e, message: 'gained since the baseline was blessed' })),
         ...(o.diff?.removed ?? []).map((e) => ({ id: e, message: 'LOST since the baseline was blessed' })),
-      ].map((v) => ({ ...v, hint: rule.hint ?? `bless with \`shrk baseline update --id ${rule.id}\`` })),
+      ].map((v) => ({ ...v, hint: rule.hint ?? `bless with \`shrk baseline update --id ${callerShellWord(rule.id) ?? '"<id>"'}\`` })),
       ...(o.skipReason ? { skipReason: o.skipReason } : {}),
       ...(o.error ? { error: o.error } : {}),
       coverage: baselineCoverage(o),

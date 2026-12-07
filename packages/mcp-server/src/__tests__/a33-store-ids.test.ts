@@ -68,4 +68,30 @@ describe('dev session ids over MCP', () => {
     }
     expect(existsSync(join(root, 'PWN'))).toBe(false);
   });
+
+  test('a plan intent file named with shell syntax: the next command is one word, the reason one line', async () => {
+    const dir = join(root, '.sharkcraft', 'sessions', 's1');
+    mkdirSync(join(dir, 'plans'), { recursive: true });
+    writeFileSync(join(dir, 'task.md'), '# t\n');
+    writeFileSync(join(dir, 'plans', 'x; touch PWN; #.intent.md'), 'intent');
+    for (const name of ['get_dev_next_action', 'get_dev_session']) {
+      const res = (await tool(name).handler({ id: 's1' }, ctx as never)) as { data: { command?: string; reason?: string; nextAction?: { command: string; reason: string } } };
+      const next = res.data.nextAction && typeof res.data.nextAction === 'object' ? res.data.nextAction : (res.data as { command: string; reason: string });
+      const argv = argvOf(next.command.replace('<name>=<value>', "'<name>=<value>'"));
+      expect(argv).toEqual(['dev', 'plan', 's1', '--template', 'x; touch PWN; #', '--var', '<name>=<value>']);
+      expect(next.reason.includes('\n')).toBe(false);
+    }
+    writeFileSync(join(dir, 'plans', 'y\nz.intent.md'), 'intent');
+    const res = (await tool('get_dev_next_action').handler({ id: 's1' }, ctx as never)) as { data: { command?: string; nextAction?: { command: string } } };
+    const command = res.data.command ?? res.data.nextAction!.command;
+    expect(command.includes('\n')).toBe(false);
+    expect(existsSync(join(root, 'PWN'))).toBe(false);
+  });
+
+  test('get_dev_session returns the recomputed next command in state, not the stored one', async () => {
+    const res = (await tool('get_dev_session').handler({ id: HOSTILE_DIR }, ctx as never)) as { data: { state: { nextAction: string } | null } };
+    expect(res.data.state).not.toBeNull();
+    expect(res.data.state!.nextAction).not.toContain('shrk dev plan x; touch PWN');
+    argvOf(res.data.state!.nextAction);
+  });
 });

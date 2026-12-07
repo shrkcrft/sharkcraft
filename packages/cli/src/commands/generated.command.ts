@@ -17,6 +17,7 @@
  * fully useful and never spawns, so packs can still ship it.
  */
 import { spawnSync } from 'node:child_process';
+import { callerShellWord } from '@shrkcrft/shared';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import * as nodeOs from 'node:os';
 import * as nodePath from 'node:path';
@@ -549,7 +550,7 @@ export function generatedHintFor(rule: IGeneratedArtifactRule): string {
   return (
     rule.hint ??
     (rule.regen || rule.sources
-      ? `regenerate with \`shrk generated update --id ${rule.id}\` and commit the result`
+      ? `regenerate with \`shrk generated update --id ${callerShellWord(rule.id) ?? '"<id>"'}\` and commit the result`
       : 'add the provenance header to the generated file, or move it out of the generated glob')
   );
 }
@@ -1254,7 +1255,7 @@ export const generatedExplainCommand: ICommandHandler = {
       if (scan.generated.size > 50) process.stdout.write(`    … (${scan.generated.size - 50} more)\n`);
     }
     process.stdout.write(
-      `\n  Run \`shrk generated check --id ${rule.id}\` to regenerate into a temp dir and diff.\n`,
+      `\n  Run \`shrk generated check --id ${callerShellWord(rule.id) ?? '"<id>"'}\` to regenerate into a temp dir and diff.\n`,
     );
     return ExitCode.VerifiedPass;
   },

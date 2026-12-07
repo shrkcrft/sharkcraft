@@ -20,6 +20,7 @@ import type {
   IKnowledgeStaleReport,
   ITemplateDriftReport,
 } from '@shrkcrft/inspector';
+import { callerShellWord } from '@shrkcrft/shared';
 
 export const TASK_NEXT_SCHEMA = 'sharkcraft.task-next/v1';
 
@@ -152,14 +153,14 @@ export function buildTaskNextReport(inputs: ITaskNextInputs): ITaskNextReport {
     const target = implementingUnverified[0]!;
     nextAction = {
       kind: 'investigate',
-      command: `shrk spec verify ${target.id}`,
+      command: `shrk spec verify ${callerShellWord(target.id) ?? '"<id>"'}`,
       reason: `Spec "${target.id}" is implementing but has no passing verification yet — close the loop.`,
       resolves: implementingUnverified.length,
       autoApplyEligible: false,
     };
   } else if (implementingUnverified.length > 0) {
     secondary.push({
-      command: `shrk spec verify ${implementingUnverified[0]!.id}`,
+      command: `shrk spec verify ${callerShellWord(implementingUnverified[0]!.id) ?? '"<id>"'}`,
       reason: `${implementingUnverified.length} spec(s) implementing without verification.`,
     });
   }

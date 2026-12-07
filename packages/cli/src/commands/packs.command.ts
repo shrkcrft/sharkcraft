@@ -511,7 +511,7 @@ export const packsListCommand: ICommandHandler = {
       if (p.valid) {
         process.stdout.write(`          entries:  ${entryCountsLine(counts)}\n`);
         if (rejected > 0) {
-          process.stdout.write(`          ↳ shrk packs contributions --pack ${p.packageName} names every rejected entry\n`);
+          process.stdout.write(`          ↳ shrk packs contributions --pack ${callerShellWord(p.packageName) ?? '"<id>"'} names every rejected entry\n`);
         }
       }
       if (!p.valid) {

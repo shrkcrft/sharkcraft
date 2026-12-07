@@ -446,7 +446,7 @@ function buildAnalysisUncertainty(input: IBuildAnalysisReportInput): IUncertaint
     confidence,
     reasons,
     missingSignals: missing,
-    suggestedCommands: [`shrk risk ${riskTask}`, `shrk delegate explain ${input.recipeId}`],
+    suggestedCommands: [`shrk risk ${riskTask}`, `shrk delegate explain ${callerShellWord(input.recipeId) ?? '"<id>"'}`],
     safeFallbackCommand: `shrk risk ${riskTask}`,
   });
 }
@@ -543,6 +543,6 @@ function escalationHint(input: IBuildAnalysisReportInput): { recipe: string; tas
   return {
     recipe: input.escalateTo,
     task,
-    ...(taskWord ? { next: `shrk delegate run ${taskWord} --recipe ${input.escalateTo} --apply` } : {}),
+    ...(taskWord ? { next: `shrk delegate run ${taskWord} --recipe ${callerShellWord(input.escalateTo) ?? '"<id>"'} --apply` } : {}),
   };
 }

@@ -13,6 +13,7 @@
  * "missing-verification" warning by design — that is the whole point.
  */
 import { hasActionHints, type IKnowledgeEntry } from '@shrkcrft/knowledge';
+import { callerShellWord } from '@shrkcrft/shared';
 import { diagnoseActionHints, type IActionHintQualityIssue } from './action-hint-diagnostics.ts';
 
 export const RULE_QUALITY_SCHEMA = 'sharkcraft.rule-quality/v1';
@@ -158,7 +159,7 @@ function recommendedFix(code: RuleQualityCode, ruleId: string): string {
     case RuleQualityCode.MissingForbiddenActions:
     case RuleQualityCode.MissingVerification:
     case RuleQualityCode.MissingWritePolicy:
-      return `shrk fix preview --action-hints --target ${ruleId}`;
+      return `shrk fix preview --action-hints --target ${callerShellWord(ruleId) ?? '"<id>"'}`;
     case RuleQualityCode.MissingExamples:
       return `Add at least one IKnowledgeExample (good and/or bad) to "${ruleId}".`;
     case RuleQualityCode.MissingOwner:

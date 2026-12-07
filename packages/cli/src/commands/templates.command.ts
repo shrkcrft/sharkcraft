@@ -50,6 +50,7 @@ import {
   renderRecommendationsMarkdown,
   type IRecommendationEnvelope,
 } from '@shrkcrft/ai';
+import { varArg } from './var-arg.ts';
 
 export const templatesVarsCommand: ICommandHandler = {
   name: 'vars',
@@ -107,9 +108,9 @@ export const templatesVarsCommand: ICommandHandler = {
       if (v.pattern) process.stdout.write(`             pattern: ${v.pattern.source}\n`);
     }
     const exampleVars = template.variables
-      .map((v) => `--var ${v.name}=${v.examples?.[0] ?? v.default ?? '<value>'}`)
+      .map((v) => varArg(v.name, v.examples?.[0] ?? v.default))
       .join(' ');
-    process.stdout.write(`\nExample:\n  $ shrk gen ${template.id} <name> ${exampleVars} --dry-run\n`);
+    process.stdout.write(`\nExample:\n  $ shrk gen ${callerShellWord(template.id) ?? '"<id>"'} <name> ${exampleVars} --dry-run\n`);
     return 0;
   },
 };

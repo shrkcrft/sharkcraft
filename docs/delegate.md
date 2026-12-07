@@ -210,8 +210,8 @@ it is a no-op when the grounding has fewer than 2 entities.
   --recipe plan-critique --plan path/to/plan.json` critiques a saved plan (missing
   steps, risky ordering) — read-only, never applies.
 - **`escalateTo`** names a PATCH recipe an analysis may hand a gap to (e.g.
-  `test-gap-scan` → `scaffold-test-stub`). The report always surfaces an advisory
-  next-command; `--escalate` additionally **generates** (never applies) that patch's
+  `test-gap-scan` → `scaffold-test-stub`). The report surfaces an advisory
+  next-command unless the task text cannot be one shell word (a line break, a control character, a leading `-`, a backtick), in which case the report says why and prints none; `--escalate` additionally **generates** (never applies) that patch's
   signed plan through the four fences, from the advisory task — the human reviews +
   applies. `escalateTo` must resolve to an existing patch recipe (`shrk doctor` /
   the config validator enforce it).
@@ -299,7 +299,8 @@ An agent (e.g. Claude Code) can fetch the delegation brief read-only:
 ```
 delegate_task { task: "re-export './health'", recipe: "add-barrel-export" }
 → { recipeId, allowedOps, guardrailGlobs, verificationIds, provider, brief,
-    next: "shrk delegate run \"…\" --recipe add-barrel-export --apply", note }
+    next: "shrk delegate run '…' --recipe add-barrel-export --apply", note }
+(`next` is absent, and `nextOmitted` says why, when the task cannot be one shell word.)
 ```
 
 The tool never writes — it returns the fence + a compressed brief (CCR-reversible

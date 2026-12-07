@@ -162,7 +162,7 @@ export async function buildUniversalSearch(
           k.source?.loader === 'pack' ? 'pack' : 'local',
           undefined,
           s,
-          `shrk knowledge get ${k.id}`,
+          `shrk knowledge get ${callerShellWord(k.id) ?? '"<id>"'}`,
           k.summary?.slice(0, 120),
         ),
       );
@@ -181,7 +181,7 @@ export async function buildUniversalSearch(
           c.source === 'pack' ? 'pack' : 'local',
           c.packageName,
           s,
-          `shrk conventions get ${c.convention.id}`,
+          `shrk conventions get ${callerShellWord(c.convention.id) ?? '"<id>"'}`,
         ),
       );
     }
@@ -199,7 +199,7 @@ export async function buildUniversalSearch(
           h.source === 'pack' ? 'pack' : 'local',
           h.packageName,
           s,
-          `shrk helper plan ${h.helper.id}`,
+          `shrk helper plan ${callerShellWord(h.helper.id) ?? '"<id>"'}`,
         ),
       );
     }

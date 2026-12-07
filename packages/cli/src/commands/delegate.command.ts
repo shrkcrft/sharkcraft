@@ -1261,7 +1261,9 @@ async function runDelegateBrief(args: ParsedArgs): Promise<number> {
     provider: r.provider ?? 'auto',
     model: r.model ?? null,
     // A task that cannot be one shell word leaves the writing command out.
-    ...(taskWord ? { next: `shrk delegate run ${taskWord} --recipe ${r.id} --apply` } : {}),
+    ...(taskWord
+      ? { next: `shrk delegate run ${taskWord} --recipe ${callerShellWord(r.id) ?? '"<id>"'} --apply` }
+      : { nextOmitted: 'the task text cannot be one shell word; no --apply command is given' }),
     note: 'Read-only. The worker may only emit the allowed ops, only touch the guardrail globs, and the edit is verified deterministically before it is kept.',
   };
   if (wantJson) {
@@ -1275,7 +1277,8 @@ async function runDelegateBrief(args: ParsedArgs): Promise<number> {
   process.stdout.write(kv('guardrail globs', r.guardrailGlobs.join(', ')) + '\n');
   process.stdout.write(kv('verification', r.verificationIds.join(', ') || '(none)') + '\n');
   process.stdout.write(kv('provider', `${brief.provider}${r.model ? ` (${r.model})` : ''}`) + '\n');
-  if (brief.next) process.stdout.write(`\nNext:\n  ${brief.next}\n`);
+  const nextCommand = (brief as { next?: string }).next;
+  if (nextCommand) process.stdout.write(`\nNext:\n  ${nextCommand}\n`);
   else process.stdout.write('\nNo command is printed: the task text cannot be one shell word. Quote it yourself in `shrk delegate run <task> --recipe <id> --apply`.\n');
   return 0;
 }

@@ -472,7 +472,7 @@ function explainNoPath(
   if (connector) {
     return `No direct edge between ${fromKind}:${fromId} and ${toKind}:${toId}. ${connector}`;
   }
-  return `No direct edge between ${fromKind}:${fromId} and ${toKind}:${toId}. Graph edges exist for related-template / preset-references / pipeline-step-references / boundary-source-target relations — try \`shrk graph ${callerShellWord(toId) ?? '"<id>"'}\` to inspect ${toKind}:${toId}'s neighbours.`;
+  return `No direct edge between ${fromKind}:${fromId} and ${toKind}:${toId}. Graph edges exist for related-template / preset-references / pipeline-step-references / boundary-source-target relations — try \`shrk graph ${callerShellWord(toId) ?? '"<id>"'}\` to inspect ${toKind}:${callerShellWord(toId) ?? '"<id>"'}'s neighbours.`;
 }
 
 const HETEROGENEOUS_CONNECTORS: Readonly<Record<string, string>> = Object.freeze({

@@ -8,6 +8,9 @@
       "@shrkcrft/core": [
         "../core/dist/index.d.ts"
       ],
+      "@shrkcrft/shared": [
+        "../shared/dist/index.d.ts"
+      ],
       "@shrkcrft/graph": [
         "../graph/dist/index.d.ts"
       ],

@@ -272,7 +272,7 @@ function buildNextStepsMarkdown(
   if (packet.suggestedGen) {
     lines.push(`1. Generate plan(s) for template \`${packet.suggestedGen.templateId}\`:`);
     lines.push('   ```');
-    lines.push(`   shrk dev plan ${callerShellWord(id) ?? '"<session>"'} --template ${packet.suggestedGen.templateId} --name <name>` +
+    lines.push(`   shrk dev plan ${callerShellWord(id) ?? '"<session>"'} --template ${callerShellWord(packet.suggestedGen.templateId) ?? '"<id>"'} --name <name>` +
       (packet.suggestedGen.requiredVariables.length > 0
         ? ' ' + packet.suggestedGen.requiredVariables.map((v) => `--var ${v}=<${v}>`).join(' ')
         : ''));
@@ -602,7 +602,7 @@ function buildPlanIntentMarkdown(
   lines.push('');
   lines.push('```');
   lines.push(
-    `shrk dev plan ${callerShellWord(sessionId) ?? '"<session>"'} --template ${template.id} --name ${callerShellWord(target.planName) ?? '"<name>"'} ` +
+    `shrk dev plan ${callerShellWord(sessionId) ?? '"<session>"'} --template ${callerShellWord(template.id) ?? '"<id>"'} --name ${callerShellWord(target.planName) ?? '"<name>"'} ` +
       missing.map((m) => `--var ${m}=<value>`).join(' '),
   );
   lines.push('```');
@@ -610,7 +610,7 @@ function buildPlanIntentMarkdown(
   lines.push('## Inspect the template');
   lines.push('');
   lines.push('```');
-  lines.push(`shrk templates vars ${template.id}`);
+  lines.push(`shrk templates vars ${callerShellWord(template.id) ?? '"<id>"'}`);
   lines.push('```');
   return lines.join('\n') + '\n';
 }

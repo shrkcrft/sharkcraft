@@ -270,7 +270,7 @@ export const specCreateCommand: ICommandHandler = {
       if (titleWord) process.stdout.write(`  $ shrk spec create ${titleWord} --write\n`);
     } else {
       process.stdout.write(`  edit ${result.path}\n`);
-      process.stdout.write(`  $ shrk spec review ${built.id}\n`);
+      process.stdout.write(`  $ shrk spec review ${callerShellWord(built.id) ?? '"<id>"'}\n`);
     }
     return 0;
   },
@@ -600,7 +600,7 @@ export const specImplementCommand: ICommandHandler = {
     const reviewOk = flagBool(args, 'skip-review') || hasReviewEventOk(cwd, spec.id);
     if (!reviewOk) {
       process.stderr.write(
-        `Refusing: spec has not been reviewed. Run \`shrk spec review ${spec.id}\` first, or pass --skip-review.\n`,
+        `Refusing: spec has not been reviewed. Run \`shrk spec review ${callerShellWord(spec.id) ?? '"<id>"'}\` first, or pass --skip-review.\n`,
       );
       return 1;
     }
@@ -930,7 +930,7 @@ export const specVerifyCommand: ICommandHandler = {
       spec.status !== SpecStatus.Verified
     ) {
       process.stderr.write(
-        `Refusing: spec ${spec.id} is in status "${spec.status}". Implement first via \`shrk spec implement ${spec.id} --write-plan\`.\n`,
+        `Refusing: spec ${spec.id} is in status "${spec.status}". Implement first via \`shrk spec implement ${callerShellWord(spec.id) ?? '"<id>"'} --write-plan\`.\n`,
       );
       return 1;
     }

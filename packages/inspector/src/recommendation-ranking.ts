@@ -522,7 +522,7 @@ export async function rankRecommendationCandidates(
       if (t) {
         const terms = t.matchedTerms ?? [];
         push({
-          command: `shrk gen ${t.item.id} <name> --dry-run`,
+          command: `shrk gen ${callerShellWord(t.item.id) ?? '"<id>"'} <name> --dry-run`,
           why: `Ranker matched template "${t.item.name}" (score ${t.score}, floor ${RECOMMEND_SOURCE_FLOORS[RecommendationSource.RankerTemplate]}; terms: ${terms.join(', ') || 'none'}) — the project scaffold for this create/build task.`,
           source: RecommendationSource.RankerTemplate,
           sourceId: t.item.id,

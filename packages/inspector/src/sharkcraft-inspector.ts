@@ -1,4 +1,5 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { callerShellWord } from '@shrkcrft/shared';
 import * as nodePath from 'node:path';
 import {
   createImportContext,
@@ -1265,7 +1266,7 @@ export function runDoctor(
           advisory: true,
           message:
             `surface.profile is "${cfgSurface.profile}" but the workspace now looks like "${detected.profile}" (${detected.reason})`,
-          fix: `Re-run with: shrk init --surface-profile ${detected.profile} --write`,
+          fix: `Re-run with: shrk init --surface-profile ${callerShellWord(detected.profile) ?? '"<id>"'} --write`,
           category: 'surface-profile',
         });
       }
@@ -1289,7 +1290,7 @@ export function runDoctor(
         fix: i.suggestion,
         category: 'action-hint-quality',
         code: i.code,
-        recommendedFix: `shrk fix preview --action-hints --target ${i.entryId}`,
+        recommendedFix: `shrk fix preview --action-hints --target ${callerShellWord(i.entryId) ?? '"<id>"'}`,
         whyThisMatters: actionHintWhyThisMatters(i.code),
       });
     }

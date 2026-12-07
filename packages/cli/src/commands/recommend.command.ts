@@ -194,7 +194,7 @@ export const recommendCommand: ICommandHandler = {
       write(`\nGated (experimental, not enabled in this repo):\n`);
       for (const g of gated.slice(0, 3)) {
         write(`  $ ${g.command}  — ${g.why}\n`);
-        write(`      Enable: shrk surface enable ${g.viewCommand} --write\n`);
+        write(`      Enable: shrk surface enable ${callerShellWord(g.viewCommand) ?? '"<id>"'} --write\n`);
       }
       if (gated.length > 3) {
         write(`  … (${gated.length - 3} more — pass --include-gated --json to inspect)\n`);
@@ -310,7 +310,7 @@ function partitionByCallable<T extends IRawRecommendation>(
       command: r.command,
       viewCommand: view.command,
       why: r.why ?? '',
-      enableHint: `shrk surface enable ${view.command} --write`,
+      enableHint: `shrk surface enable ${callerShellWord(view.command) ?? '"<id>"'} --write`,
     });
   }
   return { keep, gated, notApplicable };

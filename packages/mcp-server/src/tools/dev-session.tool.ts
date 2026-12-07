@@ -77,7 +77,8 @@ export const getDevSessionTool: IToolDefinition = {
         dir: load.dir,
         task: load.task,
         legacy: load.legacy,
-        state: load.state,
+        // the stored `nextAction` is repo text: the recomputed command replaces it
+        state: load.state ? { ...load.state, nextAction: next.command } : null,
         plansOnDisk: load.plansOnDisk,
         reportsOnDisk: load.reportsOnDisk,
         intentFiles: load.intentFiles,

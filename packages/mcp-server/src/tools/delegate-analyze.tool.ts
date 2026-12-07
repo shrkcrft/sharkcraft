@@ -143,7 +143,7 @@ export const delegateAnalyzeTool: IToolDefinition = {
         entityCount: facts.entities.length,
         grounding: compressed.compressed,
         ...(compressed.ccrKey ? { ccrKey: compressed.ccrKey } : {}),
-        next: `shrk delegate analyze ${callerShellWord(task) ?? '"<task>"'} --recipe ${recipe.id}`,
+        next: `shrk delegate analyze ${callerShellWord(task) ?? '"<task>"'} --recipe ${callerShellWord(recipe.id) ?? '"<id>"'}`,
         note: READONLY_NOTE,
       },
     };

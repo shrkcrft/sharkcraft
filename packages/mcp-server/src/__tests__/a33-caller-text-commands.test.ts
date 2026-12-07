@@ -52,7 +52,7 @@ describe('MCP tools print caller text safely', () => {
       expect(existsSync(join(root, 'PWN'))).toBe(false);
     });
 
-    test(`delegate_analyze / explain_command / dev preview text: ${name}`, async () => {
+    test(`explain_command next command: ${name}`, async () => {
       const res = (await tool('explain_command').handler({ query: task }, {} as never)) as { text: string };
       const cmd = /`(shrk [^`]*)`/.exec(res.text)![1]!;
       expect(cmd.includes('\n')).toBe(false);

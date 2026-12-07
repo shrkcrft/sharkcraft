@@ -107,7 +107,7 @@ export async function prepareAgentTask(
   const inspectionCommands: string[] = [
     `shrk context --task ${callerShellWord(task) ?? '"<task>"'} --commands-first`,
     `shrk task ${callerShellWord(task) ?? '"<task>"'}`,
-    `shrk why ${routing[0]?.hint.id ?? '<id>'} --for-task ${callerShellWord(task) ?? '"<task>"'}`,
+    `shrk why ${routing[0] ? (callerShellWord(routing[0].hint.id) ?? '"<id>"') : '<id>'} --for-task ${callerShellWord(task) ?? '"<task>"'}`,
     'shrk packs contributions',
     'shrk self-config doctor',
   ];

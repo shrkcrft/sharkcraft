@@ -9,7 +9,7 @@ import {
 } from 'node:fs';
 import * as nodePath from 'node:path';
 import type { ITaskPacket } from './task-packet.ts';
-import { callerShellWord } from '@shrkcrft/shared';
+import { callerShellWord, quoteIfUnprintable } from '@shrkcrft/shared';
 import { safeStoreChild } from './safe-store-id.ts';
 
 export const DEV_SESSION_SCHEMA = 'sharkcraft.dev-session/v1';
@@ -318,8 +318,8 @@ export function computeDevNextAction(load: IDevSessionLoad): IDevNextAction {
     const templateId = first.replace(/\.intent\.md$/, '');
     return {
       action: 'Fill in missing variables and re-run dev plan',
-      command: `shrk dev plan ${callerShellWord(id) ?? '"<session>"'} --template ${templateId} --var <name>=<value>`,
-      reason: `Plan intent file ${first} needs required variables before it can be saved.`,
+      command: `shrk dev plan ${callerShellWord(id) ?? '"<session>"'} --template ${callerShellWord(templateId) ?? '"<template>"'} --var <name>=<value>`,
+      reason: `Plan intent file ${quoteIfUnprintable(first)} needs required variables before it can be saved.`,
       requiresHumanApproval: false,
     };
   }

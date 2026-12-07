@@ -1,4 +1,5 @@
 import { withFileReadCache, withLexCache } from '@shrkcrft/boundaries';
+import { callerShellWord } from '@shrkcrft/shared';
 import { DEAD_SELECTOR_CAUSES, formatUnitLiveness, type IVerdictCoverage } from '@shrkcrft/core';
 import type { IQualityConfig, IQualityGateResult, ISharkcraftInspection } from '@shrkcrft/inspector';
 import {
@@ -321,7 +322,7 @@ export async function runQuality(input: IRunQualityInput): Promise<IQualityRun> 
         status: 'skipped',
         severity: 'warning',
         notes: ['not run — an earlier gate failed under --fail-fast'],
-        repro: `shrk gates check --only ${r.id}`,
+        repro: `shrk gates check --only ${callerShellWord(r.id) ?? '"<id>"'}`,
         skippedDeliberately: true,
       });
     }
@@ -335,7 +336,7 @@ export async function runQuality(input: IRunQualityInput): Promise<IQualityRun> 
       status: 'skipped',
       severity: 'warning',
       notes: ['outside the changeset'],
-      repro: `shrk gates check --only ${r.id}`,
+      repro: `shrk gates check --only ${callerShellWord(r.id) ?? '"<id>"'}`,
       skippedDeliberately: true,
     });
   }
@@ -551,7 +552,7 @@ function planeItem(plane: string, r: IGateRuleResult, strict: boolean): IQuality
     notes,
     // `gates explain` resolves a rule id across EVERY plane, so one form works
     // for all seven and the developer never has to know which verb owns it.
-    repro: `shrk gates explain ${r.id}`,
+    repro: `shrk gates explain ${callerShellWord(r.id) ?? '"<id>"'}`,
     ...(Object.keys(r.counts).length > 0 ? { data: { ...r.counts } } : {}),
   };
 }

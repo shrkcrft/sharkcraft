@@ -87,7 +87,7 @@ function annotateSuggestResult(result: ReturnType<typeof suggestCommands>): unkn
       ...s,
       tier,
       gatedDefault: tier === 'experimental',
-      ...(tier === 'experimental' ? { enableHint: `shrk surface enable ${s.command} --write` } : {}),
+      ...(tier === 'experimental' ? { enableHint: `shrk surface enable ${callerShellWord(s.command ?? '') ?? '"<id>"'} --write` } : {}),
     };
   });
   return {
