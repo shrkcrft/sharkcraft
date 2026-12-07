@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import {
   formatUntrustedTestCommandsDiagnostic,
@@ -63,7 +63,7 @@ function collectFiles(cwd: string, args: ParsedArgs): string[] {
 /** The input selectors `tests impact` / `tests missing` accept — at least one is required. */
 const TEST_SELECTORS: readonly string[] = ['files', 'since', 'staged', 'plan', 'bundle'];
 const TESTS_IMPACT_USAGE =
-  'shrk tests impact [--files a,b] [--since <ref>] [--staged] [--plan <plan>] [--bundle <id>] [--limit <n>] [--no-refresh]';
+  'shrk tests impact [--files a,b] [--since <ref>] [--staged] [--plan <plan>] [--bundle <id>] [--limit <n>] [--out <file>] [--no-refresh]';
 const TESTS_MISSING_USAGE =
   'shrk tests missing --files a,b | --since <ref> | --staged | --plan <plan> | --bundle <id> [--no-refresh]';
 
@@ -79,6 +79,16 @@ export const testsImpactCommand: ICommandHandler = {
     });
     if (noSelector !== null) return noSelector;
     const cwd = resolveCwd(args);
+    const outFlag = flagString(args, 'out');
+    const outPath = outFlag !== undefined && outFlag.length > 0 ? nodePath.resolve(cwd, outFlag) : undefined;
+    if (outFlag !== undefined && outPath === undefined) {
+      process.stderr.write(`--out needs a file path\nUsage: ${TESTS_IMPACT_USAGE}\n`);
+      return 3;
+    }
+    if (outPath !== undefined && existsSync(outPath) && statSync(outPath).isDirectory()) {
+      process.stderr.write(`--out ${outPath} is a directory; give a file path\n`);
+      return 3;
+    }
     const inspection = await inspectSharkcraft({ cwd });
     const files = collectFiles(cwd, args);
     if (files.length === 0) return emptySelectionExit(flagBool(args, 'json'));
@@ -96,10 +106,25 @@ export const testsImpactCommand: ICommandHandler = {
     if (result.selectionUnavailable !== undefined) process.stderr.write(`no confirmable selection: ${printableTestImpactText(result.selectionUnavailable)}\n`);
     const limitRaw = Number(flagString(args, 'limit') ?? '');
     const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.floor(limitRaw) : undefined;
+    // `--out` writes exactly the document `--json` prints, at the path the user gave.
+    let written: string | undefined;
+    if (outPath !== undefined) {
+      try {
+        writeFileSync(outPath, asJson(result) + '\n');
+        written = outPath;
+      } catch (err) {
+        process.stderr.write(`could not write --out ${outPath}: ${(err as Error).message}\n`);
+      }
+    }
     if (flagBool(args, 'json')) {
       process.stdout.write(asJson(result) + '\n');
     } else {
-      process.stdout.write(renderTestImpactText(result, inspection, limit !== undefined ? { limit } : {}));
+      process.stdout.write(
+        renderTestImpactText(result, inspection, {
+          ...(limit !== undefined ? { limit } : {}),
+          ...(written !== undefined ? { selectionFile: written } : {}),
+        }),
+      );
     }
     // A result that is not verified ran and proved nothing: exit 2, never 0.
     return result.verdict === 'pass' ? 0 : 2;

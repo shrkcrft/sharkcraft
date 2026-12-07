@@ -66,6 +66,9 @@ attempt, and a workflow that runs the printed commands must check each command's
   impact` and `tests confirm` from the same directory: from a nested package with its own `package.json` the root is
   that package, and a confirm run elsewhere refuses with `workspace-mismatch`.
 
+- **Getting the document.** `shrk tests impact ... --out <file>` writes the document (the same bytes as `--json`) while
+  printing the text; `--json > <file>` does the same. Run the commands of that run, then `tests confirm --selection <file>`.
+
 ## Four results, settled in this order
 
 The verdict is `pass` only when all four pass; otherwise the first result that is not `pass` decides. Execution

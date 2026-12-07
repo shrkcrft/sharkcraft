@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { buildFullIndex } from '@shrkcrft/graph';
@@ -163,7 +163,9 @@ describe('tests impact -> commands -> report -> tests confirm', () => {
     expect(r.stdout).toContain('[0] $ cd ');
     expect(r.stdout).toContain('expects 2 spec(s): src/b.spec.ts, … 1 more (all of them in --json)');
     expect(r.stdout).toMatch(/Attempt: [A-Za-z0-9_-]+ \(reports are written under /);
-    expect(r.stdout).toContain(`shrk --cwd ${root} tests confirm --selection <file>`);
+    // No --out: the text names no file and says how to get the document.
+    expect(r.stdout).toContain('This text run wrote none: re-run with `--out <file>`');
+    expect(r.stdout).not.toContain('--selection');
     expect(r.stdout).toContain('A non-zero exit of a test command is a failure whatever `tests confirm` says');
     expect(r.stdout).toContain('Whole-suite test command (not a targeted one)');
     // Printing the commands created the attempt directory.
@@ -196,7 +198,10 @@ describe('tests impact -> commands -> report -> tests confirm', () => {
     expect(JSON.parse(wrong.stdout).reasons.map((x: { code: string }) => x.code)).toContain('workspace-mismatch');
     // The text of the nested run names the nested root for the confirm command.
     const text = await impact(nested, ['--files', 'src/x.ts']);
-    expect(text.stdout).toContain(`shrk --cwd ${nested} tests confirm --selection <file>`);
+    const outFile = join(nested, 'doc.json');
+    const withOut = await impact(nested, ['--files', 'src/x.ts', '--out', outFile]);
+    expect(withOut.stdout).toContain(`shrk --cwd ${nested} tests confirm --selection ${outFile}`);
+    expect(text.stdout).not.toContain('tests confirm --selection');
   });
 
   test('pack testCommands are listed on stderr and in the JSON; the local ones still make the commands', async () => {
@@ -214,5 +219,29 @@ describe('tests impact -> commands -> report -> tests confirm', () => {
     expect(doc.untrustedTestCommands).toMatchObject([{ packageName: '@wp5c/pack', where: 'manifest.testCommands' }]);
     expect(r.stderr).toContain('plane: pack @wp5c/pack: manifest.testCommands ignored');
     expect(doc.commands).toHaveLength(1);
+  });
+
+  test('--out: text mode writes a document confirm accepts at the selection stage; with --json the file equals stdout; a directory is refused', async () => {
+    const root = workspace();
+    buildFullIndex({ projectRoot: root });
+    const file = join(root, 'out', 'selection.json');
+    mkdirSync(join(root, 'out'));
+    const t = await impact(root, ['--files', 'src/a.ts', '--out', file]);
+    expect(t.stdout).toContain('Targeted test commands');
+    expect(t.stdout).toContain(`tests confirm --selection ${file}`);
+    const doc = JSON.parse(readFileSync(file, 'utf8')) as IDoc;
+    expect(t.stdout).toContain(doc.attempt.id);
+    writeFileSync(doc.commands[0]!.report, vitestReport(root, doc.commands[0]!.expectedSpecs));
+    const c = await confirm(root, ['--selection', file, '--json']);
+    expect(c.exit).toBe(0);
+    expect(JSON.parse(c.stdout).selection.result).toBe('pass');
+
+    const file2 = join(root, 'out', 'two.json');
+    const j = await impact(root, ['--files', 'src/a.ts', '--json', '--out', file2]);
+    expect(readFileSync(file2, 'utf8')).toBe(j.stdout);
+
+    const dir = await impact(root, ['--files', 'src/a.ts', '--out', join(root, 'out')]);
+    expect(dir.exit).toBe(3);
+    expect(dir.stderr).toContain('is a directory');
   });
 });

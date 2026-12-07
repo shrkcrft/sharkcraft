@@ -671,6 +671,8 @@ const q = printableTestImpactText;
 export interface IRenderTestImpactOptions {
   /** Shapes the text only; the JSON carries every list. */
   limit?: number;
+  /** The path the `--json` document was written to (`--out`); the confirm line names it, and names no file when absent. */
+  selectionFile?: string;
 }
 
 /** The text a consumer prints for a v2 result. It names the whole-suite command, never a targeted one. */
@@ -744,7 +746,9 @@ export function renderTestImpactText(
     out.push(`Attempt: ${r.attempt.id} (reports are written under ${q(r.attempt.dir)})\n`);
     if (r.commands.length > 0 && confirmable === r.commands.length && (r.uncommanded ?? []).length === 0) {
       out.push(
-        `To confirm after running the commands: save this run's \`--json\` output (its commands and attempt are the ones above) as <file>, then\n  shrk --cwd ${q(r.selection.workspaceRoot)} tests confirm --selection <file>\n`,
+        options.selectionFile !== undefined
+          ? `To confirm after running the commands above (the document with this attempt is ${q(options.selectionFile)}):\n  shrk --cwd ${q(r.selection.workspaceRoot)} tests confirm --selection ${q(options.selectionFile)}\n`
+          : 'To confirm, `tests confirm` needs the selection document of the attempt whose commands you run. This text run wrote none: re-run with `--out <file>` (a new attempt, new commands) or with `--json`, and run the commands of that run.\n',
       );
     } else {
       out.push(

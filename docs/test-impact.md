@@ -114,9 +114,14 @@ the text keeps the whole-suite command, labelled not targeted and not confirmabl
 (local configuration only): each is in `untrustedTestCommands[]` and on stderr as `plane: pack <name>: <where>
 ignored — <reason>`.
 
+`--out <file>` writes exactly the document `--json` prints to that path (the user's own path; an existing directory is
+refused, exit 3), so one run gives the readable text on stdout and the confirmable document in the file; the text's
+confirm line then names that file. Without `--out`, text mode still prints the commands and creates the attempt
+directory, but names no file: the confirm line says the document is needed (re-run with `--out <file>`, a new attempt,
+or with `--json`). The MCP tool writes nothing.
+
 The text output prints, for each command, its `display` and its expected specs, the attempt id, and how to confirm:
-`shrk --cwd <root> tests confirm --selection <file>`, where `<file>` is this run's `--json` output saved to a file (the
-attempt id printed in text is the attempt of that run: save the `--json` output of the run whose commands you ran). It
+`shrk --cwd <root> tests confirm --selection <file>`, where `<file>` is the `--out` file of this run (the attempt printed in the text is the attempt in that file). It
 states that a non-zero exit of a test command is a failure whatever `tests confirm` says, because SharkCraft runs
 nothing and does not observe a process exit.
 
