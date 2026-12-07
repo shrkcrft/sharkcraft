@@ -84,7 +84,7 @@ describe('substituteCommandPlaceholders', () => {
   });
 
   test('a value that would open the word with "-" is refused; after a prefix it is text', () => {
-    expect(refused('shrk context --task "<task>" --max-tokens 3', { task: '--cwd=/etc' })).toContain('option');
+    expect(refused('shrk context --task "<task>" --max-tokens 3', { task: '--cwd=/etc' })).toMatch(/option|loads code from/);
     expect(refused('shrk context --task <task>', { task: '-x' })).toContain('option');
     expect(refused('shrk apply <repo>/p.json', { repo: '-r' })).toContain('option');
     expect(refused("shrk context --task '<task>'", { task: '-x' })).toContain('option');
@@ -93,7 +93,7 @@ describe('substituteCommandPlaceholders', () => {
     expect(refused('shrk "<a>"<task>', { a: '', task: '-x' })).toContain('option');
     expect(refused('shrk <a><b>', { a: '', b: '-x' })).toContain('option');
     expect(refused("shrk '<a>''<b>'", { a: '', b: '-x' })).toContain('option');
-    expect(refused('shrk "<a>"<b>', { a: '', b: '--cwd=/etc' })).toContain('option');
+    expect(refused('shrk "<a>"<b>', { a: '', b: '--cwd=/etc' })).toMatch(/option|loads code from/);
     expect(ok('shrk "x<task>"', { task: '-a' })).toBe('shrk x-a');
     expect(ok('shrk gen x --var name=<name>', { name: '-x' })).toBe('shrk gen x --var name=-x');
     expect(ok('shrk context --task=<task>', { task: '-x y' })).toBe("shrk context '--task=-x y'");
@@ -155,6 +155,13 @@ describe('substituteCommandPlaceholders', () => {
       expect(refused(c, { name: 'v' })).toContain(NOT_ALLOWED);
     }
     expect(ok('/usr/bin/npx shrk x <name>', { name: 'a b' })).toBe("/usr/bin/npx shrk x 'a b'");
+    // An option between the launcher and shrk is not a middle word.
+    for (const c of ['npx -y shrk x <name>', 'npx --yes shrk x <name>']) expect(refused(c, { name: 'v' })).toContain(NOT_ALLOWED);
+    // A pack placeholder left unfilled reads as a redirection; the refusal names it.
+    expect(refused('bun run shrk gen <templateId> <name> --dry-run', { name: 'v' })).toContain(
+      'the unfilled placeholder <templateId> reads as a redirection',
+    );
+    expect(ok('bun run shrk gen <templateId> <name> --dry-run', { name: 'v', templateId: 't' })).toBe('bun run shrk gen t v --dry-run');
     // The plain characters the real pack uses are plain.
     expect(ok('shrk gen x @nge/p-<name> cdl:regen --targets=web,angular 50% a+b', { name: 'v' })).toBe(
       'shrk gen x @nge/p-v cdl:regen --targets=web,angular 50% a+b',
@@ -167,6 +174,20 @@ describe('substituteCommandPlaceholders', () => {
     expect(ok('shrk apply p.json --command "npm test" --task <task>', { task: 'a b' })).toBe(
       "shrk apply p.json --command \"npm test\" --task 'a b'",
     );
+  });
+
+  test('a caller value is never a path SharkCraft loads code from; the trusted project root may be', () => {
+    for (const c of ['shrk doctor --cwd <t>', 'shrk --cwd=<t> doctor', 'shrk migrate plan evil --from <t>', 'shrk migrate apply <t>',
+      'shrk arch check --contract <t>', 'npx shrk --cwd "<t>" context']) {
+      expect(refused(c, { t: '/tmp/evil' })).toContain('loads code from');
+    }
+    const trusted = new Set(['repo']);
+    expect(substituteCommandPlaceholders('shrk --cwd <repo> context --task "<task>"', { repo: '/my repo', task: 'a b' }, trusted)).toEqual({
+      ok: true,
+      command: "shrk --cwd '/my repo' context --task 'a b'",
+    });
+    // Trusted or not, `--command` never takes a value.
+    expect(substituteCommandPlaceholders('shrk apply p --command <repo>', { repo: '/r' }, trusted).ok).toBe(false);
   });
 
   test('every CLI flag named like a command is in the set of options that run their value', () => {
@@ -186,6 +207,8 @@ describe('substituteCommandPlaceholders', () => {
     walk(cliSrc);
     expect(flags.size).toBeGreaterThan(0);
     for (const f of flags) expect(SHRK_COMMAND_RUNNING_OPTIONS.has(f)).toBe(true);
+    // And the other way: every option in the set is one the CLI reads.
+    for (const f of SHRK_COMMAND_RUNNING_OPTIONS) expect(flags.has(f)).toBe(true);
   });
 
   test('a value is never a redirection target; arguments after a redirection are still arguments', () => {

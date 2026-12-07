@@ -37,6 +37,13 @@ const LAUNCHED = new Set(['shrk', 'sharkcraft']);
  * this set against the flags the CLI reads.
  */
 export const SHRK_COMMAND_RUNNING_OPTIONS: ReadonlySet<string> = new Set(['--command']);
+/**
+ * SharkCraft options and verbs that load code from the path they are given: `--cwd` (the directory's
+ * configuration), `migrate --from` and the `migrate` id (a migration module), `arch --contract` (a contract
+ * module). A caller value is never such a path; a trusted value (the project root, `<repo>`) may be.
+ */
+const SHRK_CODE_PATH_OPTIONS: ReadonlySet<string> = new Set(['--cwd', '--from', '--contract']);
+const SHRK_CODE_PATH_VERBS: ReadonlySet<string> = new Set(['migrate']);
 
 export type CommandSubstitution =
   | { readonly ok: true; readonly command: string }
@@ -79,11 +86,19 @@ type Token = IWordToken | { readonly kind: 'redirect' | 'separator' | 'space' | 
  * A value a pack pipes into, writes to, or `cd`s toward a program that executes it (`echo <x> | sh`,
  * `cd <x> && sh install.sh`) is still the pack author's responsibility (docs/pipelines.md).
  *
+ * - a caller value would be a path SharkCraft loads code from: the operand of `--cwd`, `--from` or
+ *   `--contract`, or an argument of `migrate`. `trustedKeys` names the values SharkCraft itself supplies (the
+ *   project root), which may stand there.
+ *
+ * What SharkCraft does with an argument word beyond that is the command's own meaning (a `--save-plan <path>`
+ * writes there): a pack keeps caller values out of path positions (docs/pipelines.md).
+ *
  * `values` holds only the placeholders to replace; a placeholder not in it is left as written.
  */
 export function substituteCommandPlaceholders(
   command: string,
   values: Readonly<Record<string, string>>,
+  trustedKeys: ReadonlySet<string> = new Set(),
 ): CommandSubstitution {
   const lexed = lex(command, values);
   const words = lexed.tokens.filter((t): t is IWordToken => t.kind === 'word');
@@ -101,8 +116,15 @@ export function substituteCommandPlaceholders(
     else simples[simples.length - 1]!.push(t);
   }
   for (const s of simples) {
-    const refusal = judgeSimpleCommand(s);
-    if (refusal !== null) return { ok: false, reason: refusal };
+    const refusal = judgeSimpleCommand(s, trustedKeys);
+    if (refusal === null) continue;
+    // A pack placeholder left without a value (`<templateId>`) is `<`, a word, `>` to a shell: name it, since it
+    // is what turns the next word into a redirection target.
+    const hint =
+      refusal.includes('redirection target') && lexed.unfilled.length > 0
+        ? ` (the unfilled placeholder ${[...new Set(lexed.unfilled)].map((u) => `<${u}>`).join(', ')} reads as a redirection: give it a value)`
+        : '';
+    return { ok: false, reason: refusal + hint };
   }
 
   for (const w of words) {
@@ -126,13 +148,16 @@ export function substituteCommandPlaceholders(
 }
 
 /** The refusal for one simple command, or null. */
-function judgeSimpleCommand(tokens: readonly Token[]): string | null {
+function judgeSimpleCommand(tokens: readonly Token[], trustedKeys: ReadonlySet<string>): string | null {
   let operandNext = false;
   let program: IWordToken | null = null;
   // While a launcher (`npx`, `bun run`) has not named SharkCraft yet: the middle words still allowed.
   let launcher: ReadonlySet<string> | null = null;
-  // The previous argument was an option whose value SharkCraft runs.
+  // The previous argument was an option whose value SharkCraft runs, or loads code from.
   let runningOptionPending = false;
+  let codePathOptionPending = false;
+  // A verb that loads code from its arguments (`migrate`) came before.
+  let codePathVerb = false;
   for (const t of tokens) {
     if (t.kind === 'redirect') {
       operandNext = true;
@@ -167,14 +192,23 @@ function judgeSimpleCommand(tokens: readonly Token[]): string | null {
       if (launcher !== null) continue;
     }
     const wasRunningOption = runningOptionPending;
+    const wasCodePathOption = codePathOptionPending;
     runningOptionPending = t.keys.length === 0 && SHRK_COMMAND_RUNNING_OPTIONS.has(t.text);
-    if (t.keys.length === 0) continue;
+    codePathOptionPending = t.keys.length === 0 && SHRK_CODE_PATH_OPTIONS.has(t.text);
+    if (t.keys.length === 0) {
+      if (SHRK_CODE_PATH_VERBS.has(t.text)) codePathVerb = true;
+      continue;
+    }
     if (!VALUE_PROGRAMS.has(basename(program.raw))) {
       return `${names} would be an argument of "${program.raw}"; a value goes only into a shrk or cd command`;
     }
     // Judged on the word's text, so a quoted `"--command=<x>"` is the same option.
     if (wasRunningOption || SHRK_COMMAND_RUNNING_OPTIONS.has(t.text.split('=')[0]!)) {
       return `${names} would be the value of a SharkCraft option that runs it as a shell command`;
+    }
+    const untrusted = t.keys.some((k) => !trustedKeys.has(k));
+    if (untrusted && (wasCodePathOption || codePathVerb || SHRK_CODE_PATH_OPTIONS.has(t.text.split('=')[0]!))) {
+      return `${names} would be a path SharkCraft loads code from (--cwd, --from, --contract, migrate)`;
     }
   }
   return null;
@@ -188,13 +222,14 @@ function basename(path: string): string {
 function lex(
   command: string,
   values: Readonly<Record<string, string>>,
-): { readonly tokens: Token[]; readonly notPlain: string | null } {
+): { readonly tokens: Token[]; readonly notPlain: string | null; readonly unfilled: readonly string[] } {
   const known = (at: number): { key: string; length: number } | null => {
     const m = PLACEHOLDER_AT.exec(command.slice(at));
     if (!m || !Object.prototype.hasOwnProperty.call(values, m[1]!)) return null;
     return { key: m[1]!, length: m[0].length };
   };
   const tokens: Token[] = [];
+  const unfilled: string[] = [];
   let notPlain: string | null = null;
   let i = 0;
   const n = command.length;
@@ -213,6 +248,10 @@ function lex(
     // (`>>`, `>&`, `>|`, `<&`, `<>`, `&>>`). `<<` is a here-document.
     if (c === '>' || (c === '<' && known(i) === null) || (c === '&' && command[i + 1] === '>')) {
       let j = i + 1;
+      if (c === '<') {
+        const unknown = PLACEHOLDER_AT.exec(command.slice(i));
+        if (unknown) unfilled.push(unknown[1]!);
+      }
       if (c === '<' && command[j] === '<') notPlain ??= 'it holds a here-document';
       if (c === '&') notPlain ??= 'it holds "&>", which dash reads as "&" then ">"';
       while (j < n && '<>&|'.includes(command[j]!) && !(command[j] === '<' && known(j) !== null)) j += 1;
@@ -287,5 +326,5 @@ function lex(
     const fd = keys.length === 0 && /^[0-9]+$/.test(raw) && (command[i] === '<' || command[i] === '>');
     tokens.push({ kind: 'word', raw, text, keys, leadsWithValue: leadsWithValue ?? false, fd });
   }
-  return { tokens, notPlain };
+  return { tokens, notPlain, unfilled };
 }

@@ -115,9 +115,15 @@ takes values at all:
    into the program name, an assignment word (`X=<x>`), a redirection target
    (`> <name>.log`: the caller would choose the file written or read), any
    other program's arguments (`echo` included: zsh's and dash's `echo` read
-   backslash escapes), or the value of a SharkCraft option that runs it as a
-   shell command (`--command` of `apply`, `dev` and `packs watch`) — so no
-   list of programs that run their arguments has to be complete. Package-manager and
+   backslash escapes), the value of a SharkCraft option that runs it as a
+   shell command (`--command` of `apply`, `dev` and `packs watch`), or — for
+   a caller's value — a path SharkCraft loads code from (the operand of
+   `--cwd`, `--from` or `--contract`, or an argument of `migrate`). So no
+   list of programs that run their arguments has to be complete.
+
+   `<repo>` (the project root) and `<pipelineId>` come from SharkCraft, not
+   from the caller: a caller's `inputs` cannot replace them (nor `<task>`),
+   and `<repo>` may stand after `--cwd`. Package-manager and
    build commands (`npx nx test <name>`, `npm run x -- <name>`, `git …`) take
    no caller value: write them without a placeholder, or leave the step to a
    `shrk` command.
@@ -143,7 +149,10 @@ written, whatever it holds. A refused command of a skipped optional step is
 not named.
 
 **Limit, for pack authors:** the rules govern where a value can stand on the
-line. A value a pack pipes into, writes to, or `cd`s toward a program that
+line. What SharkCraft does with an argument word beyond the positions above is
+that command's own meaning: a caller value in a path option (`--save-plan
+<x>`, `--plan <x>`, `--out <x>`) chooses that file. Keep caller values out of
+path positions, or prefix them with `<repo>/`. A value a pack pipes into, writes to, or `cd`s toward a program that
 executes it (`echo <x> | sh`, `echo <x> > run.sh && sh run.sh`, `cd <x> && sh
 install.sh`) is still the pack author's responsibility.
 

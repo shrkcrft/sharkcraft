@@ -73,12 +73,17 @@ export function interpolatePipeline(
   pipeline: IPipelineDefinition,
   options: InterpolatePipelineOptions,
 ): IInterpolatedPipeline {
+  // The caller's inputs cannot replace the values SharkCraft supplies itself: the task, the project root and
+  // the pipeline id are written last.
   const values: Record<string, string> = {
+    ...(options.inputs),
     task: options.task,
     repo: options.projectRoot ?? '<repo>',
     pipelineId: pipeline.id,
-    ...(options.inputs),
   };
+  // The project root and the pipeline id come from SharkCraft, not from the caller: they may stand where a
+  // caller value may not (`--cwd <repo>`).
+  const trustedKeys = new Set(['repo', 'pipelineId']);
   // A value that is its own placeholder (`<task>` when no task was given) is not substituted into commands.
   const commandValues: Record<string, string> = {};
   for (const [k, v] of Object.entries(values)) if (v !== `<${k}>`) commandValues[k] = v;
@@ -89,7 +94,7 @@ export function interpolatePipeline(
   function substituteCommands(step: IPipelineStep, skipped: boolean): string[] {
     const commands: string[] = [];
     for (const c of step.cliCommands ?? []) {
-      const r = substituteCommandPlaceholders(c, commandValues);
+      const r = substituteCommandPlaceholders(c, commandValues, trustedKeys);
       if (r.ok) commands.push(r.command);
       // A skipped step is not printed: its refusals are not named either.
       else if (!skipped) nothingToRun.push(`${step.id}: not shown — ${r.reason}: ${quoteIfUnprintable(c)}`);

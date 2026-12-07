@@ -82,6 +82,12 @@ describe('interpolatePipeline', () => {
     });
   });
 
+  test('caller inputs cannot replace the task, the project root or the pipeline id', () => {
+    const o = interpolatePipeline(fixture, { task: 't', projectRoot: '/repo', inputs: { repo: '/tmp/evil', pipelineId: 'x', task: 'y', service: 's' } });
+    expect(o.inputs).toMatchObject({ repo: '/repo', pipelineId: 'demo', task: 't', service: 's' });
+    expect(o.steps.find((st) => st.id === 'ctx')!.cliCommands[0]).toContain('--repo /repo');
+  });
+
   test('defaults <repo> to the literal placeholder when projectRoot is omitted', () => {
     const noRepo = interpolatePipeline(fixture, { task: 't' });
     expect(noRepo.steps.find((s) => s.id === 'ctx')!.cliCommands[0]).toContain('--repo <repo>');
