@@ -187,7 +187,8 @@ describe('surface lockdown holds', () => {
     // Round 11 review: `commands docs-check` and `commands retirement-plan`
     // (declared subverbs that read SharkCraft's own docs / overlaps view) gain
     // catalog rows so they can carry the tool-maintenance audience tag — +2.
-    expect(COMMAND_CATALOG.length).toBeLessThan(451);
+    // alpha.33 WP5b: `tests confirm` (the confirmation verb of `tests impact`) — +1.
+    expect(COMMAND_CATALOG.length).toBeLessThan(452);
     // Sanity: not absurdly small.
     expect(COMMAND_CATALOG.length).toBeGreaterThan(250);
   });

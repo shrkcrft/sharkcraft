@@ -1092,6 +1092,134 @@ export const TestImpactSchema = {
   },
 } as const;
 
+const PATH_SHA1 = {
+  type: 'object',
+  required: ['path', 'sha1'],
+  properties: { path: { type: 'string' }, sha1: { type: 'string' } },
+} as const;
+
+/**
+ * The selection / attempt / command slice of a `tests impact` document that
+ * `tests confirm` reads (`ITestSelectionDocument`). `selection.id` is the
+ * SHA-256 of the canonical payload of `selectionIdPayload` (workspace root,
+ * generation, specs with SHA-1, dependency digest, each command's template
+ * argv with `{report}` unexpanded); `createdAt`, report paths and every other
+ * derived field are volatile and outside it.
+ */
+export const TestSelectionSchema = {
+  $schema: 'https://json-schema.org/draft-07/schema',
+  $id: 'urn:sharkcraft:schemas:test-selection',
+  title: 'SharkCraft Test Selection (selection, attempt and commands)',
+  type: 'object',
+  required: ['verdict', 'selection', 'attempt', 'commands'],
+  properties: {
+    verdict: { type: 'string', description: 'The analysis verdict; anything but `pass` makes the selection NOT VERIFIED.' },
+    completeness: { type: 'object', properties: { status: { type: 'string' } }, description: 'Part of the selection id.' },
+    selection: {
+      type: 'object',
+      required: ['id', 'createdAt', 'workspaceRoot', 'generation', 'specs', 'dependencyDigest'],
+      properties: {
+        id: { type: 'string', description: 'SHA-256 (hex) of the canonical identity payload.' },
+        createdAt: { type: 'string', description: 'ISO-8601. Volatile.' },
+        workspaceRoot: { type: 'string', description: 'Real path.' },
+        generation: { type: 'string' },
+        specs: { type: 'array', items: PATH_SHA1 },
+        dependencyDigest: {
+          type: 'object',
+          required: ['files'],
+          properties: { files: { type: 'array', items: PATH_SHA1 } },
+        },
+      },
+    },
+    attempt: {
+      type: 'object',
+      required: ['id', 'createdAt', 'dir'],
+      properties: {
+        id: { type: 'string', description: 'Random; distinct from the selection id.' },
+        createdAt: { type: 'string', description: 'ISO-8601. A report that started before it is refused.' },
+        dir: { type: 'string', description: '<workspaceRoot>/.sharkcraft/reports/tests/<selectionId>/<attemptId>/' },
+      },
+    },
+    commands: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['index', 'project', 'cwd', 'argv', 'expectedSpecs', 'template', 'report', 'confirmable'],
+        properties: {
+          index: { type: 'integer' },
+          project: { type: 'string' },
+          cwd: { type: 'string' },
+          argv: { type: 'array', items: { type: 'string' } },
+          expectedSpecs: { type: 'array', items: { type: 'string' } },
+          template: { type: 'array', items: { type: 'string' }, description: 'The argv with `{report}` unexpanded.' },
+          report: { type: 'string', description: '<attempt dir>/<index>.json' },
+          confirmable: { type: 'boolean' },
+          unconfirmableReason: { type: 'string' },
+        },
+      },
+    },
+  },
+} as const;
+
+const TESTS_CONFIRM_RESULT = { enum: ['pass', 'fail', 'not-verified'] } as const;
+
+export const TestsConfirmSchema = {
+  $schema: 'https://json-schema.org/draft-07/schema',
+  $id: 'urn:sharkcraft:schemas:tests-confirm',
+  title: 'SharkCraft Tests Confirm',
+  type: 'object',
+  required: [
+    'schema',
+    'selectionId',
+    'attemptId',
+    'verdict',
+    'selection',
+    'evidence',
+    'execution',
+    'outcome',
+    'extraSpecs',
+    'observesProcessExit',
+    'reasons',
+  ],
+  properties: {
+    schema: { const: 'sharkcraft.tests-confirm/v1' },
+    selectionId: { type: ['string', 'null'] },
+    attemptId: { type: ['string', 'null'] },
+    verdict: { ...TESTS_CONFIRM_RESULT, description: 'pass only when selection, evidence, execution and outcome all pass; otherwise the first that is not pass decides.' },
+    selection: {
+      type: 'object',
+      required: ['result'],
+      properties: { result: TESTS_CONFIRM_RESULT, analysisVerdict: { type: ['string', 'null'] }, specs: { type: 'integer' }, commands: { type: 'integer' } },
+    },
+    evidence: {
+      type: 'object',
+      required: ['result', 'reports'],
+      properties: { result: TESTS_CONFIRM_RESULT, reports: { type: 'array' } },
+    },
+    execution: {
+      type: 'object',
+      required: ['result', 'missing', 'notExecuted'],
+      properties: { result: TESTS_CONFIRM_RESULT, missing: { type: 'array' }, notExecuted: { type: 'array' } },
+    },
+    outcome: {
+      type: 'object',
+      required: ['result', 'failed', 'conflicting'],
+      properties: { result: TESTS_CONFIRM_RESULT, failed: { type: 'array' }, conflicting: { type: 'array' } },
+    },
+    extraSpecs: { type: 'array', description: 'Specs in a report beyond a command\'s expected ones: listed, a failure counts, absence is not judged.' },
+    observesProcessExit: {
+      const: false,
+      description: 'tests confirm reads report files only. A non-zero exit of a test command is a failure whatever this verdict says.',
+    },
+    processExitRule: { type: 'string' },
+    trustBoundary: {
+      type: 'string',
+      description: 'The checks show a report is consistent with its attempt; they do not protect against a deliberately fabricated report.',
+    },
+    reasons: { type: 'array', items: { type: 'object', required: ['stage', 'code', 'detail'] } },
+  },
+} as const;
+
 export const OwnershipRuleSchema = {
   $schema: 'https://json-schema.org/draft-07/schema',
   $id: 'urn:sharkcraft:schemas:ownership-rule',
@@ -1320,6 +1448,8 @@ export const ALL_SCHEMAS: Readonly<Record<string, unknown>> = Object.freeze({
   'area-map': AreaMapSchema,
   'impact-analysis': ImpactAnalysisSchema,
   'test-impact': TestImpactSchema,
+  'test-selection': TestSelectionSchema,
+  'tests-confirm': TestsConfirmSchema,
   'ownership-rule': OwnershipRuleSchema,
   'policy-report': PolicyReportSchema,
   'quality-baseline': QualityBaselineSchema,

@@ -382,6 +382,7 @@ import {
 } from './commands/ownership.command.ts';
 import { runtimeDoctorCommand } from './commands/runtime.command.ts';
 import { testsImpactCommand, testsSuggestCommand, testsMissingCommand } from './commands/tests.command.ts';
+import { testsConfirmCommand } from './commands/tests-confirm.command.ts';
 import {
   gitChangedCommand,
   gitRootCommand,
@@ -708,6 +709,7 @@ export function buildRegistry(): CommandRegistry {
   registry.registerSubcommand('tests', testsImpactCommand);
   registry.registerSubcommand('tests', testsSuggestCommand);
   registry.registerSubcommand('tests', testsMissingCommand);
+  registry.registerSubcommand('tests', testsConfirmCommand);
 
   registry.registerSubcommand('git', gitChangedCommand);
   registry.registerSubcommand('git', gitRootCommand);

@@ -226,6 +226,11 @@ export const GATE_VERB_PATHS: ReadonlySet<string> = new Set([
   'recommend',
   'drift',
   'architecture violations',
+  // `tests confirm` (alpha.33): 0 pass · 1 fail (a missing or unexecuted spec, a
+  // failed test) · 2 NOT VERIFIED (selection, report or sources could not be
+  // established) · 3 a malformed invocation. It never observes a process's
+  // exit status, so its 0 must not be read as one.
+  'tests confirm',
 ]);
 
 /**

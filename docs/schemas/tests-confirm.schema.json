@@ -1,0 +1,162 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema",
+  "$id": "urn:sharkcraft:schemas:tests-confirm",
+  "title": "SharkCraft Tests Confirm",
+  "type": "object",
+  "required": [
+    "schema",
+    "selectionId",
+    "attemptId",
+    "verdict",
+    "selection",
+    "evidence",
+    "execution",
+    "outcome",
+    "extraSpecs",
+    "observesProcessExit",
+    "reasons"
+  ],
+  "properties": {
+    "schema": {
+      "const": "sharkcraft.tests-confirm/v1"
+    },
+    "selectionId": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "attemptId": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "verdict": {
+      "enum": [
+        "pass",
+        "fail",
+        "not-verified"
+      ],
+      "description": "pass only when selection, evidence, execution and outcome all pass; otherwise the first that is not pass decides."
+    },
+    "selection": {
+      "type": "object",
+      "required": [
+        "result"
+      ],
+      "properties": {
+        "result": {
+          "enum": [
+            "pass",
+            "fail",
+            "not-verified"
+          ]
+        },
+        "analysisVerdict": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "specs": {
+          "type": "integer"
+        },
+        "commands": {
+          "type": "integer"
+        }
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "required": [
+        "result",
+        "reports"
+      ],
+      "properties": {
+        "result": {
+          "enum": [
+            "pass",
+            "fail",
+            "not-verified"
+          ]
+        },
+        "reports": {
+          "type": "array"
+        }
+      }
+    },
+    "execution": {
+      "type": "object",
+      "required": [
+        "result",
+        "missing",
+        "notExecuted"
+      ],
+      "properties": {
+        "result": {
+          "enum": [
+            "pass",
+            "fail",
+            "not-verified"
+          ]
+        },
+        "missing": {
+          "type": "array"
+        },
+        "notExecuted": {
+          "type": "array"
+        }
+      }
+    },
+    "outcome": {
+      "type": "object",
+      "required": [
+        "result",
+        "failed",
+        "conflicting"
+      ],
+      "properties": {
+        "result": {
+          "enum": [
+            "pass",
+            "fail",
+            "not-verified"
+          ]
+        },
+        "failed": {
+          "type": "array"
+        },
+        "conflicting": {
+          "type": "array"
+        }
+      }
+    },
+    "extraSpecs": {
+      "type": "array",
+      "description": "Specs in a report beyond a command's expected ones: listed, a failure counts, absence is not judged."
+    },
+    "observesProcessExit": {
+      "const": false,
+      "description": "tests confirm reads report files only. A non-zero exit of a test command is a failure whatever this verdict says."
+    },
+    "processExitRule": {
+      "type": "string"
+    },
+    "trustBoundary": {
+      "type": "string",
+      "description": "The checks show a report is consistent with its attempt; they do not protect against a deliberately fabricated report."
+    },
+    "reasons": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "stage",
+          "code",
+          "detail"
+        ]
+      }
+    }
+  }
+}

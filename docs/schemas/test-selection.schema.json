@@ -1,0 +1,177 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema",
+  "$id": "urn:sharkcraft:schemas:test-selection",
+  "title": "SharkCraft Test Selection (selection, attempt and commands)",
+  "type": "object",
+  "required": [
+    "verdict",
+    "selection",
+    "attempt",
+    "commands"
+  ],
+  "properties": {
+    "verdict": {
+      "type": "string",
+      "description": "The analysis verdict; anything but `pass` makes the selection NOT VERIFIED."
+    },
+    "completeness": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "string"
+        }
+      },
+      "description": "Part of the selection id."
+    },
+    "selection": {
+      "type": "object",
+      "required": [
+        "id",
+        "createdAt",
+        "workspaceRoot",
+        "generation",
+        "specs",
+        "dependencyDigest"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "SHA-256 (hex) of the canonical identity payload."
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "ISO-8601. Volatile."
+        },
+        "workspaceRoot": {
+          "type": "string",
+          "description": "Real path."
+        },
+        "generation": {
+          "type": "string"
+        },
+        "specs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "path",
+              "sha1"
+            ],
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "sha1": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "dependencyDigest": {
+          "type": "object",
+          "required": [
+            "files"
+          ],
+          "properties": {
+            "files": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "path",
+                  "sha1"
+                ],
+                "properties": {
+                  "path": {
+                    "type": "string"
+                  },
+                  "sha1": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "attempt": {
+      "type": "object",
+      "required": [
+        "id",
+        "createdAt",
+        "dir"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Random; distinct from the selection id."
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "ISO-8601. A report that started before it is refused."
+        },
+        "dir": {
+          "type": "string",
+          "description": "<workspaceRoot>/.sharkcraft/reports/tests/<selectionId>/<attemptId>/"
+        }
+      }
+    },
+    "commands": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "index",
+          "project",
+          "cwd",
+          "argv",
+          "expectedSpecs",
+          "template",
+          "report",
+          "confirmable"
+        ],
+        "properties": {
+          "index": {
+            "type": "integer"
+          },
+          "project": {
+            "type": "string"
+          },
+          "cwd": {
+            "type": "string"
+          },
+          "argv": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "expectedSpecs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "template": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The argv with `{report}` unexpanded."
+          },
+          "report": {
+            "type": "string",
+            "description": "<attempt dir>/<index>.json"
+          },
+          "confirmable": {
+            "type": "boolean"
+          },
+          "unconfirmableReason": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

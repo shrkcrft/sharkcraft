@@ -66,6 +66,14 @@ const SCHEMA_ENTRIES: ReadonlyArray<ISchemaInventoryEntry> = [
     docs: 'test-impact.md',
   },
   {
+    id: 'sharkcraft.tests-confirm',
+    versions: [{ version: 'v1', status: SchemaStatus.Current, note: 'selection, evidence, execution, outcome settled in that order; observesProcessExit is always false' }],
+    currentVersion: 'v1',
+    summary: 'Confirmation, from an attempt\'s Vitest or Jest JSON reports, that the selected specs ran and passed',
+    emittedBy: 'shrk tests confirm --json',
+    docs: 'tests-confirm.md',
+  },
+  {
     id: 'sharkcraft.graph-impact',
     versions: [
       { version: 'v1', status: SchemaStatus.Deprecated, note: 'walk cut at the display limit; MCP package anchors stopped at depth 1' },
