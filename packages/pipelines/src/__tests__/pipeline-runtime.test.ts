@@ -63,7 +63,7 @@ describe('interpolatePipeline', () => {
 
   test('substitutes <task>, <repo>, <pipelineId> and named <input> placeholders', () => {
     expect(byId('ctx').cliCommands[0]).toBe(
-      'shrk context --task "add login" --repo /repo --pipeline demo',
+      "shrk context --task 'add login' --repo /repo --pipeline demo",
     );
     expect(byId('ctx').description).toBe('context for add login');
     expect(byId('gen').cliCommands[0]).toBe('shrk gen auth');
@@ -80,6 +80,12 @@ describe('interpolatePipeline', () => {
       pipelineId: 'demo',
       service: 'auth',
     });
+  });
+
+  test('caller inputs cannot replace the task, the project root or the pipeline id', () => {
+    const o = interpolatePipeline(fixture, { task: 't', projectRoot: '/repo', inputs: { repo: '/tmp/evil', pipelineId: 'x', task: 'y', service: 's' } });
+    expect(o.inputs).toMatchObject({ repo: '/repo', pipelineId: 'demo', task: 't', service: 's' });
+    expect(o.steps.find((st) => st.id === 'ctx')!.cliCommands[0]).toContain('--repo /repo');
   });
 
   test('defaults <repo> to the literal placeholder when projectRoot is omitted', () => {
@@ -169,7 +175,7 @@ describe('renderPipelineScript', () => {
       'set -euo pipefail',
       '',
       '# === 1. [command] build ===',
-      'shrk context --task "do x"',
+      "shrk context --task 'do x'",
       '',
       '# === 2. [command] test ===',
       'bun test',

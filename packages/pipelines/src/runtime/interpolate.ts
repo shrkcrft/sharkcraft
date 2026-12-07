@@ -1,5 +1,7 @@
+import { quoteIfUnprintable } from '@shrkcrft/shared';
 import type { IPipelineDefinition } from '../model/pipeline-definition.ts';
 import type { IPipelineStep } from '../model/pipeline-step.ts';
+import { substituteCommandPlaceholders } from './substitute-command-placeholders.ts';
 
 export interface IInterpolatedStep {
   id: string;
@@ -23,6 +25,11 @@ export interface IInterpolatedPipeline {
   task: string;
   inputs: Record<string, string>;
   steps: IInterpolatedStep[];
+  /**
+   * Commands left out because a caller value could not be put in them safely (`<step id>: <reason>: <command>`),
+   * in the format of `expandPipelineCommands`' `nothingToRun`. Printers show both lists.
+   */
+  nothingToRun: string[];
 }
 
 export interface InterpolatePipelineOptions {
@@ -46,6 +53,12 @@ function applyPlaceholders(input: string, values: Record<string, string>): strin
  * descriptions. Returns the resolved step list and a record of every value
  * used (for traceability).
  *
+ * In a CLI command each value is one quoted shell word (`substituteCommandPlaceholders`): a value with a
+ * line break or another control character, a placeholder in a word whose text the shell decides, or one in
+ * command-name position leaves the command out, named in `nothingToRun`. A value equal to its own
+ * placeholder (`<repo>` with no project root, `<task>` with no task) leaves the placeholder as written.
+ * Descriptions and instructions are text: they get the values as given.
+ *
  * Placeholders supported:
  *  - <task>          → options.task
  *  - <repo>          → options.projectRoot
@@ -60,14 +73,34 @@ export function interpolatePipeline(
   pipeline: IPipelineDefinition,
   options: InterpolatePipelineOptions,
 ): IInterpolatedPipeline {
+  // The caller's inputs cannot replace the values SharkCraft supplies itself: the task, the project root and
+  // the pipeline id are written last.
   const values: Record<string, string> = {
+    ...(options.inputs),
     task: options.task,
     repo: options.projectRoot ?? '<repo>',
     pipelineId: pipeline.id,
-    ...(options.inputs),
   };
+  // The project root and the pipeline id come from SharkCraft, not from the caller: they may stand where a
+  // caller value may not (`--cwd <repo>`).
+  const trustedKeys = new Set(['repo', 'pipelineId']);
+  // A value that is its own placeholder (`<task>` when no task was given) is not substituted into commands.
+  const commandValues: Record<string, string> = {};
+  for (const [k, v] of Object.entries(values)) if (v !== `<${k}>`) commandValues[k] = v;
+  const nothingToRun: string[] = [];
   const includeAll = options.includeOptional?.includes('*') === true;
   const includeSet = new Set(options.includeOptional ?? []);
+
+  function substituteCommands(step: IPipelineStep, skipped: boolean): string[] {
+    const commands: string[] = [];
+    for (const c of step.cliCommands ?? []) {
+      const r = substituteCommandPlaceholders(c, commandValues, trustedKeys);
+      if (r.ok) commands.push(r.command);
+      // A skipped step is not printed: its refusals are not named either.
+      else if (!skipped) nothingToRun.push(`${step.id}: not shown — ${r.reason}: ${quoteIfUnprintable(c)}`);
+    }
+    return commands;
+  }
 
   function resolveStep(step: IPipelineStep): IInterpolatedStep {
     const requiredDefault = step.required !== false;
@@ -84,7 +117,7 @@ export function interpolatePipeline(
       required: requiredDefault,
       humanReview: step.humanReview === true,
       mcpTools: step.mcpTools ?? [],
-      cliCommands: (step.cliCommands ?? []).map((c: string) => applyPlaceholders(c, values)),
+      cliCommands: substituteCommands(step, skipped),
       references: step.references ?? [],
       skipped,
     };
@@ -101,5 +134,6 @@ export function interpolatePipeline(
     task: options.task,
     inputs: values,
     steps: pipeline.steps.map(resolveStep),
+    nothingToRun,
   };
 }
