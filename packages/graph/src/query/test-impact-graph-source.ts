@@ -2,6 +2,7 @@ import { type BigIntStats, existsSync, statSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import {
   analyzeTestImpact,
+  buildTestImpactSelection,
   type ISharkcraftInspection,
   type ITestImpact,
   type ITestImpactInput,
@@ -125,6 +126,19 @@ export function createTestImpactGraphSource(options: ICreateTestImpactGraphSourc
     },
     hasFile: current.hasFile,
     closure: current.closure,
+    projectRoot,
+    generation: ref?.id,
+    forwardClosure(roots) {
+      const nodes = roots.map((p) => api.findFile(p)).filter((n): n is NonNullable<typeof n> => n !== undefined);
+      const reached = new Set<string>();
+      for (const id of api.forwardClosure(nodes).reached.keys()) {
+        if (id.startsWith(FILE_PREFIX)) reached.add(id.slice(FILE_PREFIX.length));
+      }
+      return reached;
+    },
+    fingerprintSha1: (path) => api.snapshot().files.get(path)?.sha1,
+    fileSha1: (path) => sha1OfFile(nodePath.join(projectRoot, path)),
+    resolverConfigFiles: () => TSCONFIG_FILES.filter((f) => existsSync(nodePath.join(projectRoot, f))),
     isTestFile(path) {
       const node = api.findFile(path);
       return node ? (node.tags ?? []).includes('test') : isTestPath(path);
@@ -417,4 +431,20 @@ export function analyzeTestImpactReadOnly(
   input: Omit<ITestImpactInput, 'graph' | 'index'>,
 ): ITestImpact {
   return analyzeTestImpact(inspection, { ...input, ...testImpactInjectionReadOnly(inspection.projectRoot) });
+}
+
+/**
+ * {@link analyzeTestImpactReadOnly} with the confirmable selection: the attempt is returned as a
+ * computed path, its directory is NOT created (the MCP server never writes), and the commands
+ * are the ones the CLI would print for the same inputs. `workspaceRoot` is
+ * `testSelectionWorkspaceRoot` of the directory the caller works in.
+ */
+export function analyzeTestImpactSelectionReadOnly(
+  inspection: ISharkcraftInspection,
+  input: Omit<ITestImpactInput, 'graph' | 'index'>,
+  workspaceRoot: string,
+): ITestImpact {
+  const injected = testImpactInjectionReadOnly(inspection.projectRoot);
+  const impact = analyzeTestImpact(inspection, { ...input, ...injected });
+  return buildTestImpactSelection(impact, { inspection, graph: injected.graph, workspaceRoot });
 }

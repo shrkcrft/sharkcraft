@@ -1,8 +1,10 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import {
+  formatUntrustedTestCommandsDiagnostic,
   getChangedFiles,
   inspectSharkcraft,
+  printableTestImpactText,
   readFeatureBundle,
   renderTestImpactText,
   suggestTestPathFor,
@@ -80,7 +82,18 @@ export const testsImpactCommand: ICommandHandler = {
     const inspection = await inspectSharkcraft({ cwd });
     const files = collectFiles(cwd, args);
     if (files.length === 0) return emptySelectionExit(flagBool(args, 'json'));
-    const result = runTestImpact(args, cwd, inspection, files, { verb: 'tests impact' });
+    const result = runTestImpact(args, cwd, inspection, files, { verb: 'tests impact', selection: true });
+    // The commands write into the attempt directory, so it exists once they are printed. It is the only
+    // thing created: no attempt.json, because `tests confirm` reads the attempt from the selection file.
+    if (result.attempt !== undefined && (result.commands?.length ?? 0) > 0) {
+      try {
+        mkdirSync(result.attempt.dir, { recursive: true });
+      } catch (err) {
+        process.stderr.write(`could not create the attempt directory ${result.attempt.dir}: ${(err as Error).message}\n`);
+      }
+    }
+    for (const u of result.untrustedTestCommands ?? []) process.stderr.write(`plane: ${printableTestImpactText(formatUntrustedTestCommandsDiagnostic(u))}\n`);
+    if (result.selectionUnavailable !== undefined) process.stderr.write(`no confirmable selection: ${printableTestImpactText(result.selectionUnavailable)}\n`);
     const limitRaw = Number(flagString(args, 'limit') ?? '');
     const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.floor(limitRaw) : undefined;
     if (flagBool(args, 'json')) {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { buildFullIndex } from '@shrkcrft/graph';
@@ -53,6 +53,13 @@ describe('alpha.33 MCP get_test_impact', () => {
       expect(doc.verdict).toBe('pass');
       expect(doc.index.state).toBe('current');
       expect(doc.specs.map((s: { path: string }) => s.path)).toEqual(['src/b.spec.ts']);
+      // WP5c: the selection and the attempt are returned; the attempt directory is not created.
+      expect(doc.selection.id).toMatch(/^[0-9a-f]{64}$/);
+      expect(doc.selection.specs.map((x: { path: string }) => x.path)).toEqual(['src/b.spec.ts']);
+      expect(doc.attempt.dir).toContain(`${doc.selection.id}/${doc.attempt.id}/`);
+      expect(existsSync(doc.attempt.dir)).toBe(false);
+      expect(doc.commands).toEqual([]);
+      expect(doc.uncommanded).toMatchObject([{ project: 'demo', code: 'no-template' }]);
       expect(tree(join(root, '.sharkcraft'))).toEqual(before);
     } finally {
       rmSync(root, { recursive: true, force: true });

@@ -92,4 +92,19 @@ export interface ITestImpactGraphSource extends ITestImpactWalk {
   unresolvedImportsNaming(path: string): ReadonlyArray<{ importer: string; specifier: string }>;
   /** Take the first observation, before the walk. `inputs` are the files the analysis starts from. */
   observe(inputs: readonly string[]): ITestImpactObservation;
+  /** The root the graph was built over (paths are relative to it). */
+  readonly projectRoot: string;
+  /** The id of the generation analyzed; `undefined` when the snapshot names none (the index is then `stale`). */
+  readonly generation: string | undefined;
+  /**
+   * The forward import closure of file roots in the generation analyzed: every file they import,
+   * directly or not (the reverse walk run the other way). The roots themselves are not in it.
+   */
+  forwardClosure(roots: readonly string[]): ReadonlySet<string>;
+  /** The SHA-1 the generation's fingerprint holds for a file; `undefined` when the generation does not have it. */
+  fingerprintSha1(path: string): string | undefined;
+  /** The SHA-1 of a file's content on disk now (the graph's fingerprint rule); `undefined` when it cannot be read. */
+  fileSha1(path: string): string | undefined;
+  /** The tsconfig files the import resolver reads for this root (project-relative), when they exist. */
+  resolverConfigFiles(): readonly string[];
 }

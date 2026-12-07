@@ -10,8 +10,7 @@ import {
 } from '@shrkcrft/config';
 import { renderPosixCommand } from '@shrkcrft/shared';
 import type { IRenderTestCommandsInput } from './i-render-test-commands-input.ts';
-import type { ITestCommand } from './i-test-command.ts';
-import { TEST_REPORT_PLACEHOLDER } from './test-report-placeholder.ts';
+import { TEST_REPORT_PLACEHOLDER, type ITestCommand } from './tests-selection-contract.ts';
 import { MAX_TEST_COMMAND_ARGV_BYTES } from './max-test-command-bytes.ts';
 import { TestCommandRefusalCode } from './test-command-refusal-code.ts';
 import type { TestCommandRenderResult } from './test-command-render-result.ts';
@@ -64,7 +63,10 @@ class Refusal {
  * ({@link MAX_TEST_COMMAND_ARGV_BYTES}) the `project`-scope template is used
  * the same way and `expectedSpecs` still lists every selected spec; with no
  * project template the project is `uncommanded` (`no-project-template`). A
- * selection is never shortened.
+ * selection is never shortened. The bound is measured on the argv with `{report}`
+ * left as text (the command's `template`), never on the expanded report path, so
+ * the choice between the two templates (which the selection id hashes) does not
+ * depend on where the attempt directory is.
  *
  * Values: `{spec}` repeats its element once per spec; `{project}`,
  * `{projectRoot}` and `{report}` give one value each. Paths (`{spec}`,
@@ -74,8 +76,9 @@ class Refusal {
  * value attached to text (`--include={spec}`) cannot become an option. A
  * newline or other control character in any value or element is refused.
  *
- * `display` is `cd <cwd> && <argv>` for a POSIX shell. `confirmable` is true
- * only when the template writes `{report}`.
+ * `display` is `cd <cwd> && <argv>` for a POSIX shell. Every command gets its
+ * `report` path from `reportPathFor`; `confirmable` is true only when the
+ * template writes `{report}` (otherwise the run leaves nothing to confirm).
  */
 export function renderTestCommands(input: IRenderTestCommandsInput): TestCommandRenderResult {
   const { project } = input;
@@ -131,7 +134,7 @@ export function renderTestCommands(input: IRenderTestCommandsInput): TestCommand
 
   try {
     const whole = build(input, specsTemplate, TestCommandScope.Specs, specs);
-    if (bytesOf(whole.argv) <= MAX_TEST_COMMAND_ARGV_BYTES) return { ok: true, commands: [whole] };
+    if (bytesOf(whole.template) <= MAX_TEST_COMMAND_ARGV_BYTES) return { ok: true, commands: [whole] };
 
     const projectTemplate = pickTemplate(input.templates, project.executor, TestCommandScope.Project);
     if (projectTemplate === undefined) {
@@ -185,21 +188,15 @@ function build(
     return p.parts;
   });
   const writesReport = parsed.some((parts) => parts.some((p) => 'placeholder' in p && p.placeholder === TestCommandPlaceholder.Report));
-  let report: string | undefined;
-  if (writesReport) {
-    report = input.reportPathFor(input.commandIndex);
-    if (report === undefined) {
-      throw new Refusal(
-        TestCommandRefusalCode.NoReportPath,
-        `testCommands "${template.id}" writes {report} and no report path was given`,
-      );
-    }
-    if (!nodePath.isAbsolute(report)) {
-      throw new Refusal(
-        TestCommandRefusalCode.NoReportPath,
-        `the report path for testCommands "${template.id}" is not absolute (${safeText(JSON.stringify(report))}): a relative path would land under the command's cwd`,
-      );
-    }
+  const report = input.reportPathFor(input.commandIndex);
+  if (report === undefined) {
+    throw new Refusal(TestCommandRefusalCode.NoReportPath, `no report path was given for the command of testCommands "${template.id}"`);
+  }
+  if (!nodePath.isAbsolute(report)) {
+    throw new Refusal(
+      TestCommandRefusalCode.NoReportPath,
+      `the report path for testCommands "${template.id}" is not absolute (${safeText(JSON.stringify(report))}): a relative path would land under the command's cwd`,
+    );
   }
 
   const expandArgv = (reportValue: string | undefined): string[] => {
@@ -277,7 +274,7 @@ function build(
     scope,
     expectedSpecs: specs,
     templateId: template.id,
-    ...(report !== undefined ? { report } : {}),
+    report,
     binary: WorkspaceBinaryCheck.NotChecked,
     confirmable: writesReport,
     ...(writesReport ? {} : { unconfirmableReason: `testCommands "${template.id}" writes no {report}: the run leaves nothing to confirm` }),

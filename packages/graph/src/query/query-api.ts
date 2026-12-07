@@ -804,6 +804,34 @@ export class GraphQueryApi {
    * report the true totals.
    */
   reverseClosure(roots: readonly INode[], opts: { maxDepth?: number; attribution?: boolean } = {}): IReverseClosure {
+    const next = (node: INode, isRoot: boolean): readonly INode[] => {
+      if (node.kind === NodeKind.Package) return this.packageDependents(node.id.replace(/^package:/, ''));
+      if (isRoot && node.kind === NodeKind.Symbol) return this.directDependentsOf(node);
+      if (node.kind === NodeKind.File) return this.importersOf(node.id);
+      return [];
+    };
+    return this.closureWalk(roots, opts, next);
+  }
+
+  /**
+   * The FORWARD closure of file roots: the files they import, and the files those
+   * import, and so on (every import kind the reverse walk follows, in the other
+   * direction). It is the same walk as {@link reverseClosure} (`closureWalk`) with
+   * the step turned around, so distance, cycles and `maxDepth` mean the same.
+   * Only File nodes are walked; an import that resolved to no file of the
+   * generation (a package, an unresolved specifier) is not a node and not reached.
+   */
+  forwardClosure(roots: readonly INode[], opts: { maxDepth?: number; attribution?: boolean } = {}): IReverseClosure {
+    const next = (node: INode): readonly INode[] => (node.kind === NodeKind.File ? this.importsFrom(node.id) : []);
+    return this.closureWalk(roots, opts, next);
+  }
+
+  /** The one breadth-first walk behind {@link reverseClosure} and {@link forwardClosure}; `next` is the step. */
+  private closureWalk(
+    roots: readonly INode[],
+    opts: { maxDepth?: number; attribution?: boolean },
+    next: (node: INode, isRoot: boolean) => readonly INode[],
+  ): IReverseClosure {
     const maxDepth = opts.maxDepth !== undefined && opts.maxDepth > 0 ? Math.floor(opts.maxDepth) : Number.POSITIVE_INFINITY;
     const attribution = opts.attribution === true;
     const rootIds = new Set(roots.map((r) => r.id));
@@ -813,12 +841,6 @@ export class GraphQueryApi {
     // a fan-out from one hub costs one set, not one per node.
     const rootsOf = new Map<string, ReadonlySet<string>>();
     const layers: string[][] = [];
-    const next = (node: INode, isRoot: boolean): readonly INode[] => {
-      if (node.kind === NodeKind.Package) return this.packageDependents(node.id.replace(/^package:/, ''));
-      if (isRoot && node.kind === NodeKind.Symbol) return this.directDependentsOf(node);
-      if (node.kind === NodeKind.File) return this.importersOf(node.id);
-      return [];
-    };
     const EMPTY: ReadonlySet<string> = new Set();
     let frontier: Array<{ node: INode; roots: ReadonlySet<string>; isRoot: boolean }> = roots.map((r) => ({
       node: r,

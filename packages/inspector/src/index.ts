@@ -477,13 +477,12 @@ export * from './reuse/reuse-coverage-report.ts';
 export * from './reuse/compute-reuse-coverage.ts';
 export * from './test-command-refusal-code.ts';
 export * from './i-test-command-project.ts';
-// WP5a's renderer type, aliased until WP5c makes the WP5b contract's ITestCommand the only one.
-export type { ITestCommand as IRenderedTestCommand } from './i-test-command.ts';
 export * from './i-uncommanded-test-project.ts';
 export * from './test-command-render-result.ts';
 export * from './i-render-test-commands-input.ts';
 export * from './max-test-command-bytes.ts';
 export * from './read-project-test-executor.ts';
 export * from './render-test-commands.ts';
+export * from './build-test-impact-selection.ts';
 export * from './i-untrusted-test-commands-rejection.ts';
 export * from './collect-untrusted-test-commands.ts';

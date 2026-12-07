@@ -1,4 +1,4 @@
-import type { ITestCommand } from './i-test-command.ts';
+import type { ITestCommand } from './tests-selection-contract.ts';
 import type { IUncommandedTestProject } from './i-uncommanded-test-project.ts';
 
 /** The commands of one project's selection, or why there are none. */

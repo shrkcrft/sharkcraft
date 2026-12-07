@@ -67,7 +67,10 @@ describe('alpha.33 tests impact (CLI)', () => {
     expect(doc.verdict).toBe('pass');
     expect(doc.index.state).toBe('current');
     expect(doc.specs.map((s: { path: string }) => s.path)).toEqual(['src/b.spec.ts']);
-    expect(doc).not.toHaveProperty('commands');
+    // No testCommands template is configured: the selection is made, but nothing targeted can run it.
+    expect(doc.selection.specs.map((s: { path: string }) => s.path)).toEqual(['src/b.spec.ts']);
+    expect(doc.commands).toEqual([]);
+    expect(doc.uncommanded).toMatchObject([{ project: 'demo', code: 'no-template' }]);
   });
 
   test('V7.2: a refresh notice goes to stderr only; the document says refreshed', async () => {
@@ -83,15 +86,24 @@ describe('alpha.33 tests impact (CLI)', () => {
     expect(doc.verdict).toBe('pass');
   });
 
-  test('V7.3: two runs on equal trees are byte-identical', async () => {
+  test('V7.3: two runs on equal trees are byte-identical apart from the attempt and the selection time', async () => {
     const root = project();
     buildFullIndex({ projectRoot: root });
     const one = await run(testsImpactCommand, root, ['--files', 'src/a.ts', '--json']);
     const two = await run(testsImpactCommand, root, ['--files', 'src/a.ts', '--json']);
-    expect(two.stdout).toBe(one.stdout);
+    // The volatile fields (the selection's and the attempt's time, the attempt id and directory) differ; the rest is byte-identical.
+    const stable = (s: string): string => {
+      const d = JSON.parse(s);
+      delete d.selection.createdAt;
+      delete d.attempt;
+      return JSON.stringify(d);
+    };
+    expect(stable(two.stdout)).toBe(stable(one.stdout));
+    expect(JSON.parse(two.stdout).selection.id).toBe(JSON.parse(one.stdout).selection.id);
     const t1 = await run(testsImpactCommand, root, ['--files', 'src/a.ts']);
     const t2 = await run(testsImpactCommand, root, ['--files', 'src/a.ts']);
-    expect(t2.stdout).toBe(t1.stdout);
+    const noAttempt = (t: string): string => t.replace(/^Attempt: .*$/m, 'Attempt: <volatile>');
+    expect(noAttempt(t2.stdout)).toBe(noAttempt(t1.stdout));
   });
 
   test('V7.4: a missing index is a v2 document with index.state missing, file-name, NOT VERIFIED, exit 2', async () => {
@@ -158,7 +170,7 @@ describe('alpha.33 tests impact (CLI)', () => {
     const r = await run(testsImpactCommand, root, ['--files', 'src/lonely.ts']);
     expect(r.exit).toBe(0);
     expect(r.stdout).toContain('never authorizes skipping verification');
-    expect(r.stdout).toContain('Whole-suite test command (not a targeted one): $ ');
+    expect(r.stdout).toContain('Whole-suite test command (not a targeted one, not confirmable): $ ');
     expect(r.stdout).toContain('test');
   });
 

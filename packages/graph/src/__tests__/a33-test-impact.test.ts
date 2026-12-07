@@ -887,17 +887,23 @@ describe('alpha.33 WP4 correctness-review fixes', () => {
     });
   });
 
-  test('AD-6: helpers under __tests__ and __mocks__ are specs because the graph tags them test', async () => {
+  test('AD-6 (WP5c, §26.3): helpers under __tests__ and __mocks__ are test support, not expected specs; the walk goes through them', async () => {
     const root = project({
       'src/a.ts': 'export const a = 1;\n',
       'src/__tests__/helper.ts': "import { a } from '../a';\nexport const h = a;\n",
       'src/__mocks__/mock.ts': "import { a } from '../a';\nexport const m = a;\n",
       'src/plain.ts': "import { a } from './a';\nexport const p = a;\n",
+      'src/uses.spec.ts': "import { h } from './__tests__/helper';\nvoid h;\n",
     });
     try {
       buildFullIndex({ projectRoot: root });
       const r = await analyze(root, ['src/a.ts'], sourceOf(root));
-      expect(r.specs.map((x) => x.path)).toEqual(['src/__mocks__/mock.ts', 'src/__tests__/helper.ts']);
+      expect(r.specs.map((x) => x.path)).toEqual(['src/uses.spec.ts']);
+      expect(r.testSupport).toEqual(['src/__mocks__/mock.ts', 'src/__tests__/helper.ts']);
+      // A changed helper is support too, and its importer spec is still selected.
+      const changed = await analyze(root, ['src/__tests__/helper.ts'], sourceOf(root));
+      expect(changed.specs.map((x) => x.path)).toEqual(['src/uses.spec.ts']);
+      expect(changed.testSupport).toEqual(['src/__tests__/helper.ts']);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

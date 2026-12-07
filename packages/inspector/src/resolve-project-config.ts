@@ -62,7 +62,7 @@ import {
   type LoadedConfig,
 } from '@shrkcrft/config';
 import { discoverPacks, type IDiscoveredPack } from '@shrkcrft/packs';
-import { collectUntrustedTestCommands, TEST_COMMANDS_LOCAL_ONLY_REASON } from './collect-untrusted-test-commands.ts';
+import { collectUntrustedTestCommands, formatUntrustedTestCommandsDiagnostic, TEST_COMMANDS_LOCAL_ONLY_REASON } from './collect-untrusted-test-commands.ts';
 import type { IUntrustedTestCommandsRejection } from './i-untrusted-test-commands-rejection.ts';
 import { ContributionKind } from './contribution-kind.ts';
 import type { IContributionAcceptedEntry } from './i-contribution-accepted-entry.ts';
@@ -464,7 +464,7 @@ export async function resolveProjectConfig(
 
   const untrustedTestCommands = collectUntrustedTestCommands(validPacks);
   for (const u of untrustedTestCommands) {
-    diagnostics.push(`pack ${u.packageName}: ${u.where} ignored — ${u.reason}`);
+    diagnostics.push(formatUntrustedTestCommandsDiagnostic(u));
   }
 
   const wiringRules = await mergePlane<IWiringRule>(

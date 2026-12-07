@@ -8,6 +8,9 @@
  */
 import { createHash } from 'node:crypto';
 import * as nodePath from 'node:path';
+import type { TestCommandScope } from '@shrkcrft/config';
+import type { WorkspaceBinaryCheck } from './workspace-binary-check.ts';
+import type { WorkspaceDisplayShell } from './workspace-display-shell.ts';
 
 /** A selected spec file and the SHA-1 of its content when the selection was made. */
 export interface ITestSelectionSpec {
@@ -65,20 +68,37 @@ export interface ITestAttempt {
   readonly dir: string;
 }
 
-/** One printed command and the report it writes. */
+/**
+ * One printed command and the report it writes: THE test-command type. `renderTestCommands`
+ * produces it from a local `testCommands` template; `tests confirm` reads the fields it
+ * judges by (see the comments) and ignores the rest. Nothing here has been run.
+ */
 export interface ITestCommand {
+  /** Position in the printed list, `0, 1, 2, …` in print order; names the report `<index>.json`. */
   readonly index: number;
   readonly project: string;
+  /** Absolute directory the command runs in. */
   readonly cwd: string;
   /** The argv with the report path expanded. */
   readonly argv: readonly string[];
-  /** Workspace-relative spec paths this command must run. */
+  /** The same command for a POSIX shell: `cd <cwd> && <argv quoted>`. */
+  readonly display: string;
+  readonly displayShell: WorkspaceDisplayShell;
+  readonly scope: TestCommandScope;
+  /**
+   * Workspace-relative spec paths this command must run. For a `project`-scope command this is
+   * the whole selection the command stands for, never a shortened list.
+   */
   readonly expectedSpecs: readonly string[];
-  /** The argv with `{report}` left unexpanded (part of the selection id). */
+  /** The `id` of the `testCommands` template it came from. */
+  readonly templateId: string;
+  /** The argv with `{report}` left unexpanded (part of the selection id). Equal to `argv` when the template writes no `{report}`. */
   readonly template: readonly string[];
-  /** Absolute: {@link attemptReportPath}. */
+  /** Absolute: {@link attemptReportPath}, assigned to every command (an unconfirmable one writes nothing there). */
   readonly report: string;
-  /** False when the runner cannot write a Vitest/Jest JSON report: the selection is NOT VERIFIED. */
+  /** Always `not-checked`: a template's program is not looked up. */
+  readonly binary: WorkspaceBinaryCheck.NotChecked;
+  /** False when the template writes no `{report}` (or the runner cannot write a Vitest/Jest JSON report): the selection is NOT VERIFIED. */
   readonly confirmable: boolean;
   /** Why a command is not confirmable. */
   readonly unconfirmableReason?: string;
