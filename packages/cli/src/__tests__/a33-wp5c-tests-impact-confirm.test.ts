@@ -264,9 +264,11 @@ describe('tests impact -> commands -> report -> tests confirm', () => {
     expect(parent.exit).toBe(2);
     expect(parent.stderr).toContain('parent directory does not exist');
     expect(existsSync(join(root, 'nope'))).toBe(false);
+    // An existing file longer than the document is replaced whole: no tail of the old content is left.
     const f = join(root, 'again.json');
-    writeFileSync(f, 'old');
+    writeFileSync(f, 'x'.repeat(500_000));
     expect((await impact(root, ['--files', 'src/a.ts', '--out', f])).exit).toBe(0);
+    expect(readFileSync(f, 'utf8')).not.toContain('xxxx');
     expect(JSON.parse(readFileSync(f, 'utf8')).selection.id).toMatch(/^[0-9a-f]{64}$/);
   });
 
@@ -372,6 +374,10 @@ describe('tests impact -> commands -> report -> tests confirm', () => {
     expect(child.error).toBeUndefined();
     expect(child.status).toBe(2);
     expect(child.stderr).toContain('not a regular file');
+    // A device node opens without blocking: the descriptor's own type check refuses it.
+    const dev = await impact(root, ['--files', 'src/a.ts', '--out', '/dev/null']);
+    expect(dev.exit).toBe(2);
+    expect(dev.stderr).toContain('not a regular file');
     const file = join(root, 'new.json');
     expect((await impact(root, ['--files', 'src/a.ts', '--out', file])).exit).toBe(0);
     expect(statSync(file).mode & 0o777).toBe(0o600);
