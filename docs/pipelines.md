@@ -124,7 +124,11 @@ takes values at all:
    argument of `shrk` or `cd` — a path outside the workspace (absolute,
    including `C:\` and `\\server` forms, starting with `~`, or with a `..`
    segment; judged on the value and on the whole word it builds, so `.<x>`
-   with the value `.` is refused too). The list of code-loading
+   with the value `.` is refused too — and so is a pack's own absolute or
+   `..` prefix in a word that holds a caller value: write `<repo>/…`
+   instead of `/tmp/<x>` or `../<x>`). The operand of a valued global option
+   (`--cwd`, `--compress-type`, `--compress-query`) comes before the verb and
+   is not the verb. The list of code-loading
    positions is NOT complete; the outside-path rule is what bounds the rest:
    a caller value can only name something inside the user's own workspace.
    So no list of programs that run their arguments has to be complete.

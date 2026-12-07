@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { SHRK_COMMAND_RUNNING_OPTIONS, substituteCommandPlaceholders } from '../runtime/substitute-command-placeholders.ts';
+import { SHRK_COMMAND_RUNNING_OPTIONS, SHRK_GLOBAL_VALUE_OPTIONS, substituteCommandPlaceholders } from '../runtime/substitute-command-placeholders.ts';
 import { definePipeline, interpolatePipeline, PipelineStepType, renderPipelineScript } from '../index.ts';
 
 function ok(command: string, values: Record<string, string>, trusted: ReadonlySet<string> = new Set()): string {
@@ -229,6 +229,36 @@ describe('substituteCommandPlaceholders', () => {
     expect(ok('shrk apply <repo>/.sharkcraft/plans/<name>-x.json', { repo: '/r', name: 'n' }, new Set(['repo']))).toBe(
       'shrk apply /r/.sharkcraft/plans/n-x.json',
     );
+  });
+
+  test('round 11: the verb after valued global options; per-value versus assembled; untested corners', () => {
+    // A valued global option's operand is not the verb; the word after it is.
+    for (const c of ['shrk --compress-type json <t>', 'shrk --compress-query q <t> --from x', 'shrk --cwd <repo> <t>']) {
+      expect(refused(c, { t: 'migrate', repo: '/r' }, new Set(['repo']))).toContain('choose the SharkCraft command');
+    }
+    expect(ok('shrk --compress-query <t> doctor', { t: 'some query' })).toBe("shrk --compress-query 'some query' doctor");
+    // A boolean option is not followed by an operand: the next word is the verb.
+    expect(refused('shrk --no-hints <t>', { t: 'migrate' })).toContain('choose the SharkCraft command');
+    // --consumer on its own, without the packs verb.
+    expect(refused('shrk doctor --consumer <t>', { t: 'x' })).toContain('loads code from');
+    expect(refused('shrk doctor --consumer=<t>', { t: 'x' })).toContain('loads code from');
+    // A trusted root after `=` in a word with a caller value stays a plain segment.
+    expect(ok('shrk gen x --var dir=<repo>/p/<name>', { repo: '/r', name: 'a' }, new Set(['repo']))).toBe('shrk gen x --var dir=/r/p/a');
+    // A middle `=` is a suffix start too.
+    expect(refused('shrk x k=.<t>/y=z', { t: '.' })).toContain('outside the workspace');
+    // The per-value rule on its own: an absolute value is refused even where the assembled word is relative.
+    expect(refused('shrk x pre<t>', { t: '/etc' })).toContain('the value of <t> is a path outside');
+    // A pack's own absolute or `..` prefix in a word that holds a caller value is refused (use <repo>/… instead).
+    expect(refused('shrk x /tmp/<name>.json', { name: 'a' })).toContain('would make a path outside');
+    expect(refused('shrk gen x ../<name>', { name: 'a' })).toContain('would make a path outside');
+  });
+
+  test('the global value options match the CLI', () => {
+    const src = readFileSync(join(import.meta.dir, '..', '..', '..', 'cli', 'src', 'dispatch', 'global-flags.ts'), 'utf8');
+    const m = /GLOBAL_VALUE_FLAGS[^=]*=\s*new Set\(\[([^\]]*)\]\)/.exec(src);
+    expect(m).not.toBeNull();
+    const flags = new Set([...m![1]!.matchAll(/'([^']+)'/g)].map((x) => `--${x[1]}`));
+    expect(flags).toEqual(new Set(SHRK_GLOBAL_VALUE_OPTIONS));
   });
 
   test('interpolatePipeline passes the project root as trusted, and a caller value after --cwd is refused', () => {

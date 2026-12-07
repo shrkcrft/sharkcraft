@@ -38,12 +38,19 @@ const LAUNCHED = new Set(['shrk', 'sharkcraft']);
  */
 export const SHRK_COMMAND_RUNNING_OPTIONS: ReadonlySet<string> = new Set(['--command']);
 /**
- * SharkCraft options and verbs that load code from the path they are given: `--cwd` (the directory's
- * configuration), `migrate --from` and the `migrate` id (a migration module), `arch --contract` (a contract
- * module). A caller value is never such a path; a trusted value (the project root, `<repo>`) may be.
+ * SharkCraft options and verbs known to load code from the path they are given: `--cwd` (the directory's
+ * configuration), `--from` (a migration module), `--contract` (a contract module), `--consumer` (a consumer's
+ * configuration), `--pack-paths` (pack manifests), and every argument of `migrate` and `packs`. A caller value is
+ * never such a path; a trusted value (the project root, `<repo>`) may be. The list is not complete:
+ * `OUTSIDE_PATH` bounds the rest.
  */
 const SHRK_CODE_PATH_OPTIONS: ReadonlySet<string> = new Set(['--cwd', '--from', '--contract', '--consumer', '--pack-paths']);
 const SHRK_CODE_PATH_VERBS: ReadonlySet<string> = new Set(['migrate', 'packs']);
+/**
+ * SharkCraft's global options that take a value in the next word (the CLI's `GLOBAL_VALUE_FLAGS`; a test
+ * cross-checks the two). Their operand comes before the verb and is not the verb.
+ */
+export const SHRK_GLOBAL_VALUE_OPTIONS: ReadonlySet<string> = new Set(['--cwd', '--compress-type', '--compress-query']);
 /**
  * A caller value that names a path outside the workspace: absolute, home-relative or with a `..` segment. Such a
  * value is refused in every argument of `shrk` and `cd`, so a caller can only name things inside the user's own
@@ -215,7 +222,7 @@ function judgeSimpleCommand(
     let isVerbPosition = false;
     if (isShrk && !verbSeen) {
       if (skipVerbOperand) skipVerbOperand = false;
-      else if (t.text.startsWith('-')) skipVerbOperand = t.keys.length === 0 && SHRK_CODE_PATH_OPTIONS.has(t.text);
+      else if (t.text.startsWith('-')) skipVerbOperand = t.keys.length === 0 && SHRK_GLOBAL_VALUE_OPTIONS.has(t.text);
       else {
         verbSeen = true;
         isVerbPosition = true;
