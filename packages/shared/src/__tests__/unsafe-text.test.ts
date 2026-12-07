@@ -6,7 +6,15 @@ describe('the unsafe text class', () => {
     const unsafe = ['\n', '\t', '\u0000', '\u001b', '\u007f', '\u0085', '\u009b', '\u061c', '\u200b', '\u200d', '\u200e', '\u200f',
       '\u2028', '\u2029', '\u202a', '\u202e', '\u2060', '\u2064', '\u2066', '\u2069', '\ufeff', '\u{e0001}', '\u{e007f}', '\ud800', '\udfff'];
     for (const c of unsafe) expect(hasUnsafeTextChar(`a${c}b`)).toBe(true);
-    for (const t of ['plain text', 'é ü ő', '日本', '\u{1f600}', 'a-b_c.d']) expect(hasUnsafeTextChar(t)).toBe(false);
+    // Every format and default-ignorable character too (soft hyphen, CGJ, Hangul fillers, Mongolian vowel
+    // separator, deprecated format controls, annotation controls, ideographic variation selectors).
+    for (const cp of [0xad, 0x34f, 0x115f, 0x1160, 0x17b4, 0x180e, 0x206a, 0x206f, 0x3164, 0xffa0, 0xfff9, 0xfffb, 0xe0100, 0xe01ef]) {
+      expect(hasUnsafeTextChar(`a${String.fromCodePoint(cp)}b`)).toBe(true);
+    }
+    // Emoji presentation selectors and ordinary text are not unsafe.
+    for (const t of ['plain text', 'é ü ő', '日本', '\u{1f600}', 'a-b_c.d', '\u2764\ufe0f', 'a\u00a0b', '\u3000']) {
+      expect(hasUnsafeTextChar(t)).toBe(false);
+    }
   });
 
   test('escapes each unsafe character, astral ones by code point; keep leaves the listed ones', () => {
