@@ -27,6 +27,8 @@ import {
   setBundleDependencies,
   type BundleDiffFormat,
   type BundleReplaySchedule,
+  plainStoredCommand,
+  printableBundleNextAction,
   setBundleNextAction,
   upsertBundlePlan,
   writeFeatureBundle,
@@ -54,6 +56,7 @@ import {
 } from '../command-registry.ts';
 import { PositionalMode } from '../dispatch/positional-mode.ts';
 import { asJson, header, kv } from '../output/format-output.ts';
+import { callerShellWord, quotePosixArg } from '@shrkcrft/shared';
 
 const SUBCOMMANDS = new Set([
   'create',
@@ -177,7 +180,7 @@ async function bundleShow(args: ParsedArgs): Promise<number> {
   process.stdout.write(kv('risk', bundle.riskLevel) + '\n');
   process.stdout.write(kv('plans', String(bundle.plans.length)) + '\n');
   process.stdout.write(kv('validations', String(bundle.validations.length)) + '\n');
-  process.stdout.write(`Next: ${bundle.nextAction ?? '(none)'}\n`);
+  process.stdout.write(`Next: ${printableBundleNextAction(bundle)}\n`);
   return 0;
 }
 
@@ -273,16 +276,16 @@ function computeNextSafeAction(
   unapplied: readonly string[],
 ): string {
   if (bundle.plans.length === 0) {
-    return `shrk bundle plan ${bundle.id} --all-suggested`;
+    return `shrk bundle plan ${callerShellWord(bundle.id) ?? '"<bundle>"'} --all-suggested`;
   }
   if (intents.length > 0) {
-    return `shrk bundle plan ${bundle.id} --template <id> --var k=v  # fill missing vars`;
+    return `shrk bundle plan ${callerShellWord(bundle.id) ?? '"<bundle>"'} --template <id> --var k=v  # fill missing vars`;
   }
   if (unapplied.length === 0) {
     if (bundle.validations.length === 0) {
-      return `shrk bundle validate ${bundle.id} --all-verifications --report`;
+      return `shrk bundle validate ${callerShellWord(bundle.id) ?? '"<bundle>"'} --all-verifications --report`;
     }
-    return `shrk bundle report ${bundle.id}`;
+    return `shrk bundle report ${callerShellWord(bundle.id) ?? '"<bundle>"'}`;
   }
   // Find the next-unblocked plan: a plan whose dependencies are all applied.
   const appliedSet = new Set(applied);
@@ -297,10 +300,13 @@ function computeNextSafeAction(
     if (!deps || [...deps].every((d) => appliedSet.has(d))) {
       const plan = bundle.plans.find((p) => p.name === name);
       if (!plan) continue;
-      return `shrk apply .sharkcraft/bundles/${bundle.id}/plans/${plan.file} --verify-signature && shrk bundle record-apply ${bundle.id} ${name}`;
+      const planWord = callerShellWord(`.sharkcraft/bundles/${bundle.id}/plans/${plan.file}`);
+      // The apply command is left out when the plan path cannot be one shell word.
+      if (!planWord) return `shrk bundle status ${callerShellWord(bundle.id) ?? '"<bundle>"'}  # the next plan file name cannot be printed as a command`;
+      return `shrk apply ${planWord} --verify-signature && shrk bundle record-apply ${callerShellWord(bundle.id) ?? '"<bundle>"'} ${callerShellWord(name) ?? '"<name>"'}`;
     }
   }
-  return `shrk bundle apply-assist ${bundle.id}  # some plans blocked by deps`;
+  return `shrk bundle apply-assist ${callerShellWord(bundle.id) ?? '"<bundle>"'}  # some plans blocked by deps`;
 }
 
 async function bundleReport(args: ParsedArgs): Promise<number> {
@@ -372,7 +378,14 @@ async function bundleCommands(args: ParsedArgs): Promise<number> {
   const cwd = resolveCwd(args);
   const bundle = loadOrFail(cwd, args.positional[0]);
   if (typeof bundle === 'number') return bundle;
-  for (const c of bundle.commandHints) process.stdout.write(`${c}\n`);
+  // The hints are stored text: only a plain `shrk ...` line is shown.
+  let withheld = 0;
+  for (const c of bundle.commandHints) {
+    const plain = plainStoredCommand(c);
+    if (plain) process.stdout.write(`${plain}\n`);
+    else withheld += 1;
+  }
+  if (withheld > 0) process.stdout.write(`(${withheld} stored hint(s) not shown: not a plain shrk command)\n`);
   return 0;
 }
 
@@ -518,8 +531,8 @@ async function bundlePlan(args: ParsedArgs): Promise<number> {
   );
   const nextAction =
     updated.plans.length > 0
-      ? `shrk bundle apply-assist ${bundle.id}`
-      : `shrk bundle plan ${bundle.id}`;
+      ? `shrk bundle apply-assist ${callerShellWord(bundle.id) ?? '"<bundle>"'}`
+      : `shrk bundle plan ${callerShellWord(bundle.id) ?? '"<bundle>"'}`;
   updated = setBundleNextAction(updated, nextAction);
   writeFeatureBundle(cwd, updated);
 
@@ -579,7 +592,8 @@ async function bundleApplyAssist(args: ParsedArgs): Promise<number> {
       skipped.push(planName);
       continue;
     }
-    commands.push(`shrk apply .sharkcraft/bundles/${bundle.id}/plans/${p.file} --verify-signature`);
+    const planWord = callerShellWord(`.sharkcraft/bundles/${bundle.id}/plans/${p.file}`);
+    if (planWord) commands.push(`shrk apply ${planWord} --verify-signature`);
   }
 
   const validateAfterGroup = flagBool(args, 'validate-after-group');
@@ -665,7 +679,7 @@ function buildApplyAssistScript(
   if (opts.validateFinal) lines.push('# - runs `shrk bundle validate --all-verifications --report` at the end');
   lines.push('# - logs every command + outcome to reports/apply-assist.log');
   lines.push('set -euo pipefail');
-  lines.push(`BUNDLE_ID=${shellEscape(bundle.id)}`);
+  lines.push(`BUNDLE_ID=${quotePosixArg(bundle.id)}`);
   lines.push(`BUNDLE_DIR=".sharkcraft/bundles/$BUNDLE_ID"`);
   lines.push('LOG_FILE="$BUNDLE_DIR/reports/apply-assist.log"');
   lines.push('mkdir -p "$BUNDLE_DIR/reports"');
@@ -692,23 +706,25 @@ function buildApplyAssistScript(
     );
     if (applicable.length === 0) {
       lines.push('');
-      lines.push(`phase "Group ${groupIndex} (${g.id}) — nothing to do"`);
+      lines.push(`phase ${quotePosixArg(`Group ${groupIndex} (${g.id}) — nothing to do`)}`);
       continue;
     }
     lines.push('');
-    lines.push(`phase "Group ${groupIndex} (${g.id}) — ${applicable.length} plan(s)"`);
+    lines.push(`phase ${quotePosixArg(`Group ${groupIndex} (${g.id}) — ${applicable.length} plan(s)`)}`);
     for (const name of applicable) {
       const planFile = planFileByName.get(name)!;
-      const cmd = `shrk apply $BUNDLE_DIR/plans/${shellEscape(planFile)} --verify-signature`;
-      lines.push(`log "About to apply: ${shellEscape(name)} ($cmd)"`);
-      lines.push(`echo "About to apply plan: ${shellEscape(name)}"`);
-      lines.push(`echo "Command: ${cmd}"`);
+      const cmd = `shrk apply $BUNDLE_DIR/plans/${quotePosixArg(planFile)} --verify-signature`;
+      // The text shown (log / echo) is ONE quoted word, so a name or file with shell syntax stays text.
+      const shown = `shrk apply $BUNDLE_DIR/plans/${planFile} --verify-signature`;
+      lines.push(`log ${quotePosixArg(`About to apply: ${name} (${shown})`)}`);
+      lines.push(`echo ${quotePosixArg(`About to apply plan: ${name}`)}`);
+      lines.push(`echo ${quotePosixArg(`Command: ${shown}`)}`);
       lines.push('read -p "Continue? (yes/no) " ans');
       lines.push('if [ "$ans" != "yes" ]; then log "SKIPPED ${name}"; echo "Skipped."; exit 1; fi');
-      lines.push(`echo "+ ${cmd}"`);
+      lines.push(`echo ${quotePosixArg(`+ ${shown}`)}`);
       lines.push(`${cmd} 2>&1 | tee -a "$LOG_FILE"`);
-      lines.push(`shrk bundle record-apply $BUNDLE_ID ${shellEscape(name)} --note "via apply-assist.sh"`);
-      lines.push(`log "APPLIED ${shellEscape(name)}"`);
+      lines.push(`shrk bundle record-apply $BUNDLE_ID ${quotePosixArg(name)} --note "via apply-assist.sh"`);
+      lines.push(`log ${quotePosixArg(`APPLIED ${name}`)}`);
     }
     if (opts.validateAfterGroup) {
       lines.push('');
@@ -725,11 +741,6 @@ function buildApplyAssistScript(
   lines.push('log "Apply-assist completed cleanly."');
   lines.push('echo "Done."');
   return lines.join('\n') + '\n';
-}
-
-function shellEscape(s: string): string {
-  // Conservative: wrap in single quotes and escape embedded single quotes.
-  return `'${s.replace(/'/g, `'\\''`)}'`;
 }
 
 async function bundleValidate(args: ParsedArgs): Promise<number> {
@@ -1113,7 +1124,10 @@ async function bundleReview(args: ParsedArgs): Promise<number> {
     missingValidations: bundle.validations.length === 0,
     humanApprovalGates: bundle.plans
       .filter((p) => p.status !== 'applied' && p.status !== 'intent')
-      .map((p) => `shrk apply .sharkcraft/bundles/${bundle.id}/plans/${p.file} --verify-signature`),
+      .flatMap((p) => {
+        const planWord = callerShellWord(`.sharkcraft/bundles/${bundle.id}/plans/${p.file}`);
+        return planWord ? [`shrk apply ${planWord} --verify-signature`] : [];
+      }),
   };
   if (flagBool(args, 'json')) {
     process.stdout.write(asJson(review) + '\n');
@@ -1134,7 +1148,7 @@ async function bundleReview(args: ParsedArgs): Promise<number> {
   }
   if (review.missingValidations) {
     process.stdout.write('\n! No validations have been run yet. Run:\n');
-    process.stdout.write(`    shrk bundle validate ${bundle.id} --all-verifications --report\n`);
+    process.stdout.write(`    shrk bundle validate ${callerShellWord(bundle.id) ?? '"<bundle>"'} --all-verifications --report\n`);
   }
   if (review.humanApprovalGates.length > 0) {
     process.stdout.write('\nHuman approval gates:\n');

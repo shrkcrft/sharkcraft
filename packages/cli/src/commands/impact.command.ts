@@ -45,6 +45,7 @@ import { ExitCode } from '../exit-codes.ts';
 import { ALLOW_EMPTY_FLAG, allowEmptyValve } from '../gates/allow-empty.ts';
 import { settleVerdict } from '../gates/settle-verdict.ts';
 import { verdictLine } from '../gates/verdict-line.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 function collectFiles(
   args: ParsedArgs,
@@ -620,8 +621,8 @@ export const impactCommand: ICommandHandler = {
             }
           }
           process.stdout.write('\nNext commands:\n');
-          process.stdout.write(`  shrk trace --symbol ${symbolFlag}\n`);
-          process.stdout.write(`  shrk search "${symbolFlag}"\n`);
+          process.stdout.write(`  shrk trace --symbol ${callerShellWord(symbolFlag) ?? '"<symbol>"'}\n`);
+          process.stdout.write(`  shrk search ${callerShellWord(symbolFlag) ?? '"<query>"'}\n`);
         }
         return 1;
       }
@@ -636,7 +637,7 @@ export const impactCommand: ICommandHandler = {
           }
           process.stdout.write('\nNext commands:\n');
           process.stdout.write(`  shrk impact <file>\n`);
-          process.stdout.write(`  shrk trace --symbol ${symbolFlag}\n`);
+          process.stdout.write(`  shrk trace --symbol ${callerShellWord(symbolFlag) ?? '"<symbol>"'}\n`);
         }
         return 1;
       }

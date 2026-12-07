@@ -5,8 +5,8 @@ import { buildTaskPacket } from './task-packet.ts';
 import { compareQualityBaseline } from './quality-baseline.ts';
 import { listConstructs, loadConstructs } from './construct-registry.ts';
 import { listPlaybooks, loadPlaybooks, recommendPlaybooks } from './playbook-registry.ts';
-import { scanDevSession } from './dev-session.ts';
-import { readFeatureBundle } from './feature-bundle.ts';
+import { devNextCommand, scanDevSession } from './dev-session.ts';
+import { printableBundleNextAction, readFeatureBundle } from './feature-bundle.ts';
 import { buildTaskRiskReport, type ITaskRiskReport } from './task-risk.ts';
 import type { ISharkcraftInspection } from './sharkcraft-inspector.ts';
 
@@ -372,7 +372,7 @@ async function bundleHandoffSection(
   lines.push(`- **Risk:** ${b.riskLevel}`);
   lines.push(`- **Plans:** ${b.plans.length}`);
   lines.push(`- **Validations:** ${b.validations.length}`);
-  lines.push(`- **Next:** ${b.nextAction ?? '(none)'}`);
+  lines.push(`- **Next:** ${printableBundleNextAction(b)}`);
   return section('bundle', 'Bundle handoff', lines.join('\n'));
 }
 
@@ -389,7 +389,8 @@ async function sessionHandoffSection(
   lines.push(`- **Phase:** ${state?.phase ?? '(legacy)'}`);
   lines.push(`- **Plans:** ${state?.plans.length ?? 0}`);
   lines.push(`- **Applied:** ${state?.appliedPlans.length ?? 0}`);
-  if (state?.nextAction) lines.push(`- **Next:** \`${state.nextAction}\``);
+  const nextCommand = devNextCommand(load);
+  if (nextCommand) lines.push(`- **Next:** \`${nextCommand}\``);
   return section('session', 'Session handoff', lines.join('\n'));
 }
 

@@ -21,6 +21,7 @@ import { uncertaintyReportFromSummary, type IUncertaintyReport } from './uncerta
 import { buildUncertaintySummary } from './uncertainty.ts';
 import { buildTaskPacket } from './task-packet.ts';
 import type { ISharkcraftInspection } from './sharkcraft-inspector.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 export const UNIVERSAL_SEARCH_SCHEMA = 'sharkcraft.universal-search/v2';
 
@@ -161,7 +162,7 @@ export async function buildUniversalSearch(
           k.source?.loader === 'pack' ? 'pack' : 'local',
           undefined,
           s,
-          `shrk knowledge get ${k.id}`,
+          `shrk knowledge get ${callerShellWord(k.id) ?? '"<id>"'}`,
           k.summary?.slice(0, 120),
         ),
       );
@@ -180,7 +181,7 @@ export async function buildUniversalSearch(
           c.source === 'pack' ? 'pack' : 'local',
           c.packageName,
           s,
-          `shrk conventions get ${c.convention.id}`,
+          `shrk conventions get ${callerShellWord(c.convention.id) ?? '"<id>"'}`,
         ),
       );
     }
@@ -198,7 +199,7 @@ export async function buildUniversalSearch(
           h.source === 'pack' ? 'pack' : 'local',
           h.packageName,
           s,
-          `shrk helper plan ${h.helper.id}`,
+          `shrk helper plan ${callerShellWord(h.helper.id) ?? '"<id>"'}`,
         ),
       );
     }
@@ -323,7 +324,7 @@ export async function buildUniversalSearch(
 
   // Uncertainty.
   const packet = buildTaskPacket(inspection, q);
-  const uncertainty = uncertaintyReportFromSummary(buildUncertaintySummary(packet), `shrk search "${q}"`);
+  const uncertainty = uncertaintyReportFromSummary(buildUncertaintySummary(packet), `shrk search ${callerShellWord(q) ?? '"<query>"'}`);
 
   const totalHits =
     sections.bestActions.length +
@@ -334,10 +335,10 @@ export async function buildUniversalSearch(
   const nextSuggestions: string[] = [];
   if (totalHits === 0) {
     nextSuggestions.push(
-      `shrk coverage scaffolds --task "${q}"`,
+      `shrk coverage scaffolds --task ${callerShellWord(q) ?? '"<query>"'}`,
       `shrk feedback ingest <file>`,
-      `shrk why <id> --for-task "${q}"`,
-      `shrk commands search "${q}"`,
+      `shrk why <id> --for-task ${callerShellWord(q) ?? '"<query>"'}`,
+      `shrk commands search ${callerShellWord(q) ?? '"<query>"'}`,
     );
   }
 

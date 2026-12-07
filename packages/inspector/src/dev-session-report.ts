@@ -1,6 +1,7 @@
 import {
   DevSessionPhase,
   DevSessionPlanStatus,
+  devNextCommand,
   type IDevSessionLoad,
   type IDevSessionState,
 } from './dev-session.ts';
@@ -195,8 +196,8 @@ export function renderDevSessionFinalReport(
   lines.push('');
   if (options.nextActionLine) {
     lines.push(`- ${options.nextActionLine}`);
-  } else if (state?.nextAction) {
-    lines.push(`- ${state.nextAction}`);
+  } else if (devNextCommand(load)) {
+    lines.push(`- ${devNextCommand(load)}`);
   } else {
     lines.push('_None._');
   }

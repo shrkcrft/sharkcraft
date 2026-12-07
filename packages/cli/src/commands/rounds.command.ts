@@ -29,6 +29,7 @@ import {
 } from '../command-registry.ts';
 import { PositionalMode } from '../dispatch/positional-mode.ts';
 import { asJson, header } from '../output/format-output.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 function collectCommandsFromCatalog(): IRoundCommandEntry[] {
   return COMMAND_CATALOG.map((e) => ({
@@ -192,7 +193,7 @@ export const diffRoundsCommand: ICommandHandler = {
         );
       } else {
         process.stderr.write(
-          `No snapshot found for round "${missing}". Capture it with \`shrk rounds capture --id ${missing}\`.\n`,
+          `No snapshot found for round "${missing}". Capture it with \`shrk rounds capture --id ${callerShellWord(missing) ?? '"<id>"'}\`.\n`,
         );
       }
       return 1;

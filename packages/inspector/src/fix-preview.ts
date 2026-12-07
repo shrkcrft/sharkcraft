@@ -18,6 +18,7 @@ import {
   diagnoseActionHints,
   type IActionHintQualityIssue,
 } from './action-hint-diagnostics.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 import { KnowledgeSourceFormat } from '@shrkcrft/knowledge';
 import {
   buildKnowledgeStaleReport,
@@ -164,8 +165,8 @@ function buildActionHintFix(issue: IActionHintQualityIssue): IFixPreviewSuggesti
     title: `Action hints stub for "${issue.entryId}"`,
     description: `${issue.code}: ${issue.message}`,
     nextCommands: [
-      `shrk knowledge get ${issue.entryId}`,
-      `shrk fix preview --action-hints --target ${issue.entryId} --write-preview`,
+      `shrk knowledge get ${callerShellWord(issue.entryId) ?? '"<id>"'}`,
+      ...(callerShellWord(issue.entryId) ? [`shrk fix preview --action-hints --target ${callerShellWord(issue.entryId)} --write-preview`] : []),
     ],
     draftBody,
     previewFileName: `action-hints-${slug(issue.entryId)}.preview.md`,
@@ -240,9 +241,9 @@ function buildKnowledgeStaleFix(
     title: `${what} ${c.entryId} → ${target}`,
     description: notAutoFixable !== undefined ? `${c.message} — ${notAutoFixable}.` : c.message,
     nextCommands: [
-      `shrk knowledge references ${c.entryId}`,
+      `shrk knowledge references ${callerShellWord(c.entryId) ?? '"<id>"'}`,
       ...(renameCommand !== undefined ? [renameCommand] : []),
-      `shrk fix preview --knowledge-stale --target ${c.entryId}`,
+      `shrk fix preview --knowledge-stale --target ${callerShellWord(c.entryId) ?? '"<id>"'}`,
       ...(applyCommand !== undefined ? [applyCommand] : []),
     ],
     ...(c.suggestion ? { draftBody: `// suggestion: ${c.suggestion}` } : {}),
@@ -297,11 +298,11 @@ export function buildFixPreview(
           title: `Template drift ${e.templateId} — ${i.code}`,
           description: i.message,
           nextCommands: [
-            `shrk templates get ${e.templateId}`,
+            `shrk templates get ${callerShellWord(e.templateId) ?? '"<id>"'}`,
             `shrk paths list`,
             // `--target <id>`: `fix` takes no positional, so `--template-drift <id>`
             // read the id as the flag's value and previewed every kind (F4).
-            `shrk fix preview --template-drift --target ${e.templateId} --write-preview`,
+            ...(callerShellWord(e.templateId) ? [`shrk fix preview --template-drift --target ${callerShellWord(e.templateId)} --write-preview`] : []),
           ],
           ...(i.suggestedFix ? { draftBody: `// suggestion: ${i.suggestedFix}` } : {}),
           previewFileName: `template-drift-${slug(e.templateId)}-${i.code}.preview.md`,

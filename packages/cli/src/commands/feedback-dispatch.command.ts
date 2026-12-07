@@ -8,6 +8,7 @@
  * `ingest`).
  */
 import type { ICommandHandler, ParsedArgs } from '../command-registry.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 import { PositionalMode } from '../dispatch/positional-mode.ts';
 import {
   feedbackActionsCommand,
@@ -97,7 +98,7 @@ export const feedbackCommand: ICommandHandler = {
         const closest = known.find((k) => k === verb || k.startsWith(verb + ' '));
         if (closest) {
           process.stderr.write(`Unknown subcommand: feedback ${verb}\n`);
-          process.stderr.write(`Did you mean: shrk feedback ${closest}?\n`);
+          process.stderr.write(`Did you mean: shrk feedback ${callerShellWord(closest) ?? '"<id>"'}?\n`);
           return 2;
         }
         if (verb === 'list') {

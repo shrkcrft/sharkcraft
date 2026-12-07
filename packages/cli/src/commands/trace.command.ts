@@ -29,6 +29,7 @@ import {
 } from '../command-registry.ts';
 import { PositionalMode } from '../dispatch/positional-mode.ts';
 import { asJson, header, kv } from '../output/format-output.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 function describeMatch(m: IQueryMatch): string {
   return `${m.kind.padEnd(12)} ${m.id}${m.label && m.label !== m.id ? ` — ${m.label}` : ''} [${m.score.toFixed(0)}]`;
@@ -154,7 +155,7 @@ export const traceCommand: ICommandHandler = {
           }
         }
         process.stdout.write('\nNext commands:\n');
-        process.stdout.write(`  shrk search "${symbol}"\n`);
+        process.stdout.write(`  shrk search ${callerShellWord(symbol) ?? '"<query>"'}\n`);
         return 1;
       }
       for (const m of symReport.exactMatches) {
@@ -163,8 +164,8 @@ export const traceCommand: ICommandHandler = {
       if (symReport.primaryFile) {
         process.stdout.write(`\nPrimary file: ${symReport.primaryFile}\n`);
         process.stdout.write(`\nNext commands:\n`);
-        process.stdout.write(`  shrk impact --symbol ${symbol}\n`);
-        process.stdout.write(`  shrk impact ${symReport.primaryFile}\n`);
+        process.stdout.write(`  shrk impact --symbol ${callerShellWord(symbol) ?? '"<symbol>"'}\n`);
+        process.stdout.write(`  shrk impact ${callerShellWord(symReport.primaryFile) ?? '"<path>"'}\n`);
       } else {
         process.stdout.write(`\nAmbiguous — ${symReport.exactMatches.length} exact matches.\n`);
       }
@@ -215,7 +216,7 @@ export const traceCommand: ICommandHandler = {
       // literal from a query and must not auto-route. Point the agent at the
       // exact-literal tracer (`trace literal`) so a no-match here isn't a dead end.
       process.stderr.write(
-        `hint: to trace an exact string literal across files, use: shrk trace literal "${query}"\n`,
+        `hint: to trace an exact string literal across files, use: shrk trace literal ${callerShellWord(query) ?? '"<query>"'}\n`,
       );
       return 1;
     }
@@ -234,25 +235,25 @@ export const traceCommand: ICommandHandler = {
       const best = resolution.bestMatch;
       process.stdout.write('\nFollow-up commands:\n');
       if (best.kind === QueryMatchKind.Construct) {
-        process.stdout.write(`  shrk constructs trace ${best.id} --deep\n`);
-        process.stdout.write(`  shrk constructs impact ${best.id} --json\n`);
+        process.stdout.write(`  shrk constructs trace ${callerShellWord(best.id) ?? '"<id>"'} --deep\n`);
+        process.stdout.write(`  shrk constructs impact ${callerShellWord(best.id) ?? '"<id>"'} --json\n`);
       } else if (best.kind === QueryMatchKind.File) {
-        process.stdout.write(`  shrk impact ${best.id}\n`);
+        process.stdout.write(`  shrk impact ${callerShellWord(best.id) ?? '"<id>"'}\n`);
       } else if (best.kind === QueryMatchKind.Knowledge) {
-        process.stdout.write(`  shrk knowledge get ${best.id}\n`);
+        process.stdout.write(`  shrk knowledge get ${callerShellWord(best.id) ?? '"<id>"'}\n`);
       } else if (best.kind === QueryMatchKind.Template) {
-        process.stdout.write(`  shrk templates get ${best.id}\n`);
-        process.stdout.write(`  shrk templates preview ${best.id}\n`);
+        process.stdout.write(`  shrk templates get ${callerShellWord(best.id) ?? '"<id>"'}\n`);
+        process.stdout.write(`  shrk templates preview ${callerShellWord(best.id) ?? '"<id>"'}\n`);
       } else if (best.kind === QueryMatchKind.Helper) {
-        process.stdout.write(`  shrk helper get ${best.id}\n`);
-        process.stdout.write(`  shrk helper plan ${best.id} --json\n`);
+        process.stdout.write(`  shrk helper get ${callerShellWord(best.id) ?? '"<id>"'}\n`);
+        process.stdout.write(`  shrk helper plan ${callerShellWord(best.id) ?? '"<id>"'} --json\n`);
       } else if (best.kind === QueryMatchKind.Playbook) {
-        process.stdout.write(`  shrk playbooks get ${best.id}\n`);
-        process.stdout.write(`  shrk playbooks runbook ${best.id}\n`);
+        process.stdout.write(`  shrk playbooks get ${callerShellWord(best.id) ?? '"<id>"'}\n`);
+        process.stdout.write(`  shrk playbooks runbook ${callerShellWord(best.id) ?? '"<id>"'}\n`);
       } else if (best.kind === QueryMatchKind.Policy) {
-        process.stdout.write(`  shrk policy get ${best.id}\n`);
+        process.stdout.write(`  shrk policy get ${callerShellWord(best.id) ?? '"<id>"'}\n`);
       } else if (best.kind === QueryMatchKind.Command) {
-        process.stdout.write(`  shrk help ${best.id}\n`);
+        process.stdout.write(`  shrk help ${callerShellWord(best.id) ?? '"<id>"'}\n`);
       }
     }
     return 0;

@@ -11,6 +11,7 @@ import {
   suggestCommands,
   type ICommandEntryLike,
 } from '@shrkcrft/inspector';
+import { callerShellWord } from '@shrkcrft/shared';
 import { COMMAND_CATALOG_EXPORT } from './command-catalog.tool.ts';
 import type { IToolDefinition } from '../server/tool-definition.ts';
 
@@ -63,7 +64,7 @@ export const suggestCommandsTool: IToolDefinition = {
     });
     return {
       // `commands suggest` was pruned; `commands search` is the CLI verb.
-      text: next(`shrk commands search "${query}"`),
+      text: next(`shrk commands search ${callerShellWord(query) ?? '"<query>"'}`),
       data: annotateSuggestResult(result),
     };
   },
@@ -86,7 +87,9 @@ function annotateSuggestResult(result: ReturnType<typeof suggestCommands>): unkn
       ...s,
       tier,
       gatedDefault: tier === 'experimental',
-      ...(tier === 'experimental' ? { enableHint: `shrk surface enable ${s.command} --write` } : {}),
+      ...(tier === 'experimental' && callerShellWord(s.command ?? '')
+        ? { enableHint: `shrk surface enable ${callerShellWord(s.command ?? '')} --write` }
+        : {}),
     };
   });
   return {
@@ -119,7 +122,7 @@ export const searchCommandsTool: IToolDefinition = {
     if (mcpSafeOnly) filtered = filtered.filter((c) => c.mcpAvailable);
     if (category) filtered = filtered.filter((c) => c.category === category);
     return {
-      text: next(`shrk commands search "${query}"`),
+      text: next(`shrk commands search ${callerShellWord(query) ?? '"<query>"'}`),
       data: {
         schema: 'sharkcraft.command-search/v1',
         query,
@@ -138,6 +141,6 @@ export const explainCommandTool: IToolDefinition = {
     const query = String(input.query ?? '');
     const report = explainCommand(COMMAND_CATALOG, query);
     // `commands explain` was pruned; `help <cmd>` prints the command's own usage.
-    return { text: next(`shrk help ${query}`), data: report };
+    return { text: next(`shrk help ${callerShellWord(query) ?? '"<query>"'}`), data: report };
   },
 };

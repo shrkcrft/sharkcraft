@@ -7,6 +7,7 @@
  */
 import { resolveFuzzyImpact, warmConstructCache } from '@shrkcrft/inspector';
 import type { IToolDefinition } from '../server/tool-definition.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 function nextHint(cmd: string): string {
   return `Next: \`${cmd}\` (CLI is the only write path).`;
@@ -40,7 +41,7 @@ export const getFuzzyImpactReportTool: IToolDefinition = {
       resolveOnly,
     });
     return {
-      text: nextHint(`shrk impact ${query}${resolveOnly ? ' --resolve-only' : ''}`),
+      text: nextHint(`shrk impact ${callerShellWord(query) ?? '"<query>"'}${resolveOnly ? ' --resolve-only' : ''}`),
       data: resolution,
     };
   },

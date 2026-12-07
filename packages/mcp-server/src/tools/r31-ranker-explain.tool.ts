@@ -7,12 +7,14 @@
  * Both are read-only. No writes; the CLI is the only write path.
  */
 import { explainRankerDecision, type IRankerExplainRequest } from '@shrkcrft/inspector';
+import { callerShellWord } from '@shrkcrft/shared';
 import type { IToolDefinition } from '../server/tool-definition.ts';
 
 function nextHint(id: string, task: string | undefined, whyNot: boolean): string {
   const cmd = whyNot ? 'why-not' : 'why';
-  const t = task ? ` --for-task "${task}"` : '';
-  return `Next: \`shrk ${cmd} ${id}${t}\` (CLI is the only write path).`;
+  const word = task ? callerShellWord(task) : null;
+  const t = task ? ` --for-task ${word ?? '"<task>"'}` : '';
+  return `Next: \`shrk ${cmd} ${callerShellWord(id) ?? '"<id>"'}${t}\` (CLI is the only write path).`;
 }
 
 const REQUEST_SCHEMA = {

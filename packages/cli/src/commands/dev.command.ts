@@ -19,6 +19,7 @@ import {
   listDevSessionsDetailed,
   parseDurationToMs,
   recordAppliedPlan,
+  devNextCommand,
   recordReportFile,
   recordValidation,
   recomputePhase,
@@ -56,6 +57,7 @@ import { PositionalMode } from '../dispatch/positional-mode.ts';
 import { asJson, header, kv } from '../output/format-output.ts';
 import { printError } from '../output/print-error.ts';
 import { runValidationLoop } from '../validation/run-validation-loop.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 const SUBCOMMANDS = new Set([
   'start',
@@ -193,7 +195,10 @@ async function startSession(args: ParsedArgs): Promise<number> {
         phase: state.phase,
         selectedPipeline: state.selectedPipeline,
         selectedTemplates: state.selectedTemplates,
-        nextAction: state.nextAction,
+        nextAction: (() => {
+          const fresh = scanDevSession(cwd, id);
+          return (fresh && devNextCommand(fresh)) ?? state.nextAction;
+        })(),
         briefFile: briefFile ?? null,
         files,
       }) + '\n',
@@ -246,10 +251,12 @@ async function startSession(args: ParsedArgs): Promise<number> {
     process.stdout.write(`\nBrief: ${briefFile} (--brief was set)\n`);
   } else {
     process.stdout.write(
-      `\nTip: run \`shrk brief "${task}" --session ${id} --output .sharkcraft/sessions/${id}/brief.md\` to add a brief.\n`,
+      `\nTip: run \`shrk brief ${callerShellWord(task) ?? '"<task>"'} --session ${callerShellWord(id) ?? '"<session>"'} --output .sharkcraft/sessions/${callerShellWord(id) ?? '"<session>"'}/brief.md\` to add a brief.\n`,
     );
   }
-  process.stdout.write(`\nNext: ${state.nextAction}\n`);
+  // One source: the recomputed command, as `dev list` and the reports print it.
+  const freshLoad = scanDevSession(cwd, id);
+  process.stdout.write(`\nNext: ${(freshLoad && devNextCommand(freshLoad)) ?? state.nextAction}\n`);
   return 0;
 }
 
@@ -270,7 +277,7 @@ function buildNextStepsMarkdown(
   if (packet.suggestedGen) {
     lines.push(`1. Generate plan(s) for template \`${packet.suggestedGen.templateId}\`:`);
     lines.push('   ```');
-    lines.push(`   shrk dev plan ${id} --template ${packet.suggestedGen.templateId} --name <name>` +
+    lines.push(`   shrk dev plan ${callerShellWord(id) ?? '"<session>"'} --template ${callerShellWord(packet.suggestedGen.templateId) ?? '"<id>"'} --name <name>` +
       (packet.suggestedGen.requiredVariables.length > 0
         ? ' ' + packet.suggestedGen.requiredVariables.map((v) => `--var ${v}=<${v}>`).join(' ')
         : ''));
@@ -278,20 +285,24 @@ function buildNextStepsMarkdown(
   } else {
     lines.push(`1. No obvious generation template — keep reviewing context:`);
     lines.push('   ```');
-    lines.push(`   shrk dev continue ${id}`);
+    lines.push(`   shrk dev continue ${callerShellWord(id) ?? '"<session>"'}`);
     lines.push('   ```');
   }
   lines.push(`2. After plans are saved + reviewed, apply them (human approval required):`);
-  lines.push('   ```');
-  lines.push(`   shrk apply .sharkcraft/sessions/${id}/plans/<plan>.json --verify-signature`);
-  lines.push('   ```');
+  if (callerShellWord(id)) {
+    lines.push('   ```');
+    lines.push(`   shrk apply .sharkcraft/sessions/${callerShellWord(id)}/plans/<plan>.json --verify-signature`);
+    lines.push('   ```');
+  } else {
+    lines.push('   (no apply command is printed: the session id cannot be one shell word)');
+  }
   lines.push(`3. Validate the changes:`);
   lines.push('   ```');
-  lines.push(`   shrk dev validate ${id}`);
+  lines.push(`   shrk dev validate ${callerShellWord(id) ?? '"<session>"'}`);
   lines.push('   ```');
   lines.push(`4. Generate the audit-trail report:`);
   lines.push('   ```');
-  lines.push(`   shrk dev report ${id}`);
+  lines.push(`   shrk dev report ${callerShellWord(id) ?? '"<session>"'}`);
   lines.push('   ```');
   lines.push('');
   if (packet.forbiddenActions.length > 0) {
@@ -325,7 +336,7 @@ async function planSession(args: ParsedArgs): Promise<number> {
   if (!load.state) {
     process.stderr.write(
       `Session ${load.id} has no session.json (legacy session). ` +
-        `Use shrk dev status ${load.id} / shrk dev report ${load.id} for legacy sessions.\n`,
+        `Use shrk dev status ${callerShellWord(load.id) ?? '"<session>"'} / shrk dev report ${callerShellWord(load.id) ?? '"<session>"'} for legacy sessions.\n`,
     );
     return 1;
   }
@@ -374,7 +385,7 @@ async function planSession(args: ParsedArgs): Promise<number> {
   } else {
     process.stderr.write(
       `No template suggested for this task and --template was not provided.\n` +
-        `Try: shrk dev plan ${load.id} --template <id> --name <name>\n`,
+        `Try: shrk dev plan ${callerShellWord(load.id) ?? '"<session>"'} --template <id> --name <name>\n`,
     );
     return 1;
   }
@@ -600,7 +611,7 @@ function buildPlanIntentMarkdown(
   lines.push('');
   lines.push('```');
   lines.push(
-    `shrk dev plan ${sessionId} --template ${template.id} --name ${target.planName} ` +
+    `shrk dev plan ${callerShellWord(sessionId) ?? '"<session>"'} --template ${callerShellWord(template.id) ?? '"<id>"'} --name ${callerShellWord(target.planName) ?? '"<name>"'} ` +
       missing.map((m) => `--var ${m}=<value>`).join(' '),
   );
   lines.push('```');
@@ -608,7 +619,7 @@ function buildPlanIntentMarkdown(
   lines.push('## Inspect the template');
   lines.push('');
   lines.push('```');
-  lines.push(`shrk templates vars ${template.id}`);
+  lines.push(`shrk templates vars ${callerShellWord(template.id) ?? '"<id>"'}`);
   lines.push('```');
   return lines.join('\n') + '\n';
 }
@@ -940,7 +951,7 @@ function reportSession(args: ParsedArgs): number {
     state = setDevSessionPhase(state, DevSessionPhase.Completed);
     // `shrk session show` never existed; a completed session's next action is
     // its reports — the same answer the inspector's computeDevNextAction gives.
-    state = setDevNextAction(state, `shrk dev reports ${load.id}`);
+    state = setDevNextAction(state, `shrk dev reports ${callerShellWord(load.id) ?? '"<session>"'}`);
     writeDevSessionState(cwd, state);
   }
 
@@ -1325,7 +1336,7 @@ async function openCmd(args: ParsedArgs): Promise<number> {
   }
   if (flagBool(args, 'html')) {
     const html = renderDevSessionHtml(load, {
-      nextActionLine: load.state?.nextAction ?? undefined,
+      nextActionLine: devNextCommand(load) ?? undefined,
     });
     const out = nodePath.join(load.dir, 'final-report.html');
     writeFileSync(out, html, 'utf8');
@@ -1359,8 +1370,9 @@ async function openCmd(args: ParsedArgs): Promise<number> {
   process.stdout.write(`  state:         ${nodePath.join(load.dir, 'session.json')}\n`);
   process.stdout.write(`  plans/:        ${nodePath.join(load.dir, 'plans')}\n`);
   process.stdout.write(`  reports/:      ${nodePath.join(load.dir, 'reports')}\n`);
-  if (load.state?.nextAction) {
-    process.stdout.write(`\n  next:          ${load.state.nextAction}\n`);
+  const nextCommand = devNextCommand(load);
+  if (nextCommand) {
+    process.stdout.write(`\n  next:          ${nextCommand}\n`);
   }
   return 0;
 }
@@ -1499,23 +1511,25 @@ function commandsCmd(args: ParsedArgs): number {
     process.stderr.write(`No session "${id}".\n`);
     return 1;
   }
-  const plansRel = `.sharkcraft/sessions/${id}/plans`;
+  const idWord = callerShellWord(id);
+  const plansRel = idWord ? `.sharkcraft/sessions/${idWord}/plans` : null;
   const reportsRel = `.sharkcraft/sessions/${id}/reports`;
   const commands = {
-    plan: `shrk dev plan ${id} --template <id> --name <name> [--var k=v ...]`,
-    review: `shrk dev plan ${id}  # (re-running plan auto-reviews)`,
-    apply: `shrk apply ${plansRel}/<plan>.json --verify-signature`,
-    applyWithSession: `shrk apply ${plansRel}/<plan>.json --session ${id} --verify-signature`,
-    validate: `shrk dev validate ${id}`,
-    validateWithReport: `shrk apply ${plansRel}/<plan>.json --validate --report`,
-    report: `shrk dev report ${id}`,
-    diff: `shrk dev diff <otherSessionId> ${id}`,
-    open: `shrk dev open ${id}`,
-    plans: `shrk dev plans ${id}`,
-    reports: `shrk dev reports ${id}`,
+    plan: `shrk dev plan ${callerShellWord(id) ?? '"<session>"'} --template <id> --name <name> [--var k=v ...]`,
+    review: `shrk dev plan ${callerShellWord(id) ?? '"<session>"'}  # (re-running plan auto-reviews)`,
+    // the apply commands are left out when the session id cannot be one shell word
+    ...(plansRel ? { apply: `shrk apply ${plansRel}/<plan>.json --verify-signature` } : {}),
+    ...(plansRel ? { applyWithSession: `shrk apply ${plansRel}/<plan>.json --session ${idWord} --verify-signature` } : {}),
+    validate: `shrk dev validate ${callerShellWord(id) ?? '"<session>"'}`,
+    ...(plansRel ? { validateWithReport: `shrk apply ${plansRel}/<plan>.json --validate --report` } : {}),
+    report: `shrk dev report ${callerShellWord(id) ?? '"<session>"'}`,
+    diff: `shrk dev diff <otherSessionId> ${callerShellWord(id) ?? '"<session>"'}`,
+    open: `shrk dev open ${callerShellWord(id) ?? '"<session>"'}`,
+    plans: `shrk dev plans ${callerShellWord(id) ?? '"<session>"'}`,
+    reports: `shrk dev reports ${callerShellWord(id) ?? '"<session>"'}`,
   };
   if (flagBool(args, 'json')) {
-    process.stdout.write(asJson({ id, commands, plansDir: plansRel, reportsDir: reportsRel }) + '\n');
+    process.stdout.write(asJson({ id, commands, plansDir: `.sharkcraft/sessions/${id}/plans`, reportsDir: reportsRel }) + '\n');
     return 0;
   }
   process.stdout.write(header(`Dev commands: ${id}`));

@@ -39,6 +39,7 @@ import {
 } from '../command-registry.ts';
 import { asJson, header, kv } from '../output/format-output.ts';
 import { writeRejectedEntriesNote } from '../output/rejected-entries-note.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 function compact(p: IPreset): Record<string, unknown> {
   return {
@@ -410,7 +411,9 @@ export const presetsPreviewCommand: ICommandHandler = {
       process.stdout.write('\nReferenced assets (resolved against current inspection):\n');
       describeReferences(references);
     }
-    process.stdout.write('\nRe-run with `shrk presets apply ' + id + ' --write` to write.\n');
+    // An id that cannot be one shell word leaves the writing command out.
+    const idWord = callerShellWord(id);
+    if (idWord) process.stdout.write('\nRe-run with `shrk presets apply ' + idWord + ' --write` to write.\n');
     return 0;
   },
 };
@@ -560,7 +563,7 @@ export const presetsDoctorCommand: ICommandHandler = {
     }
     const conforms = missing.length === 0 && references.totalMissing === 0 && resolved.issues.length === 0;
     process.stdout.write(
-      `\nVerdict: ${conforms ? 'matches ✓' : `not conforming — run \`shrk presets patch ${preset.id} --write\``}\n`,
+      `\nVerdict: ${conforms ? 'matches ✓' : `not conforming${callerShellWord(preset.id) ? ` — run \`shrk presets patch ${callerShellWord(preset.id)} --write\`` : ''}`}\n`,
     );
     return conforms ? 0 : 1;
   },
@@ -675,7 +678,9 @@ export const presetsDiffCommand: ICommandHandler = {
     process.stdout.write(
       conforms
         ? 'Verdict: repo matches preset ✓\n'
-        : `Verdict: run \`shrk presets patch ${id} --write\` to write the missing pieces.\n`,
+        : callerShellWord(id)
+          ? `Verdict: run \`shrk presets patch ${callerShellWord(id)} --write\` to write the missing pieces.\n`
+          : 'Verdict: the repo does not match the preset.\n',
     );
     return conforms ? 0 : 1;
   },

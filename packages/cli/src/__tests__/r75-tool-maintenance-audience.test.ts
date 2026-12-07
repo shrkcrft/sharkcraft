@@ -203,7 +203,7 @@ describe('outside SharkCraft\'s repository: gated through the surface gate (exit
         const run = await runInProcess(['--cwd', fx, ...argv]);
         expect(run.code).toBe(SURFACE_NOT_ENABLED_EXIT_CODE);
         const reason = `\`${label}\` maintains SharkCraft itself and does not apply to this repository — this is not a check failure.`;
-        const remedy = `shrk surface enable "${label}" --write`;
+        const remedy = `shrk surface enable '${label}' --write`;
         if (argv.includes('--json')) {
           // Round 11 docs review (intentional): under `--json` the refusal is the
           // documented machine body on STDOUT — schema + reasonCode — and stderr
@@ -280,7 +280,7 @@ describe('outside SharkCraft\'s repository: gated through the surface gate (exit
       expect(explain.code).toBe(0);
       expect(explain.out).toMatch(/source\s+tool-maintenance/);
       expect(explain.out).toContain('maintains SharkCraft itself; does not apply to this repository');
-      expect(explain.out).toContain('shrk surface enable "release readiness" --write');
+      expect(explain.out).toContain("shrk surface enable 'release readiness' --write");
     },
     SPAWN_TIMEOUT_MS,
   );

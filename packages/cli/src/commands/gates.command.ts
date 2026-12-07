@@ -104,6 +104,7 @@ import { generatedExplainCommand } from './generated.command.ts';
 import { docsReferencesExplainCommand } from './docs-references.command.ts';
 import { renderPolicyExplain, runPolicyExplain } from './policy-lint.command.ts';
 import { renderWiringExplain } from './wiring.command.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 const SCHEMA = 'sharkcraft.gates/v1';
 
@@ -1096,7 +1097,7 @@ function writeSelfTestBlock(ruleId: string, cov: IGateCoverage, declared: boolea
   const checks = cov.selfTestChecks ?? [];
   if (!declared) {
     process.stdout.write(
-      `\n  selfTest: none declared — once the rule is in config, \`shrk gates scaffold-selftest ${ruleId}\` writes one from what it matches.\n`,
+      `\n  selfTest: none declared — once the rule is in config, \`shrk gates scaffold-selftest ${callerShellWord(ruleId) ?? '"<id>"'}\` writes one from what it matches.\n`,
     );
     return;
   }
@@ -1774,7 +1775,7 @@ export const gatesScaffoldSelfTestCommand: ICommandHandler = {
         process.stderr.write(
           `Cannot scaffold from "${ruleId}": ${why}.\n` +
             `  A selfTest built on an empty match set would pin the broken state as correct.\n` +
-            `  Fix the selector first — \`shrk gates explain ${ruleId}\` shows what it resolved.\n`,
+            `  Fix the selector first — \`shrk gates explain ${callerShellWord(ruleId) ?? '"<id>"'}\` shows what it resolved.\n`,
         );
       }
       return ExitCode.NotVerified;

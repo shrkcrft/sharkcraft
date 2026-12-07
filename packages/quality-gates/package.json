@@ -51,7 +51,8 @@
     "@shrkcrft/boundaries": "workspace:*",
     "@shrkcrft/structural-search": "workspace:*",
     "@shrkcrft/context-planner": "workspace:*",
-    "@shrkcrft/inspector": "workspace:*"
+    "@shrkcrft/inspector": "workspace:*",
+    "@shrkcrft/shared": "workspace:*"
   },
   "publishConfig": {
     "access": "public"

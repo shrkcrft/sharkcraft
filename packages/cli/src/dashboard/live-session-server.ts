@@ -8,7 +8,7 @@
 import * as http from 'node:http';
 import * as fs from 'node:fs';
 import * as nodePath from 'node:path';
-import { renderDevSessionHtml, scanDevSession, type IDevSessionLoad } from '@shrkcrft/inspector';
+import { devNextCommand, renderDevSessionHtml, scanDevSession, type IDevSessionLoad } from '@shrkcrft/inspector';
 
 export interface ILiveSessionServerOptions {
   cwd: string;
@@ -111,7 +111,7 @@ export async function startLiveSessionServer(
       }
       const reload = scanDevSession(opts.cwd, opts.load.id) ?? opts.load;
       let html = renderDevSessionHtml(reload, {
-        nextActionLine: reload.state?.nextAction ?? undefined,
+        nextActionLine: devNextCommand(reload) ?? undefined,
       });
       if (live) html = html.replace('</head>', LIVE_SCRIPT + '</head>');
       res.statusCode = 200;

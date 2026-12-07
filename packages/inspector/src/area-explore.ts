@@ -22,6 +22,7 @@ import { existsSync, readdirSync, statSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import type { ISharkcraftInspection } from './sharkcraft-inspector.ts';
 import { AreaKind, createAreaClassifier } from './area-map.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 export const AREA_EXPLORE_SCHEMA = 'sharkcraft.area-explore/v1';
 
@@ -416,10 +417,11 @@ export function exploreArea(input: IExploreAreaInput): IAreaExploreReport {
   const testCount = files.filter((f) => f.kind === 'test').length;
 
   const nextCommands: string[] = [];
-  nextCommands.push(`shrk impact --files "${relPath}"`);
-  nextCommands.push(`shrk check boundaries --files "${relPath}"`);
-  if (testCount === 0 && isDir) nextCommands.push(`shrk tests missing --area "${relPath}"`);
-  if (relPath.startsWith('packages/')) nextCommands.push(`shrk architecture area packages/${relPath.split('/')[1]}`);
+  const relWord = callerShellWord(relPath) ?? '"<path>"';
+  nextCommands.push(`shrk impact --files ${relWord}`);
+  nextCommands.push(`shrk check boundaries --files ${relWord}`);
+  if (testCount === 0 && isDir) nextCommands.push(`shrk tests missing --area ${relWord}`);
+  if (relPath.startsWith('packages/')) nextCommands.push(`shrk architecture area ${callerShellWord(`packages/${relPath.split('/')[1]}`) ?? '"<path>"'}`);
 
   return {
     schema: AREA_EXPLORE_SCHEMA,

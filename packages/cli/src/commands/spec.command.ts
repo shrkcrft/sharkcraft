@@ -84,6 +84,7 @@ import { asJson, header } from '../output/format-output.ts';
 // Bonus DX item — `spec implement --apply` now dispatches into
 // applyCommand instead of asking the user to run apply separately.
 import { applyCommand } from './apply.command.ts';
+import { callerShellWord, quoteIfUnprintable } from '@shrkcrft/shared';
 
 const DEFAULT_RELATED_LIMIT = 5;
 
@@ -264,10 +265,12 @@ export const specCreateCommand: ICommandHandler = {
     process.stdout.write(md);
     process.stdout.write('\n--- next ---\n');
     if (!written) {
-      process.stdout.write(`  $ shrk spec create "${title}" --write\n`);
+      // A title that cannot be one shell word leaves the writing command out.
+      const titleWord = callerShellWord(title);
+      if (titleWord) process.stdout.write(`  $ shrk spec create ${titleWord} --write\n`);
     } else {
       process.stdout.write(`  edit ${result.path}\n`);
-      process.stdout.write(`  $ shrk spec review ${built.id}\n`);
+      process.stdout.write(`  $ shrk spec review ${callerShellWord(built.id) ?? '"<id>"'}\n`);
     }
     return 0;
   },
@@ -597,7 +600,7 @@ export const specImplementCommand: ICommandHandler = {
     const reviewOk = flagBool(args, 'skip-review') || hasReviewEventOk(cwd, spec.id);
     if (!reviewOk) {
       process.stderr.write(
-        `Refusing: spec has not been reviewed. Run \`shrk spec review ${spec.id}\` first, or pass --skip-review.\n`,
+        `Refusing: spec has not been reviewed. Run \`shrk spec review ${callerShellWord(spec.id) ?? '"<id>"'}\` first, or pass --skip-review.\n`,
       );
       return 1;
     }
@@ -927,7 +930,7 @@ export const specVerifyCommand: ICommandHandler = {
       spec.status !== SpecStatus.Verified
     ) {
       process.stderr.write(
-        `Refusing: spec ${spec.id} is in status "${spec.status}". Implement first via \`shrk spec implement ${spec.id} --write-plan\`.\n`,
+        `Refusing: spec ${quoteIfUnprintable(spec.id)} is in status "${spec.status}". Implement it first.${callerShellWord(spec.id) ? ` Use \`shrk spec implement ${callerShellWord(spec.id)} --write-plan\`.` : ''}\n`,
       );
       return 1;
     }

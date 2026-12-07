@@ -8,7 +8,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import * as nodePath from 'node:path';
-import { getBundleDir, readFeatureBundle, type IFeatureBundle } from './feature-bundle.ts';
+import { getBundleDir, printableBundleNextAction, readFeatureBundle, type IFeatureBundle } from './feature-bundle.ts';
 import { getDevSessionDir, readDevSessionState } from './dev-session.ts';
 
 export interface IExportResult {
@@ -124,7 +124,7 @@ function buildBundleSummary(bundle: IFeatureBundle): string {
     `Status: ${bundle.status}`,
     `Plans: ${bundle.plans.length}`,
     `Risk: ${bundle.riskLevel}`,
-    `Next: ${bundle.nextAction ?? '(none)'}`,
+    `Next: ${printableBundleNextAction(bundle)}`,
     '',
     `Affected areas:`,
     ...(bundle.affectedAreas.map((a) => `- ${a}`)),

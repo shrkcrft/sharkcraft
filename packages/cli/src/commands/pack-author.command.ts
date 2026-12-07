@@ -31,6 +31,7 @@ import {
 import { asJson, header } from '../output/format-output.ts';
 import { rulesScaffoldCommand } from './rules.command.ts';
 import { templatesScaffoldCommand } from './templates.command.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 function parseAuthorKind(value: string | undefined): PackAuthorKind | null {
   switch ((value ?? '').toLowerCase()) {
@@ -142,7 +143,7 @@ export const packAuthorPreviewCommand: ICommandHandler = {
           `  $ shrk apply --asset-preview .sharkcraft/fixes/rule-add-${id.replace(/[^a-z0-9.-]/gi, '-').toLowerCase()}.draft.ts --target sharkcraft/rules.ts\n`,
         );
         process.stdout.write('  $ shrk packs signature-status\n');
-        process.stdout.write('  $ shrk provenance show ' + id + '\n');
+        process.stdout.write('  $ shrk provenance show ' + (callerShellWord(id) ?? '"<id>"') + '\n');
       }
       return exit;
     }
@@ -164,7 +165,7 @@ export const packAuthorPreviewCommand: ICommandHandler = {
           `  $ shrk apply --asset-preview .sharkcraft/authoring/templates/${slug}.draft.ts --target sharkcraft/templates.ts\n`,
         );
         process.stdout.write('  $ shrk packs signature-status\n');
-        process.stdout.write('  $ shrk provenance show ' + id + '\n');
+        process.stdout.write('  $ shrk provenance show ' + (callerShellWord(id) ?? '"<id>"') + '\n');
       }
       return exit;
     }

@@ -11,6 +11,7 @@ import * as nodePath from 'node:path';
 import { buildChangesSummary, type IChangesSummaryReport, type IChangesSummaryOptions } from './changes-summary.ts';
 import { buildUncertaintyReport, type IUncertaintyReport } from './uncertainty-report.ts';
 import { readDevSessionState } from './dev-session.ts';
+import { safeStoreChild } from './safe-store-id.ts';
 import type { ISharkcraftInspection } from './sharkcraft-inspector.ts';
 
 export const PR_SUMMARY_SCHEMA = 'sharkcraft.pr-summary/v1';
@@ -98,8 +99,9 @@ export async function buildPrSummary(
   if (options.fromBundle && !changesOpts.files) {
     // Bundle resolution: read the bundle's plan-list JSON if present under
     // `.sharkcraft/bundles/<id>/manifest.json`.
-    const bundleManifest = nodePath.join(cwd, '.sharkcraft', 'bundles', options.fromBundle, 'manifest.json');
-    if (existsSync(bundleManifest)) {
+    const bundleDir = safeStoreChild(nodePath.join(cwd, '.sharkcraft', 'bundles'), options.fromBundle);
+    const bundleManifest = bundleDir === null ? '' : nodePath.join(bundleDir, 'manifest.json');
+    if (bundleManifest !== '' && existsSync(bundleManifest)) {
       try {
         const json = JSON.parse(readFileSync(bundleManifest, 'utf8')) as {
           plans?: readonly { changedFiles?: readonly string[] }[];

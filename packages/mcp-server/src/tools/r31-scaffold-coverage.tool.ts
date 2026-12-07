@@ -2,6 +2,7 @@
  * Read-only MCP tool for scaffold coverage gaps.
  */
 import { buildScaffoldCoverageReport } from '@shrkcrft/inspector';
+import { callerShellWord } from '@shrkcrft/shared';
 import type { IToolDefinition } from '../server/tool-definition.ts';
 
 export const getScaffoldCoverageReportTool: IToolDefinition = {
@@ -27,7 +28,7 @@ export const getScaffoldCoverageReportTool: IToolDefinition = {
       topN,
     });
     return {
-      text: `Next: \`shrk coverage scaffolds --task "${task ?? domain ?? '<task>'}"\``,
+      text: `Next: \`shrk coverage scaffolds --task ${callerShellWord(task ?? domain ?? '') ?? '"<task>"'}\``,
       data: report,
     };
   },

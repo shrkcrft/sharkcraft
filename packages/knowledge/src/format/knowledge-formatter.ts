@@ -1,4 +1,5 @@
 import type { IKnowledgeEntry } from '../model/knowledge-entry.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 import { todayUtcIso, verifiedOnAgeDays } from '../verify/verified-on.ts';
 import { formatEntryActionHints } from './action-hints-formatter.ts';
 import type { IKnowledgeRefResolution } from './i-knowledge-ref-resolution.ts';
@@ -113,7 +114,7 @@ export function formatEntryFull(
   // prose ("see X instead") that may point into a dead id.
   for (const successor of crossRefIds(entry.supersededBy)) {
     const { label, resolved } = crossRefLabel(successor, options.resolveRef);
-    lines.push(`SUPERSEDED by: ${label}${resolved ? `  →  shrk knowledge get ${successor}` : ''}`);
+    lines.push(`SUPERSEDED by: ${label}${resolved ? `  →  shrk knowledge get ${callerShellWord(successor) ?? '"<id>"'}` : ''}`);
   }
   lines.push(`type: ${entry.type}`);
   lines.push(`priority: ${entry.priority}`);

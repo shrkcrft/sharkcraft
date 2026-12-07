@@ -69,6 +69,7 @@ import {
 } from '../command-registry.ts';
 import { asJson, header, kv } from '../output/format-output.ts';
 import { runValidationLoop } from '../validation/run-validation-loop.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 const DEFAULT_MAX_BUDGET_MS = 60_000;
 
@@ -424,7 +425,9 @@ async function runOneDelegateAttempt(
   const baseResult: IExecuteDelegateRunResult = {
     status: 'generated',
     recipeId: recipe.id,
-    message: input.apply ? '' : `signed plan written to ${planPath} (not applied; review the diff, then \`shrk apply ${planPath} --verify-signature\` or re-run with --apply)`,
+    message: input.apply
+      ? ''
+      : `signed plan written to ${planPath} (not applied; review the diff, then ${callerShellWord(planPath) ? `\`shrk apply ${callerShellWord(planPath)} --verify-signature\`` : 'apply it from the CLI (no command is printed: the plan path cannot be one shell word)'} or re-run with --apply)`,
     planPath,
     ops: edit.ops.length,
     droppedOps: packaged.value.droppedOps,
@@ -1241,6 +1244,7 @@ async function runDelegateBrief(args: ParsedArgs): Promise<number> {
   const cwd = resolveCwd(args);
   const wantJson = flagBool(args, 'json');
   const task = args.positional.slice(1).join(' ').trim();
+  const taskWord = task ? callerShellWord(task) : '"<task>"';
   const resolved = await resolveRecipe(cwd, flagString(args, 'recipe'));
   if (!resolved.ok) {
     if (wantJson) process.stdout.write(asJson({ ok: false, error: resolved.message }) + '\n');
@@ -1258,7 +1262,10 @@ async function runDelegateBrief(args: ParsedArgs): Promise<number> {
     verificationIds: r.verificationIds,
     provider: r.provider ?? 'auto',
     model: r.model ?? null,
-    next: `shrk delegate run "${task || '<task>'}" --recipe ${r.id} --apply`,
+    // A task that cannot be one shell word leaves the writing command out.
+    ...(taskWord && callerShellWord(r.id)
+      ? { next: `shrk delegate run ${taskWord} --recipe ${callerShellWord(r.id)} --apply` }
+      : { nextOmitted: 'the task text or the recipe id cannot be one shell word; no --apply command is given' }),
     note: 'Read-only. The worker may only emit the allowed ops, only touch the guardrail globs, and the edit is verified deterministically before it is kept.',
   };
   if (wantJson) {
@@ -1272,7 +1279,9 @@ async function runDelegateBrief(args: ParsedArgs): Promise<number> {
   process.stdout.write(kv('guardrail globs', r.guardrailGlobs.join(', ')) + '\n');
   process.stdout.write(kv('verification', r.verificationIds.join(', ') || '(none)') + '\n');
   process.stdout.write(kv('provider', `${brief.provider}${r.model ? ` (${r.model})` : ''}`) + '\n');
-  process.stdout.write(`\nNext:\n  ${brief.next}\n`);
+  const nextCommand = (brief as { next?: string }).next;
+  if (nextCommand) process.stdout.write(`\nNext:\n  ${nextCommand}\n`);
+  else process.stdout.write('\nNo command is printed: the task text or the recipe id cannot be one shell word.\n');
   return 0;
 }
 

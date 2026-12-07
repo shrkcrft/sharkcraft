@@ -1,4 +1,5 @@
 import type { ISharkcraftInspection } from './sharkcraft-inspector.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 export type GraphNodeKind =
   | 'knowledge'
@@ -455,13 +456,13 @@ function explainNoPath(
 ): string {
   if (fromKind === toKind) {
     if (fromKind === 'rule') {
-      return `No direct graph edge between ${fromKind}:${fromId} and ${toKind}:${toId}. Rules connect via tags / appliesWhen, not direct edges. Try: shrk rules get ${fromId} --json | jq '.appliesWhen,.tags'`;
+      return `No direct graph edge between ${fromKind}:${fromId} and ${toKind}:${toId}. Rules connect via tags / appliesWhen, not direct edges. Try: shrk rules get ${callerShellWord(fromId) ?? '"<id>"'} --json | jq '.appliesWhen,.tags'`;
     }
     if (fromKind === 'knowledge') {
-      return `No direct graph edge between ${fromKind}:${fromId} and ${toKind}:${toId}. Knowledge entries connect via scope / tags, not direct edges. Try: shrk knowledge get ${fromId} --json | jq '.scope,.tags'`;
+      return `No direct graph edge between ${fromKind}:${fromId} and ${toKind}:${toId}. Knowledge entries connect via scope / tags, not direct edges. Try: shrk knowledge get ${callerShellWord(fromId) ?? '"<id>"'} --json | jq '.scope,.tags'`;
     }
     if (fromKind === 'path') {
-      return `No direct graph edge between ${fromKind}:${fromId} and ${toKind}:${toId}. Path conventions are siblings — they don't reference each other. Try: shrk paths get ${fromId}`;
+      return `No direct graph edge between ${fromKind}:${fromId} and ${toKind}:${toId}. Path conventions are siblings — they don't reference each other. Try: shrk paths get ${callerShellWord(fromId) ?? '"<id>"'}`;
     }
     return `No direct graph edge between ${fromKind}:${fromId} and ${toKind}:${toId}.`;
   }
@@ -471,7 +472,7 @@ function explainNoPath(
   if (connector) {
     return `No direct edge between ${fromKind}:${fromId} and ${toKind}:${toId}. ${connector}`;
   }
-  return `No direct edge between ${fromKind}:${fromId} and ${toKind}:${toId}. Graph edges exist for related-template / preset-references / pipeline-step-references / boundary-source-target relations — try \`shrk graph ${toId}\` to inspect ${toKind}:${toId}'s neighbours.`;
+  return `No direct edge between ${fromKind}:${fromId} and ${toKind}:${toId}. Graph edges exist for related-template / preset-references / pipeline-step-references / boundary-source-target relations — try \`shrk graph ${callerShellWord(toId) ?? '"<id>"'}\` to inspect ${toKind}:${callerShellWord(toId) ?? '"<id>"'}'s neighbours.`;
 }
 
 const HETEROGENEOUS_CONNECTORS: Readonly<Record<string, string>> = Object.freeze({

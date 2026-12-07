@@ -9,6 +9,7 @@
  */
 import { readFileSync, existsSync } from 'node:fs';
 import * as nodePath from 'node:path';
+import { callerShellWord } from '@shrkcrft/shared';
 
 export const PACK_DOCS_SCHEMA = 'sharkcraft.pack-docs/v1';
 
@@ -102,7 +103,7 @@ export function generatePackDocs(packPath: string): IPackDocsPreview {
   lines.push('');
   lines.push('```bash');
   lines.push('shrk packs doctor --require-signatures');
-  lines.push(`shrk packs release-check ${name}`);
+  lines.push(`shrk packs release-check ${callerShellWord(name) ?? '"<pack>"'}`);
   lines.push('```');
   lines.push('');
   lines.push('## Safety notes');
@@ -111,7 +112,7 @@ export function generatePackDocs(packPath: string): IPackDocsPreview {
     '- SharkCraft never auto-runs pack-contributed verification commands. Only commands listed in your local `sharkcraft.config.ts verificationCommands[]` are eligible for `shrk apply --validate`.',
   );
   lines.push(
-    `- The pack manifest can be HMAC-signed; verify with \`shrk packs verify ${name}\` after install.`,
+    `- The pack manifest can be HMAC-signed; verify with \`shrk packs verify ${callerShellWord(name) ?? '"<pack>"'}\` after install.`,
   );
   if (sk.signature) {
     lines.push('- This pack ships a signed manifest.');

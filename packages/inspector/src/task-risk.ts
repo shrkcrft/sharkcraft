@@ -11,6 +11,7 @@
  * Pure data — read-only. No model calls, no embeddings, no telemetry.
  */
 import { existsSync, statSync } from 'node:fs';
+import { callerShellWord } from '@shrkcrft/shared';
 import * as nodePath from 'node:path';
 import {
   classifyChangeIntent,
@@ -721,7 +722,7 @@ export async function buildTaskRiskReport(
   const riskLevel = classifyLevel(score);
 
   const recommendedReviewCommands = [
-    'shrk brief "' + (trimmed || '<task>') + '"',
+    'shrk brief ' + (callerShellWord(trimmed) ?? '"<task>"'),
     'shrk impact --since main --format json',
     'shrk architecture map --risk --signals',
     'shrk policy run --explain-overrides',
@@ -729,7 +730,7 @@ export async function buildTaskRiskReport(
   if (publicApiTouch) recommendedReviewCommands.push('shrk api-diff .sharkcraft/api-baseline.json --fail-on-breaking');
   if (ownershipGaps.length > 0) recommendedReviewCommands.push('shrk owners impact');
   if (testGaps.length > 0) recommendedReviewCommands.push('shrk tests missing --since main');
-  if (memory && memory.score > 0) recommendedReviewCommands.push('shrk memory risk "' + (trimmed || '<task>') + '"');
+  if (memory && memory.score > 0) recommendedReviewCommands.push('shrk memory risk ' + (callerShellWord(trimmed) ?? '"<task>"'));
 
   const humanApprovalRequired =
     riskLevel === TaskRiskLevel.High ||

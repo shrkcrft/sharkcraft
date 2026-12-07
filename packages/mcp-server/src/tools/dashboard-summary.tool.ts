@@ -12,6 +12,7 @@ import {
   listFeatureBundles,
   listPlaybooks,
 } from '@shrkcrft/inspector';
+import { callerShellWord } from '@shrkcrft/shared';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import type { IToolDefinition } from '../server/tool-definition.ts';
@@ -153,7 +154,7 @@ export const getDashboardSummaryTool: IToolDefinition = {
     if (drift.counts.error > 0) next.push('shrk drift');
     if (bundles.some((b) => b.status === 'planned' || b.status === 'partially-applied')) {
       const id = bundles.find((b) => b.status !== 'applied' && b.status !== 'validated')?.id;
-      if (id) next.push(`shrk bundle status ${id}`);
+      if (id) next.push(`shrk bundle status ${callerShellWord(id) ?? '"<bundle>"'}`);
     }
     if (!siteAvailable) next.push('shrk report site');
     if (constructs.length === 0) next.push('shrk constructs infer');

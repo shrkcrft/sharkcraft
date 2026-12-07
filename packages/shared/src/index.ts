@@ -7,7 +7,7 @@ export const SHARKCRAFT_VERSION = '0.1.0-alpha.32';
 
 export { runGitLines, type IGitLinesResult } from './run-git-lines.ts';
 export { isSafeGitRevision } from './git-revision.ts';
-export { quotePosixArg, renderPosixCommand } from './posix-quote.ts';
+export { callerShellWord, quotePosixArg, renderPosixCommand } from './posix-quote.ts';
 export { shellCommentLines } from './shell-comment-lines.ts';
 export { quoteIfUnprintable } from './quote-if-unprintable.ts';
 export { escapeUnsafeTextChars, hasUnsafeTextChar } from './unsafe-text.ts';

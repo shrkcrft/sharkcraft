@@ -1,6 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { quotePosixArg, renderPosixCommand } from '../posix-quote.ts';
+import { existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { callerShellWord, quotePosixArg, renderPosixCommand } from '../posix-quote.ts';
 
 /** Run `display` under /bin/sh with printf as the program and return the args it saw. */
 function reparse(args: readonly string[]): string[] {
@@ -54,5 +57,28 @@ describe('a leading = (zsh expands =cmd)', () => {
     expect(quotePosixArg('=ls')).toBe("'=ls'");
     expect(quotePosixArg('--a=b')).toBe('--a=b');
     expect(reparse(['=ls', 'x=y'])).toEqual(['=ls', 'x=y']);
+  });
+});
+
+describe('callerShellWord', () => {
+  test('returns the quoted word for safe text and null for text a command line cannot carry', () => {
+    expect(callerShellWord('add a field')).toBe("'add a field'");
+    expect(callerShellWord('x\ny')).toBeNull();
+    expect(callerShellWord('x\u202ey')).toBeNull();
+    expect(callerShellWord('-rf')).toBeNull();
+    expect(callerShellWord('--apply')).toBeNull();
+    expect(callerShellWord('')).toBeNull();
+    expect(callerShellWord('a `b` c')).toBeNull();
+  });
+
+  test('a word it returns is ONE argument under /bin/sh and runs nothing', () => {
+    for (const task of ['x" ; touch PWN ; "', '$(touch PWN)', "it's a \\ test", 'a-b - c']) {
+      const word = callerShellWord(task);
+      expect(word).not.toBeNull();
+      const res = spawnSync('/bin/sh', ['-c', `printf '%s\\0' ${word}`], { encoding: 'utf8', cwd: tmpdir() });
+      expect(res.status).toBe(0);
+      expect(res.stdout).toBe(`${task}\0`);
+    }
+    expect(existsSync(join(tmpdir(), 'PWN'))).toBe(false);
   });
 });

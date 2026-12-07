@@ -1,5 +1,6 @@
 import { compressMarkdown } from '@shrkcrft/compress';
 import { loadProjectConfig, type IDelegateRecipe } from '@shrkcrft/config';
+import { callerShellWord } from '@shrkcrft/shared';
 import type { IToolDefinition } from '../server/tool-definition.ts';
 
 const READONLY_NOTE =
@@ -13,7 +14,7 @@ interface IDelegateTaskInput {
 export const delegateTaskTool: IToolDefinition = {
   name: 'delegate_task',
   description:
-    'Get a compact brief for delegating a MECHANICAL, deterministically-verifiable edit to the local-LLM worker (read-only). Returns the recipe fence — allowed ops, guardrail globs, verification — and the exact `shrk delegate run` next command. Hand the grunt edit to the local worker instead of spending your own tokens reading the whole file and writing the edit. Never writes; needs a `delegation` block in sharkcraft.config.ts.',
+    'Get a compact brief for delegating a MECHANICAL, deterministically-verifiable edit to the local-LLM worker (read-only). Returns the recipe fence — allowed ops, guardrail globs, verification — and the `shrk delegate run` next command (omitted, with a `nextOmitted` reason, when the task text cannot be one shell word). Hand the grunt edit to the local worker instead of spending your own tokens reading the whole file and writing the edit. Never writes; needs a `delegation` block in sharkcraft.config.ts.',
   cliCommand: 'delegate',
   inputSchema: {
     type: 'object',
@@ -59,6 +60,9 @@ export const delegateTaskTool: IToolDefinition = {
       };
     }
     const provider = recipe.provider ?? delegation.provider ?? 'auto';
+    // A task that cannot be one shell word leaves the writing command out.
+    const taskWord = callerShellWord(task);
+    const recipeWord = callerShellWord(recipe.id);
     const briefMarkdown = buildBriefMarkdown(task, recipe, provider);
     // Compress the brief body (CCR-reversible when the server store is present).
     // Small briefs pass through unchanged via the net-loss guard.
@@ -79,7 +83,9 @@ export const delegateTaskTool: IToolDefinition = {
         riskCeiling: recipe.riskCeiling ?? null,
         brief: compressed.compressed,
         ...(compressed.ccrKey ? { ccrKey: compressed.ccrKey } : {}),
-        next: `shrk delegate run "${task}" --recipe ${recipe.id} --apply`,
+        ...(taskWord && recipeWord
+          ? { next: `shrk delegate run ${taskWord} --recipe ${recipeWord} --apply` }
+          : { nextOmitted: 'the task text or the recipe id cannot be printed as one shell word (a line break, control or invisible character, a leading "-", a backtick, or empty); no --apply command is given' }),
         note: READONLY_NOTE,
       },
     };

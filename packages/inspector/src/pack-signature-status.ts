@@ -19,6 +19,7 @@
 import * as nodePath from 'node:path';
 import { describePackAssetFreshness, detectPackAssetFreshness } from './pack-asset-freshness.ts';
 import type { ISharkcraftInspection } from './sharkcraft-inspector.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 export const PACK_SIGNATURE_STATUS_SCHEMA = 'sharkcraft.pack-signature-status/v1';
 
@@ -84,7 +85,7 @@ export function buildPackSignatureStatusReport(
 
   for (const pack of inspection.packs.validPacks ?? []) {
     const rel = nodePath.relative(inspection.projectRoot, pack.packageRoot);
-    const signCmd = secret ? `shrk packs sign ${rel}` : `SHARKCRAFT_PACK_SECRET=<secret> shrk packs sign ${rel}`;
+    const signCmd = secret ? `shrk packs sign ${callerShellWord(rel) ?? '"<pack>"'}` : `SHARKCRAFT_PACK_SECRET=<secret> shrk packs sign ${callerShellWord(rel) ?? '"<pack>"'}`;
     const sig = pack.manifest?.signature;
     if (!sig) {
       out.push({
@@ -229,8 +230,8 @@ export function explainPackSignatureStatus(
     const verifier = pack.signatureStatus;
     const rel = nodePathRelative(inspection.projectRoot, pack.packageRoot);
     const signCmd = secretAvailable
-      ? `shrk packs sign ${rel}`
-      : `SHARKCRAFT_PACK_SECRET=<secret> shrk packs sign ${rel}`;
+      ? `shrk packs sign ${callerShellWord(rel) ?? '"<pack>"'}`
+      : `SHARKCRAFT_PACK_SECRET=<secret> shrk packs sign ${callerShellWord(rel) ?? '"<pack>"'}`;
     let state: PackSignatureExplainState = 'unknown';
     let explanation = '';
     let nextCommand: string | undefined;

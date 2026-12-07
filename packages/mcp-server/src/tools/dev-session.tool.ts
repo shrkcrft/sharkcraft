@@ -5,6 +5,7 @@ import {
   renderDevSessionFinalReport,
   scanDevSession,
 } from '@shrkcrft/inspector';
+import { callerShellWord } from '@shrkcrft/shared';
 import type { IToolDefinition } from '../server/tool-definition.ts';
 
 /**
@@ -44,7 +45,7 @@ export const startDevSessionPreviewTool: IToolDefinition = {
         verificationCommands: packet.verificationCommands,
         humanReviewPoints: packet.humanReviewPoints,
         suggestedGen: packet.suggestedGen ?? null,
-        cliCommand: `shrk dev start "${task.replace(/"/g, '\\"')}"`,
+        cliCommand: `shrk dev start ${callerShellWord(task) ?? '"<task>"'}`,
         note:
           'This preview does NOT create a session. Run the cliCommand above to create one ' +
           'under .sharkcraft/sessions/. MCP is read-only by contract.',
@@ -76,7 +77,8 @@ export const getDevSessionTool: IToolDefinition = {
         dir: load.dir,
         task: load.task,
         legacy: load.legacy,
-        state: load.state,
+        // the stored `nextAction` is repo text: the recomputed command replaces it
+        state: load.state ? { ...load.state, nextAction: next.command } : null,
         plansOnDisk: load.plansOnDisk,
         reportsOnDisk: load.reportsOnDisk,
         intentFiles: load.intentFiles,

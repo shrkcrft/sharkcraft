@@ -34,6 +34,7 @@ import type {
   IDashboardKnowledgeSimilar,
   IDashboardKnowledgeSummary,
 } from '../api/types.ts';
+import { callerShellWord } from '@shrkcrft/shared/browser';
 
 type Tab = 'browse' | 'graph' | 'ask';
 
@@ -634,7 +635,7 @@ function DetailPanel({
       ) : null}
 
       <div className="kb-detail__actions">
-        <CommandBlock command={`shrk knowledge get ${e.id}`} purpose="Read this entry in the terminal" safety="read-only" />
+        <CommandBlock command={`shrk knowledge get ${callerShellWord(e.id) ?? '"<id>"'}`} purpose="Read this entry in the terminal" safety="read-only" />
         <CopyContextButton entry={e} />
       </div>
     </Card>

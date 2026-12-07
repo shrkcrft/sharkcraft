@@ -21,6 +21,7 @@ import {
   LanguageId,
 } from '@shrkcrft/inspector';
 import type { IToolDefinition } from '../server/tool-definition.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 function nextHint(cmd: string): string {
   return `Next: \`${cmd}\` (CLI is the only write path).`;
@@ -46,7 +47,7 @@ export const getPolyglotBoundaryReportTool: IToolDefinition = {
       ...(limit ? { limit } : {}),
     });
     return {
-      text: nextHint(`shrk check boundaries --polyglot${lang && lang !== 'all' ? ' --language ' + lang : ''}`),
+      text: nextHint(`shrk check boundaries --polyglot${lang && lang !== 'all' ? ' --language ' + (callerShellWord(lang) ?? '"<language>"') : ''}`),
       data: report,
     };
   },

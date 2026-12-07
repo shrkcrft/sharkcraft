@@ -14,6 +14,7 @@ import {
   runDoctor,
   type ITaskPacket,
 } from '@shrkcrft/inspector';
+import { callerShellWord } from '@shrkcrft/shared';
 import { SpecStatus } from '@shrkcrft/generator';
 import { templateRemainderSummary } from '@shrkcrft/templates';
 import {
@@ -327,10 +328,10 @@ export const taskCommand: ICommandHandler = {
     if (packet.suggestedGen) {
       process.stdout.write('\nSuggested generation (dry-run first):\n');
       process.stdout.write(`  $ ${packet.suggestedGen.dryRunCommand}\n`);
-      process.stdout.write(`  $ ${packet.suggestedGen.applyCommand}\n`);
+      if (packet.suggestedGen.applyCommand) process.stdout.write(`  $ ${packet.suggestedGen.applyCommand}\n`);
       if (packet.suggestedGen.requiredVariables.length) {
         process.stdout.write(
-          `  required vars: ${packet.suggestedGen.requiredVariables.join(', ')} — fill in or run \`shrk templates vars ${packet.suggestedGen.templateId}\` first.\n`,
+          `  required vars: ${packet.suggestedGen.requiredVariables.join(', ')} — fill in or run \`shrk templates vars ${callerShellWord(packet.suggestedGen.templateId) ?? '"<id>"'}\` first.\n`,
         );
       }
     }

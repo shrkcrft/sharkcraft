@@ -253,7 +253,7 @@ describe('surface.disabled — a deny list through the existing gate (exit 78)',
       expect(run.out).toBe('');
       expect(run.err).toContain("`bundle list` is disabled in this repository by surface.disabled ('bundle *')");
       expect(run.err).toContain('this is not a check failure');
-      expect(run.err).toContain('shrk surface allow "bundle *" --write');
+      expect(run.err).toContain("shrk surface allow 'bundle *' --write");
 
       const list = await runInProcess(['--cwd', fx, 'surface', 'list', '--json']);
       expect(list.code).toBe(0);

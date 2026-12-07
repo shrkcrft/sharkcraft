@@ -6,6 +6,7 @@ import {
   classifyTask,
   parseTaskTypeOverride,
 } from '@shrkcrft/embeddings';
+import { callerShellWord } from '@shrkcrft/shared';
 import type { IToolDefinition } from '../server/tool-definition.ts';
 import { FORMAT_INPUT_PROPERTY, formatObjectArrays } from '../server/columnar-format.ts';
 
@@ -106,8 +107,8 @@ export const smartContextBundleTool: IToolDefinition = {
   },
 };
 
-function nextCommandHints(task: string, taskType: TaskType): readonly string[] {
-  const quotedTask = JSON.stringify(task);
+export function nextCommandHints(task: string, taskType: TaskType): readonly string[] {
+  const quotedTask = callerShellWord(task) ?? '"<task>"';
   if (taskType === TaskType.Architecture) {
     return [
       `shrk smart-context ${quotedTask} --focused --plan --save`,

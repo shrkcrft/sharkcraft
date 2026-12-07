@@ -46,6 +46,7 @@ import {
 } from '../command-registry.ts';
 import { PositionalMode } from '../dispatch/positional-mode.ts';
 import { asJson, header, kv } from '../output/format-output.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 type IngestFormat = 'text' | 'markdown' | 'html' | 'json';
 
@@ -362,7 +363,7 @@ async function runAdoptPlan(args: ParsedArgs): Promise<number> {
     const c = built.bodyStatuses.filter((b) => b.status === 'conflict').length;
     process.stdout.write(`  bodies:  ${m} materialised, ${s} stubbed, ${sk} skipped, ${c} conflict\n`);
   }
-  process.stdout.write(`\nNext: shrk ingest adopt review ${outFile}\n`);
+  process.stdout.write(`\nNext: shrk ingest adopt review ${callerShellWord(outFile) ?? '"<path>"'}\n`);
   return 0;
 }
 

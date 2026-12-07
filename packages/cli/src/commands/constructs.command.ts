@@ -42,6 +42,7 @@ import {
 import { PositionalMode } from '../dispatch/positional-mode.ts';
 import { writeRejectedEntriesNote } from '../output/rejected-entries-note.ts';
 import { asJson, header } from '../output/format-output.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 /**
  * A construct subverb was handed an id that is NOT a registered construct.
@@ -69,8 +70,8 @@ function emitConstructMiss(id: string, args: ParsedArgs): number {
         reason: 'not-a-construct-id',
         isCodeSymbol,
         hint: isCodeSymbol
-          ? `"${id}" is a code symbol, not a construct — try 'shrk graph callers ${id}' or 'shrk graph search ${id}'.`
-          : `"${id}" is not a registered construct ID; list them with 'shrk constructs list', or search code with 'shrk graph search ${id}'.`,
+          ? `"${id}" is a code symbol, not a construct — try 'shrk graph callers ${callerShellWord(id) ?? '"<symbol>"'}' or 'shrk graph search ${callerShellWord(id) ?? '"<symbol>"'}'.`
+          : `"${id}" is not a registered construct ID; list them with 'shrk constructs list', or search code with 'shrk graph search ${callerShellWord(id) ?? '"<symbol>"'}'.`,
       }) + '\n',
     );
     return 1;
@@ -78,14 +79,14 @@ function emitConstructMiss(id: string, args: ParsedArgs): number {
   if (isCodeSymbol) {
     process.stderr.write(
       `"${id}" is not a construct ID — did you mean a code symbol?\n` +
-        `  shrk graph callers ${id}    # who references it (path:line)\n` +
-        `  shrk graph search ${id}     # find its declaration\n`,
+        `  shrk graph callers ${callerShellWord(id) ?? '"<symbol>"'}    # who references it (path:line)\n` +
+        `  shrk graph search ${callerShellWord(id) ?? '"<symbol>"'}     # find its declaration\n`,
     );
   } else {
     process.stderr.write(
       `"${id}" is not a registered construct ID, and no code symbol by that name was found.\n` +
         `  shrk constructs list        # the curated construct IDs\n` +
-        `  shrk graph search ${id}     # search the code graph\n`,
+        `  shrk graph search ${callerShellWord(id) ?? '"<symbol>"'}     # search the code graph\n`,
     );
   }
   return 1;
@@ -435,7 +436,7 @@ export const constructsImpactCommand: ICommandHandler = {
       risk,
       humanReviewRequired: humanReview,
       suggestedNextCommands: [
-        `shrk constructs trace ${id} --deep`,
+        `shrk constructs trace ${callerShellWord(id) ?? '"<id>"'} --deep`,
         `shrk impact <file>`,
         `shrk check boundaries --changed-only`,
       ],

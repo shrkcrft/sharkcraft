@@ -444,6 +444,7 @@ import {
   sanitizeFlagNames,
 } from './usage/usage-log.ts';
 import { loadProjectConfig } from '@shrkcrft/config';
+import { callerShellWord } from '@shrkcrft/shared';
 
 export function buildRegistry(): CommandRegistry {
   const registry = new CommandRegistry();
@@ -1232,7 +1233,7 @@ function printFreeFormTaskHint(task: string): void {
     `\nThis looks like a task, not a command.\n` +
       `\n` +
       `Recommended:\n` +
-      `  $ shrk recommend "${task}"\n` +
+      `  $ shrk recommend ${callerShellWord(task) ?? '"<task>"'}\n` +
       `\n` +
       `Why:\n` +
       `  \`shrk recommend\` is the canonical human entrypoint for "what should I do?".\n` +

@@ -24,6 +24,7 @@ import {
 } from '@shrkcrft/knowledge';
 import { KNOWLEDGE_BACKED_KINDS, reverseXrefs } from './declared-cross-references.ts';
 import type { IDeclaredXrefReport } from './i-declared-xref-report.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 export const KNOWLEDGE_AUTHORING_SCHEMA = 'sharkcraft.knowledge-authoring/v1';
 
@@ -511,7 +512,7 @@ function buildExplainer(
       'This entry is referenced elsewhere. Removing it can produce stale references. ' +
         `Consider marking it deprecated instead by running:\n\n` +
         '```\n' +
-        `shrk knowledge update ${result.entryId} --mark-deprecated --reason "<why>"\n` +
+        `shrk knowledge update ${callerShellWord(result.entryId) ?? '"<id>"'} --mark-deprecated --reason "<why>"\n` +
         '```',
     );
     lines.push('');
@@ -575,12 +576,12 @@ export function buildKnowledgeAuthoringPreview(
           operation: input.operation,
           entryId: input.id,
           ok: false,
-          refusal: `An entry with id "${input.id}" already exists. Use \`shrk knowledge update ${input.id}\` instead, or pass --allow-overwrite to draft a replacement.`,
+          refusal: `An entry with id "${input.id}" already exists. Use \`shrk knowledge update ${callerShellWord(input.id) ?? '"<id>"'}\` instead, or pass --allow-overwrite to draft a replacement.`,
           tsDraft: emptyDraftFile(input.id, input.operation, 'typescript'),
           jsonManifest: emptyDraftFile(input.id, input.operation, 'json'),
           explainer: emptyDraftFile(input.id, input.operation, 'markdown'),
           warnings,
-          nextCommands: [`shrk knowledge update ${input.id} --reason "<why>"`],
+          nextCommands: [`shrk knowledge update ${callerShellWord(input.id) ?? '"<id>"'} --reason "<why>"`],
           current: existing,
         };
         const files = buildResultFiles(
@@ -644,7 +645,7 @@ export function buildKnowledgeAuthoringPreview(
           jsonManifest: emptyDraftFile(input.id, input.operation, 'json'),
           explainer: emptyDraftFile(input.id, input.operation, 'markdown'),
           warnings,
-          nextCommands: [`shrk knowledge add --id ${input.id}`],
+          nextCommands: [`shrk knowledge add --id ${callerShellWord(input.id) ?? '"<id>"'}`],
         };
         const files = buildResultFiles(
           input.id,
@@ -741,6 +742,8 @@ export function buildKnowledgeAuthoringPreview(
           'reverse references checked in knowledge only — constructs / boundaries / templates were not consulted (pass declaredXrefs from buildDeclaredXrefReport).',
         );
       }
+      const idWord = callerShellWord(input.id) ?? '"<id>"';
+      const reasonWord = input.reason ? (callerShellWord(input.reason) ?? '"<why>"') : '"<why>"';
       const fromOtherKinds = reverseReferences.filter(
         (r) => r.sourceKind !== undefined && r.sourceKind !== 'knowledge',
       ).length;
@@ -756,7 +759,7 @@ export function buildKnowledgeAuthoringPreview(
           operation: input.operation,
           entryId: input.id,
           ok: false,
-          refusal: `${refusal} Pass --force-preview to preview removal anyway, or prefer deprecation via \`shrk knowledge update ${input.id} --mark-deprecated\`.`,
+          refusal: `${refusal} Pass --force-preview to preview removal anyway, or prefer deprecation via \`shrk knowledge update ${idWord} --mark-deprecated\`.`,
           tsDraft: emptyDraftFile(input.id, input.operation, 'typescript'),
           jsonManifest: emptyDraftFile(input.id, input.operation, 'json'),
           explainer: emptyDraftFile(input.id, input.operation, 'markdown'),
@@ -765,8 +768,8 @@ export function buildKnowledgeAuthoringPreview(
           suggestedDeprecationInstead: true,
           current: existing,
           nextCommands: [
-            `shrk knowledge update ${input.id} --mark-deprecated --reason "${input.reason ?? '<why>'}"`,
-            `shrk knowledge remove ${input.id} --force-preview --reason "${input.reason ?? '<why>'}"`,
+            `shrk knowledge update ${idWord} --mark-deprecated --reason ${reasonWord}`,
+            `shrk knowledge remove ${idWord} --force-preview --reason ${reasonWord}`,
           ],
         };
         const files = buildResultFiles(

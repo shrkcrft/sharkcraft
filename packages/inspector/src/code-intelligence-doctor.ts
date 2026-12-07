@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { callerShellWord } from '@shrkcrft/shared';
 import * as nodePath from 'node:path';
 import { graphStoreDir, readCurrentGraphGeneration } from '@shrkcrft/core';
 import { DoctorSeverity, type IDoctorCheck } from './doctor-result.ts';
@@ -900,7 +901,7 @@ function migrationChecks(projectRoot: string): IDoctorCheck[] {
       severity: DoctorSeverity.Warning,
       category: CATEGORY,
       message: `${failed.length} failed migration checkpoint(s) on disk: ${head}${tail}`,
-      fix: `Resume with \`shrk migrate resume ${first.id}\` (or \`shrk migrate prune --include-failed\` to discard).`,
+      fix: `Resume with \`shrk migrate resume ${callerShellWord(first.id) ?? '"<id>"'}\` (or \`shrk migrate prune --include-failed\` to discard).`,
       whyThisMatters:
         "Failed migration checkpoints persist between runs so the agent or human can resume them. Doctor flags them so they don't linger silently.",
     },

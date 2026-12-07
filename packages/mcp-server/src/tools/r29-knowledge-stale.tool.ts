@@ -11,6 +11,7 @@ import {
 } from '@shrkcrft/inspector';
 import { knowledgeReferenceListing } from '@shrkcrft/knowledge';
 import type { IToolDefinition } from '../server/tool-definition.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 function nextHint(cmd: string): string {
   return `Next: \`${cmd}\` (CLI is the only write path).`;
@@ -82,7 +83,7 @@ export const getKnowledgeReferencesTool: IToolDefinition = {
     // the usable references + anchors and every malformed item with why. This
     // returned the raw value while the CLI listed a filtered one.
     return {
-      text: nextHint(`shrk knowledge references ${id}`),
+      text: nextHint(`shrk knowledge references ${callerShellWord(id) ?? '"<id>"'}`),
       data: knowledgeReferenceListing(entry),
     };
   },

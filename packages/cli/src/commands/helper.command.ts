@@ -41,6 +41,7 @@ import { writeRejectedEntriesNote } from '../output/rejected-entries-note.ts';
 import { ALLOW_EMPTY_FLAG, allowEmptyValve } from '../gates/allow-empty.ts';
 import { settleVerdict } from '../gates/settle-verdict.ts';
 import { verdictLine } from '../gates/verdict-line.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 const HELPER_SOURCES: readonly string[] = ['builtin', 'local', 'pack'];
 
@@ -242,7 +243,7 @@ export const helperPlanCommand: ICommandHandler = {
         if (!flagBool(args, 'json')) {
           process.stdout.write(renderHelperPlanText(plan));
           process.stdout.write(
-            `\nSaved plan to ${abs}\nApply: shrk apply ${abs} --verify-signature\n`,
+            `\nSaved plan to ${abs}\n${callerShellWord(abs) ? `Apply: shrk apply ${callerShellWord(abs)} --verify-signature\n` : ''}`,
           );
         } else {
           process.stdout.write(asJson({ saved: abs, plan, synthetic: HELPER_SYNTHETIC_TEMPLATE }) + '\n');

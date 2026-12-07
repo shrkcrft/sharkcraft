@@ -55,6 +55,7 @@ import { answerIncompleteInventory } from '../gates/incomplete-registry-inventor
 import type { IGateRuleResult } from '../gates/gate-envelope.ts';
 import { seamRejectedRules } from '../gates/seam-rejected-rules.ts';
 import { resolveRegistryNoun } from './registry-resolve.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 /** The inventory verbs, used to detect (and forgive) a verb-first invocation. */
 const INVENTORY_VERBS: ReadonlySet<string> = new Set(['list', 'exists', 'where', 'duplicates']);
@@ -260,7 +261,7 @@ async function runRegistryInventory(args: ParsedArgs, name: string): Promise<num
       if (verbFirst) {
         const example = names[0] ?? '<name>';
         process.stderr.write(
-          `"${name}" is a verb, not a registry — did you mean \`shrk registry ${example} ${name}\`?\n`,
+          `"${name}" is a verb, not a registry — did you mean \`shrk registry ${example} ${callerShellWord(name) ?? '"<name>"'}\`?\n`,
         );
       }
     }

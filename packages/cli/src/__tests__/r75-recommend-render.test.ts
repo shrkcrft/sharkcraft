@@ -159,7 +159,7 @@ describe('r75 recommend --json — nextCommand is the first rendered row', () =>
     'planning query: grounding is row 1 and the next command',
     () => {
       const json = JSON.parse(shrk(['recommend', 'analyze the billing dependencies', '--json']).stdout) as IRecommendJson;
-      expect(json.recommendations[0]!.command).toBe('shrk grounding "analyze the billing dependencies" --json');
+      expect(json.recommendations[0]!.command).toBe("shrk grounding 'analyze the billing dependencies' --json");
       expect(json.nextCommand).toBe(json.recommendations[0]!.command);
     },
     SPAWN_TIMEOUT_MS,

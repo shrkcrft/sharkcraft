@@ -19,6 +19,7 @@ import {
 } from '../command-registry.ts';
 import { PositionalMode } from '../dispatch/positional-mode.ts';
 import { asJson, header } from '../output/format-output.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 const KIND_MAP: Record<string, 'service' | 'utility' | 'test' | 'component'> = {
   service: 'service',
@@ -236,11 +237,13 @@ function globRe(g: string): RegExp {
   return new RegExp(re);
 }
 
-function buildSuggestedCommand(templateId: string, vars: Record<string, string>): string {
-  const name = vars.name ?? '<name>';
+export function buildSuggestedCommand(templateId: string, vars: Record<string, string>): string {
+  const name = vars.name === undefined ? '<name>' : (callerShellWord(vars.name) ?? '<name>');
   const flags = Object.entries(vars)
     .filter(([k]) => k !== 'name')
-    .map(([k, v]) => `--var ${k}=${v}`)
+    .map(([k, v]) => `--var ${callerShellWord(`${k}=${v}`) ?? '"<name>=<value>"'}`)
     .join(' ');
-  return `shrk gen ${templateId} ${name}${flags ? ' ' + flags : ''} --dry-run --save-plan /tmp/${templateId}.plan.json`;
+  const idWord = callerShellWord(templateId) ?? '"<template>"';
+  const planWord = callerShellWord(`/tmp/${templateId}.plan.json`) ?? '"<plan>"';
+  return `shrk gen ${idWord} ${name}${flags ? ' ' + flags : ''} --dry-run --save-plan ${planWord}`;
 }

@@ -1,4 +1,5 @@
-import { DevSessionPhase, type IDevSessionLoad } from './dev-session.ts';
+import { DevSessionPhase, devNextCommand, type IDevSessionLoad } from './dev-session.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 export interface IRenderDevSessionHtmlOptions {
   /** Computed next-action hint. */
@@ -44,8 +45,8 @@ export function renderDevSessionHtml(
 
   if (options.nextActionLine) {
     sections.push(`<h2>Next action</h2><pre class="next">${esc(options.nextActionLine)}</pre>`);
-  } else if (state?.nextAction) {
-    sections.push(`<h2>Next action</h2><pre class="next">${esc(state.nextAction)}</pre>`);
+  } else if (devNextCommand(load)) {
+    sections.push(`<h2>Next action</h2><pre class="next">${esc(devNextCommand(load) ?? '')}</pre>`);
   }
 
   return wrapHtml(`SharkCraft session ${load.id}`, sections.join('\n'));
@@ -158,11 +159,16 @@ function renderReports(load: IDevSessionLoad, includeLinks: boolean): string {
 function renderCommands(load: IDevSessionLoad): string {
   const id = load.id;
   const cmds: Array<[string, string]> = [
-    ['plan', `shrk dev plan ${id} --template <id> --name <name> [--var k=v ...]`],
-    ['apply', `shrk apply .sharkcraft/sessions/${id}/plans/<plan>.json --verify-signature`],
-    ['apply (session-aware)', `shrk apply .sharkcraft/sessions/${id}/plans/<plan>.json --session ${id} --verify-signature`],
-    ['validate', `shrk dev validate ${id}`],
-    ['report', `shrk dev report ${id}`],
+    ['plan', `shrk dev plan ${callerShellWord(id) ?? '"<session>"'} --template <id> --name <name> [--var k=v ...]`],
+    // the apply commands are left out when the session id cannot be one shell word
+    ...(callerShellWord(id)
+      ? ([
+          ['apply', `shrk apply .sharkcraft/sessions/${callerShellWord(id)}/plans/<plan>.json --verify-signature`],
+          ['apply (session-aware)', `shrk apply .sharkcraft/sessions/${callerShellWord(id)}/plans/<plan>.json --session ${callerShellWord(id)} --verify-signature`],
+        ] as Array<[string, string]>)
+      : []),
+    ['validate', `shrk dev validate ${callerShellWord(id) ?? '"<session>"'}`],
+    ['report', `shrk dev report ${callerShellWord(id) ?? '"<session>"'}`],
   ];
   return `<h2>Commands</h2><dl class="cmds">${cmds.map(([k, v]) => `<dt>${esc(k)}</dt><dd><pre>${esc(v)}</pre></dd>`).join('')}</dl>`;
 }

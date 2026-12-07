@@ -9,6 +9,8 @@ import {
 } from 'node:fs';
 import * as nodePath from 'node:path';
 import type { ITaskPacket } from './task-packet.ts';
+import { callerShellWord, quoteIfUnprintable } from '@shrkcrft/shared';
+import { safeStoreChild } from './safe-store-id.ts';
 
 export const DEV_SESSION_SCHEMA = 'sharkcraft.dev-session/v1';
 
@@ -136,8 +138,11 @@ export function getSessionsRoot(cwd: string): string {
   return nodePath.join(cwd, '.sharkcraft', 'sessions');
 }
 
+/** The session directory of `id`; throws for an id that is not one path segment inside the sessions store. */
 export function getDevSessionDir(cwd: string, id: string): string {
-  return nodePath.join(getSessionsRoot(cwd), id);
+  const dir = safeStoreChild(getSessionsRoot(cwd), id);
+  if (dir === null) throw new Error(`unsafe dev session id: ${JSON.stringify(id)}`);
+  return dir;
 }
 
 function readJsonIfExists<T>(file: string): T | null {
@@ -177,8 +182,8 @@ export function createDevSessionState(input: ICreateDevSessionInput): IDevSessio
     .slice(0, 5)
     .map((t) => t.id);
   const nextAction = input.packet.suggestedGen
-    ? `shrk dev plan ${input.id}`
-    : `shrk dev continue ${input.id}`;
+    ? `shrk dev plan ${callerShellWord(input.id) ?? '"<session>"'}`
+    : `shrk dev continue ${callerShellWord(input.id) ?? '"<session>"'}`;
   return {
     schema: DEV_SESSION_SCHEMA,
     id: input.id,
@@ -211,6 +216,7 @@ export function writeDevSessionState(cwd: string, state: IDevSessionState): IDev
 }
 
 export function readDevSessionState(cwd: string, id: string): IDevSessionState | null {
+  if (safeStoreChild(getSessionsRoot(cwd), id) === null) return null;
   const file = nodePath.join(getDevSessionDir(cwd, id), 'session.json');
   const raw = readJsonIfExists<IDevSessionState>(file);
   if (!raw) return null;
@@ -219,7 +225,8 @@ export function readDevSessionState(cwd: string, id: string): IDevSessionState |
 }
 
 export function scanDevSession(cwd: string, id: string): IDevSessionLoad | null {
-  const dir = getDevSessionDir(cwd, id);
+  const dir = safeStoreChild(getSessionsRoot(cwd), id);
+  if (dir === null) return null;
   if (!existsSync(dir)) return null;
   const taskFile = nodePath.join(dir, 'task.md');
   const packetFile = nodePath.join(dir, 'task-packet.json');
@@ -260,6 +267,15 @@ export function listDevSessions(cwd: string): string[] {
     .reverse();
 }
 
+/**
+ * The next command of a loaded session, recomputed from its state with
+ * `computeDevNextAction`. The `nextAction` string stored in `session.json` is
+ * repo data and is never echoed as a command. `null` for a legacy session.
+ */
+export function devNextCommand(load: IDevSessionLoad): string | null {
+  return load.state ? computeDevNextAction(load).command : null;
+}
+
 export interface IDevNextAction {
   /** Short human-facing phrase, e.g. "Generate plans". */
   action: string;
@@ -278,7 +294,7 @@ export function computeDevNextAction(load: IDevSessionLoad): IDevNextAction {
   if (load.legacy && load.intentFiles.length === 0 && load.plansOnDisk.length === 0) {
     return {
       action: 'Generate plans',
-      command: `shrk dev plan ${id}`,
+      command: `shrk dev plan ${callerShellWord(id) ?? '"<session>"'}`,
       reason: 'No plans saved yet for this session.',
       requiresHumanApproval: false,
     };
@@ -290,7 +306,7 @@ export function computeDevNextAction(load: IDevSessionLoad): IDevNextAction {
   if (load.plansOnDisk.length === 0 && load.intentFiles.length === 0) {
     return {
       action: 'Generate plans',
-      command: `shrk dev plan ${id}`,
+      command: `shrk dev plan ${callerShellWord(id) ?? '"<session>"'}`,
       reason: 'No plans or intents in this session yet.',
       requiresHumanApproval: false,
     };
@@ -302,8 +318,8 @@ export function computeDevNextAction(load: IDevSessionLoad): IDevNextAction {
     const templateId = first.replace(/\.intent\.md$/, '');
     return {
       action: 'Fill in missing variables and re-run dev plan',
-      command: `shrk dev plan ${id} --template ${templateId} --var <name>=<value>`,
-      reason: `Plan intent file ${first} needs required variables before it can be saved.`,
+      command: `shrk dev plan ${callerShellWord(id) ?? '"<session>"'} --template ${callerShellWord(templateId) ?? '"<template>"'} --var <name>=<value>`,
+      reason: `Plan intent file ${quoteIfUnprintable(first)} needs required variables before it can be saved.`,
       requiresHumanApproval: false,
     };
   }
@@ -321,7 +337,7 @@ export function computeDevNextAction(load: IDevSessionLoad): IDevNextAction {
   if (unreviewedPlans.length > 0) {
     return {
       action: 'Review saved plans',
-      command: `shrk dev plan ${id}`,
+      command: `shrk dev plan ${callerShellWord(id) ?? '"<session>"'}`,
       reason: `${unreviewedPlans.length} saved plan(s) have not been reviewed yet.`,
       requiresHumanApproval: false,
     };
@@ -334,9 +350,19 @@ export function computeDevNextAction(load: IDevSessionLoad): IDevNextAction {
   const unappliedPlans = load.plansOnDisk.filter((p) => !appliedNames.has(p.replace(/\.json$/, '')));
   if (unappliedPlans.length > 0) {
     const planFile = nodePath.join(load.dir, 'plans', unappliedPlans[0]!);
+    const planWord = callerShellWord(planFile);
+    if (!planWord) {
+      // The apply command is left out: the plan path cannot be one shell word.
+      return {
+        action: 'Apply a reviewed plan (human approval required)',
+        command: `shrk dev plans ${callerShellWord(id) ?? '"<session>"'}`,
+        reason: 'All saved plans have been reviewed; apply is the human step that writes files. No apply command is printed: the plan file name cannot be one shell word.',
+        requiresHumanApproval: true,
+      };
+    }
     return {
       action: 'Apply a reviewed plan (human approval required)',
-      command: `shrk apply ${planFile} --verify-signature`,
+      command: `shrk apply ${planWord} --verify-signature`,
       reason: 'All saved plans have been reviewed; apply is the human step that writes files.',
       requiresHumanApproval: true,
     };
@@ -347,7 +373,7 @@ export function computeDevNextAction(load: IDevSessionLoad): IDevNextAction {
   if (state && state.appliedPlans.length > 0 && validations.length === 0) {
     return {
       action: 'Run validation',
-      command: `shrk dev validate ${id}`,
+      command: `shrk dev validate ${callerShellWord(id) ?? '"<session>"'}`,
       reason: 'Plans have been applied but validation has not been run yet.',
       requiresHumanApproval: false,
     };
@@ -358,7 +384,7 @@ export function computeDevNextAction(load: IDevSessionLoad): IDevNextAction {
   if (lastValidation && lastValidation.passed && state?.phase !== DevSessionPhase.Completed) {
     return {
       action: 'Generate final report',
-      command: `shrk dev report ${id}`,
+      command: `shrk dev report ${callerShellWord(id) ?? '"<session>"'}`,
       reason: 'Validation passed; produce the human-readable audit trail.',
       requiresHumanApproval: false,
     };
@@ -368,7 +394,7 @@ export function computeDevNextAction(load: IDevSessionLoad): IDevNextAction {
   if (state?.phase === DevSessionPhase.Completed) {
     return {
       action: 'Session complete',
-      command: `shrk dev reports ${id}`,
+      command: `shrk dev reports ${callerShellWord(id) ?? '"<session>"'}`,
       reason: 'Final report has been generated.',
       requiresHumanApproval: false,
     };
@@ -377,7 +403,7 @@ export function computeDevNextAction(load: IDevSessionLoad): IDevNextAction {
   // Fallback — keep nudging towards plan/review.
   return {
     action: 'Continue the development workflow',
-    command: `shrk dev status ${id}`,
+    command: `shrk dev status ${callerShellWord(id) ?? '"<session>"'}`,
     reason: 'Session state did not match a known transition — inspect with dev status.',
     requiresHumanApproval: false,
   };
@@ -543,7 +569,7 @@ export function listDevSessionsDetailed(cwd: string): IDevSessionListItem[] {
       task: load.task,
       createdAt: load.state?.createdAt ?? null,
       updatedAt: load.state?.updatedAt ?? null,
-      nextAction: load.state?.nextAction ?? null,
+      nextAction: devNextCommand(load),
       legacy: load.legacy,
     });
   }
@@ -567,7 +593,10 @@ export interface IArchiveResult {
  * a reason rather than overwriting.
  */
 export function archiveDevSession(cwd: string, id: string): IArchiveResult {
-  const from = getDevSessionDir(cwd, id);
+  const from = safeStoreChild(getSessionsRoot(cwd), id);
+  if (from === null) {
+    return { archived: false, from: nodePath.join(getSessionsRoot(cwd), '<invalid id>'), to: nodePath.join(getSessionsArchiveRoot(cwd), '<invalid id>'), reason: 'the session id is not one path segment inside the sessions store' };
+  }
   const to = nodePath.join(getSessionsArchiveRoot(cwd), id);
   if (!existsSync(from)) {
     return { archived: false, from, to, reason: 'source missing' };
@@ -749,8 +778,8 @@ export function diffDevSessions(a: IDevSessionLoad, b: IDevSessionLoad): IDevDif
   const phaseB = bSide.phase;
   const pipelineA = a.state?.selectedPipeline ?? null;
   const pipelineB = b.state?.selectedPipeline ?? null;
-  const nextA = a.state?.nextAction ?? null;
-  const nextB = b.state?.nextAction ?? null;
+  const nextA = devNextCommand(a);
+  const nextB = devNextCommand(b);
   return {
     a: aSide,
     b: bSide,

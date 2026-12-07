@@ -6,9 +6,11 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
+import { callerShellWord } from '@shrkcrft/shared';
 import * as nodePath from 'node:path';
 import type { ITaskPacket } from './task-packet.ts';
 import type { ITaskDecomposition } from './task-decompose.ts';
+import { safeStoreChild } from './safe-store-id.ts';
 
 export const FEATURE_BUNDLE_SCHEMA = 'sharkcraft.feature-bundle/v1';
 
@@ -95,8 +97,11 @@ export function getBundlesRoot(cwd: string): string {
   return nodePath.join(cwd, '.sharkcraft', 'bundles');
 }
 
+/** The bundle directory of `id`; throws for an id that is not one path segment inside the bundles store. */
 export function getBundleDir(cwd: string, id: string): string {
-  return nodePath.join(getBundlesRoot(cwd), id);
+  const dir = safeStoreChild(getBundlesRoot(cwd), id);
+  if (dir === null) throw new Error(`unsafe bundle id: ${JSON.stringify(id)}`);
+  return dir;
 }
 
 function nowIso(): string {
@@ -135,7 +140,7 @@ export function createFeatureBundleState(input: ICreateFeatureBundleInput): IFea
     affectedFiles: [],
     affectedAreas: dec?.riskAreas ?? [],
     riskLevel: assessRisk(input.packet, dec),
-    nextAction: `shrk bundle plan ${input.id}`,
+    nextAction: `shrk bundle plan ${callerShellWord(input.id) ?? '"<bundle>"'}`,
     commandHints,
     warnings: [],
   };
@@ -168,6 +173,7 @@ export function writeFeatureBundle(cwd: string, bundle: IFeatureBundle): IFeatur
 }
 
 export function readFeatureBundle(cwd: string, id: string): IFeatureBundle | null {
+  if (safeStoreChild(getBundlesRoot(cwd), id) === null) return null;
   const file = nodePath.join(getBundleDir(cwd, id), 'bundle.json');
   if (!existsSync(file)) return null;
   try {
@@ -222,6 +228,17 @@ export function recomputeBundleStatus(bundle: IFeatureBundle): IFeatureBundle {
   if (allApplied && validatedOk) status = FeatureBundleStatus.Validated;
   if (bundle.validations.some((v) => !v.passed)) status = FeatureBundleStatus.Failed;
   return { ...bundle, status };
+}
+
+/**
+ * The next command printed for a stored bundle. The `nextAction` string stored in
+ * `bundle.json` is repo data and is echoed only when it is the one command this
+ * module builds at creation; otherwise the printed command is `shrk bundle show <id>`.
+ */
+export function printableBundleNextAction(bundle: IFeatureBundle): string {
+  const word = callerShellWord(bundle.id) ?? '"<bundle>"';
+  const created = `shrk bundle plan ${word}`;
+  return bundle.nextAction === created ? created : `shrk bundle show ${word}`;
 }
 
 export function setBundleNextAction(

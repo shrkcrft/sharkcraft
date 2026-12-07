@@ -3,6 +3,7 @@
  */
 import { QueryMatchKind, resolveQuery } from '@shrkcrft/inspector';
 import type { IToolDefinition } from '../server/tool-definition.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 function nextHint(cmd: string): string {
   return `Next: \`${cmd}\` (CLI is the only write path).`;
@@ -32,7 +33,7 @@ export const resolveQueryTool: IToolDefinition = {
       ...(limit ? { limit } : {}),
       ...(kinds ? { kinds } : {}),
     });
-    return { text: nextHint(`shrk trace ${query}`), data: resolution };
+    return { text: nextHint(`shrk trace ${callerShellWord(query) ?? '"<query>"'}`), data: resolution };
   },
 };
 

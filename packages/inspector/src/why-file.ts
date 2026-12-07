@@ -20,6 +20,7 @@ import { boundaryRuleCovers, boundaryRuleSeverity, matchesAny } from '@shrkcrft/
 import { deriveApplicability } from '@shrkcrft/rules';
 import { knowledgeAnchors, knowledgeReferences } from '@shrkcrft/knowledge';
 import type { ISharkcraftInspection } from './sharkcraft-inspector.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 export const WHY_FILE_SCHEMA = 'sharkcraft.why/v1';
 
@@ -341,18 +342,18 @@ function buildSuggestions(
 ): readonly string[] {
   const out: string[] = [];
   if (target.kind === 'missing') {
-    out.push(`shrk knowledge search "${target.inputPath}"`);
-    out.push(`shrk search "${target.inputPath}"`);
+    out.push(`shrk knowledge search ${callerShellWord(target.inputPath) ?? '"<path>"'}`);
+    out.push(`shrk search ${callerShellWord(target.inputPath) ?? '"<path>"'}`);
     return out;
   }
   if (rules.length > 0) {
-    out.push(`shrk rules get ${rules[0]!.id}`);
+    out.push(`shrk rules get ${callerShellWord(rules[0]!.id) ?? '"<id>"'}`);
   }
   if (knowledge.length > 0) {
-    out.push(`shrk knowledge get ${knowledge[0]!.id}`);
+    out.push(`shrk knowledge get ${callerShellWord(knowledge[0]!.id) ?? '"<id>"'}`);
   }
   out.push(`shrk check boundaries --since origin/main`);
-  out.push(`shrk impact "${target.relativePath}"`);
+  out.push(`shrk impact ${callerShellWord(target.relativePath) ?? '"<path>"'}`);
   return out;
 }
 

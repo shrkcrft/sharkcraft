@@ -31,6 +31,7 @@ import { loadSurfaceContext } from '../surface/load-surface-context.ts';
 import { catalogCommandSafety } from '../surface/catalog-command-safety.ts';
 import { dropNotApplicable, notApplicableHere, surfaceViewForCommand } from '../surface/audience-applicability.ts';
 import { buildSurfaceSummary } from '../surface/surface-summary.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 /**
  * `shrk recommend` renders THE ranked list (`rankRecommendationCandidates`,
@@ -184,7 +185,7 @@ export const recommendCommand: ICommandHandler = {
       write(
         `\n⚠ Coverage gap — nothing matched "${query}" with confidence (no routing hint, recipe or template cleared its floor).\n` +
           `  Suggest:\n` +
-          `    shrk coverage scaffolds --task "${query}"\n` +
+          `    shrk coverage scaffolds --task ${callerShellWord(query) ?? '"<task>"'}\n` +
           `    shrk feedback actions\n` +
           `    (or contribute a pack template / helper / routing hint)\n`,
       );
@@ -193,7 +194,7 @@ export const recommendCommand: ICommandHandler = {
       write(`\nGated (experimental, not enabled in this repo):\n`);
       for (const g of gated.slice(0, 3)) {
         write(`  $ ${g.command}  — ${g.why}\n`);
-        write(`      Enable: shrk surface enable ${g.viewCommand} --write\n`);
+        if (callerShellWord(g.viewCommand)) write(`      Enable: shrk surface enable ${callerShellWord(g.viewCommand)} --write\n`);
       }
       if (gated.length > 3) {
         write(`  … (${gated.length - 3} more — pass --include-gated --json to inspect)\n`);
@@ -262,7 +263,7 @@ interface IGatedRecommendation {
   command: string;
   viewCommand: string;
   why: string;
-  enableHint: string;
+  enableHint?: string;
 }
 
 interface IRawRecommendation {
@@ -309,7 +310,7 @@ function partitionByCallable<T extends IRawRecommendation>(
       command: r.command,
       viewCommand: view.command,
       why: r.why ?? '',
-      enableHint: `shrk surface enable ${view.command} --write`,
+      ...(callerShellWord(view.command) ? { enableHint: `shrk surface enable ${callerShellWord(view.command)} --write` } : {}),
     });
   }
   return { keep, gated, notApplicable };

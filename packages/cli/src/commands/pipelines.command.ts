@@ -7,6 +7,7 @@ import {
   expandKnowledgeEntriesCommands,
   expandPipelineCommands,
 } from '@shrkcrft/inspector';
+import { callerShellWord } from '@shrkcrft/shared';
 import { buildContext } from '@shrkcrft/context';
 import {
   findNextStep,
@@ -29,6 +30,7 @@ import {
 import { quoteIfUnprintable } from '@shrkcrft/shared';
 import { asJson, header, kv } from '../output/format-output.ts';
 import { writeRejectedEntriesNote } from '../output/rejected-entries-note.ts';
+import { varArg } from './var-arg.ts';
 
 export const pipelinesListCommand: ICommandHandler = {
   name: 'list',
@@ -380,9 +382,9 @@ export const pipelinesVarsCommand: ICommandHandler = {
         if (s.description) process.stdout.write(`    ${s.description}\n`);
       }
     }
-    const sampleVars = inputs.map((v) => `--var ${v.name}=${v.default ?? '<value>'}`).join(' ');
+    const sampleVars = inputs.map((v) => varArg(v.name, v.default)).join(' ');
     process.stdout.write(
-      `\nExample:\n  $ shrk pipelines script ${pipeline.id} --task "<task>" ${sampleVars}\n`,
+      `\nExample:\n  $ shrk pipelines script ${callerShellWord(pipeline.id) ?? '"<id>"'} --task "<task>" ${sampleVars}\n`,
     );
     return 0;
   },

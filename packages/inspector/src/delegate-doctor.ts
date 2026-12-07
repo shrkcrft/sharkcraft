@@ -10,6 +10,7 @@
  * delegation.
  */
 import { DELEGATE_QUERY_IDS, type ISharkCraftConfig } from '@shrkcrft/config';
+import { callerShellWord } from '@shrkcrft/shared';
 import { DoctorSeverity, type IDoctorCheck } from './doctor-result.ts';
 import { resolveDelegateCatalog } from './delegate-catalog.ts';
 
@@ -27,8 +28,8 @@ export function buildDelegateRecipeChecks(config: ISharkCraftConfig | null): IDo
         ? `verificationIds not in verificationCommands[]: ${r.unboundVerificationIds.join(', ')}`
         : 'no verificationIds declared';
     const consequence = isAnalysis
-      ? `\`shrk delegate analyze --recipe ${r.id}\` has no deterministic ground truth to check the model against.`
-      : `\`shrk delegate run --recipe ${r.id}\` would refuse to apply an unverified edit.`;
+      ? `\`shrk delegate analyze --recipe ${callerShellWord(r.id) ?? '"<id>"'}\` has no deterministic ground truth to check the model against.`
+      : `\`shrk delegate run --recipe ${callerShellWord(r.id) ?? '"<id>"'}\` would refuse to apply an unverified edit.`;
     out.push({
       id: `delegate-recipe-${r.id}`,
       title: `Delegate recipe "${r.id}" is not ${isAnalysis ? 'usable' : 'delegatable'}`,
@@ -36,7 +37,7 @@ export function buildDelegateRecipeChecks(config: ISharkCraftConfig | null): IDo
       message: `${reason} — ${consequence}`,
       category: 'delegate',
       code: isAnalysis ? 'recipe-ungrounded' : 'recipe-unverified',
-      recommendedFix: `shrk delegate explain ${r.id}`,
+      recommendedFix: `shrk delegate explain ${callerShellWord(r.id) ?? '"<id>"'}`,
       whyThisMatters: isAnalysis
         ? 'An analysis recipe grounds the model on a deterministic report; without a known groundedOn there is no ground truth to cross-check findings against, so the recipe is unusable.'
         : 'A recipe with an unbound verification has no deterministic gate; the worker can only run a VERIFIED edit, so the recipe is unusable until its verificationIds bind to a verificationCommands[] entry.',
@@ -57,7 +58,7 @@ export function buildDelegateRecipeChecks(config: ISharkCraftConfig | null): IDo
         message: `${badQueries.join(', ')} — not in DELEGATE_QUERY_IDS (${DELEGATE_QUERY_IDS.join(', ')}); the model can never call them.`,
         category: 'delegate',
         code: 'recipe-unknown-query',
-        recommendedFix: `shrk delegate explain ${r.id}`,
+        recommendedFix: `shrk delegate explain ${callerShellWord(r.id) ?? '"<id>"'}`,
       });
     }
     if (r.escalateTo !== undefined && !patchIds.has(r.escalateTo)) {
@@ -68,7 +69,7 @@ export function buildDelegateRecipeChecks(config: ISharkCraftConfig | null): IDo
         message: `escalateTo "${r.escalateTo}" is not an existing patch recipe — \`--escalate\` would be a no-op.`,
         category: 'delegate',
         code: 'recipe-bad-escalation',
-        recommendedFix: `shrk delegate explain ${r.id}`,
+        recommendedFix: `shrk delegate explain ${callerShellWord(r.id) ?? '"<id>"'}`,
       });
     }
   }

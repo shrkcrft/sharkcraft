@@ -7,6 +7,7 @@ import {
 } from '@shrkcrft/api-surface-diff';
 import { GraphStore } from '@shrkcrft/graph';
 import type { IGateResult } from '../schema/quality-gate.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 export interface IApiDiffGateOptions {
   /** Path to a saved `IApiSurface` baseline. Required. */
@@ -42,7 +43,7 @@ export function apiDiffGate(projectRoot: string, options: IApiDiffGateOptions): 
       label: 'API surface',
       status: 'skipped',
       message: `Baseline read failed: ${(e as Error).message}`,
-      nextCommands: ['shrk api-diff capture --output ' + options.baselinePath],
+      nextCommands: ['shrk api-diff capture --output ' + (callerShellWord(options.baselinePath) ?? '"<path>"')],
       durationMs: Date.now() - start,
     };
   }
@@ -76,7 +77,7 @@ export function apiDiffGate(projectRoot: string, options: IApiDiffGateOptions): 
         changed: diff.changed,
         breaking: diff.breakingCount,
       },
-      nextCommands: [`shrk api-diff ${options.baselinePath}`],
+      nextCommands: [`shrk api-diff ${callerShellWord(options.baselinePath) ?? '"<path>"'}`],
       durationMs: Date.now() - start,
     };
   }

@@ -104,9 +104,9 @@ function mcpGateReason(cliCommand: string, view: ISurfaceCommandView): string {
   const refusal = surfaceRefusalFor(view);
   switch (refusal.reasonCode) {
     case SurfaceRefusalReason.ToolMaintenance:
-      return `${refusal.reason} To run it anyway: ${refusal.enableCommand}`;
+      return refusal.enableCommand ? `${refusal.reason} To run it anyway: ${refusal.enableCommand}` : refusal.reason;
     case SurfaceRefusalReason.Disabled:
-      return `${refusal.reason} To allow it again: ${refusal.enableCommand}`;
+      return refusal.enableCommand ? `${refusal.reason} To allow it again: ${refusal.enableCommand}` : refusal.reason;
     case SurfaceRefusalReason.Experimental:
       return view.detail
         ? `Sibling CLI command \`${cliCommand}\` is experimental: ${view.detail}.`

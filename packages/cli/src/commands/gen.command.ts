@@ -1,4 +1,5 @@
 import { inspectSharkcraft } from '@shrkcrft/inspector';
+import { callerShellWord } from '@shrkcrft/shared';
 import {
   buildSavedPlan,
   FileChangeType,
@@ -22,6 +23,7 @@ import {
   typecheckEmittedFiles,
   type IEmittedTypecheckResult,
 } from '../validation/typecheck-emitted.ts';
+import { varArg } from './var-arg.ts';
 
 const CHANGE_LABEL: Record<FileChangeType, string> = {
   [FileChangeType.Create]: 'CREATE',
@@ -172,16 +174,16 @@ export const genCommand: ICommandHandler = {
         .filter((v): v is string => typeof v === 'string');
       if (missingVarNames.length > 0) {
         process.stdout.write(
-          '\nSee `shrk templates vars ' + template.id + '` for required variables.\n',
+          '\nSee `shrk templates vars ' + (callerShellWord(template.id) ?? '"<id>"') + '` for required variables.\n',
         );
         const sampleVars = template.variables
           .map(
             (v) =>
-              `--var ${v.name}=${v.examples?.[0] ?? v.default ?? '<value>'}`,
+              varArg(v.name, v.examples?.[0] ?? v.default),
           )
           .join(' ');
         process.stdout.write(
-          `Example:\n  $ shrk gen ${template.id} <name> ${sampleVars} --dry-run\n`,
+          `Example:\n  $ shrk gen ${callerShellWord(template.id) ?? '"<id>"'} <name> ${sampleVars} --dry-run\n`,
         );
       }
       if (!plan.changes.length) return 1;

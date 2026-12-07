@@ -19,6 +19,7 @@ import {
 import { rankAll, type IRankAllResult } from './task-ranker.ts';
 import { buildUncertaintyReport, type IUncertaintyReport } from './uncertainty-report.ts';
 import type { ISharkcraftInspection } from './sharkcraft-inspector.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 export const SCAFFOLD_COVERAGE_SCHEMA = 'sharkcraft.scaffold-coverage/v1';
 
@@ -156,9 +157,9 @@ function suggestAdditions(missing: readonly string[], taskOrDomain: string): str
 
 function buildNextCommands(taskOrDomain: string): string[] {
   return [
-    `shrk task "${taskOrDomain}" --explain-ranking`,
-    `shrk search "${taskOrDomain}" --explain`,
-    `shrk task "${taskOrDomain}" --show-coverage-gaps`,
+    `shrk task ${callerShellWord(taskOrDomain) ?? '"<task>"'} --explain-ranking`,
+    `shrk search ${callerShellWord(taskOrDomain) ?? '"<task>"'} --explain`,
+    `shrk task ${callerShellWord(taskOrDomain) ?? '"<task>"'} --show-coverage-gaps`,
     `shrk fix preview --template-drift`,
   ];
 }

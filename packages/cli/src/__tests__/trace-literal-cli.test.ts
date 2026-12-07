@@ -58,7 +58,7 @@ describe('a26 trace literal CLI', () => {
     });
     // Exit-code semantics of the fuzzy path are unchanged (no match → 1).
     expect(rc).toBe(1);
-    expect(err).toContain('shrk trace literal "zzz-no-such-thing"');
+    expect(err).toContain('shrk trace literal zzz-no-such-thing');
     expect(err.toLowerCase()).toContain('hint:');
   });
 

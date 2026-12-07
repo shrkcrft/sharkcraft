@@ -3,6 +3,7 @@ import type { ISurfaceDenial } from './i-surface-denial.ts';
 import { SurfaceLayer } from './surface-layer.ts';
 import { SurfaceRefusalReason } from './surface-refusal-reason.ts';
 import { TierSource } from './tier.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 /**
  * Structured error returned when a user / agent invokes a command the
@@ -27,7 +28,8 @@ export interface ISurfaceNotEnabledError {
   /** Why the gate refused (round 11): `experimental` · `tool-maintenance` · `disabled`. */
   reasonCode: SurfaceRefusalReason;
   reason: string;
-  enableCommand: string;
+  /** Absent when the command or selector cannot be printed as one shell word (the command writes). */
+  enableCommand?: string;
   explainCommand: string;
 }
 
@@ -51,7 +53,7 @@ export function makeSurfaceNotEnabledError(
     reason:
       options.reason ??
       `Command \`${command}\` is an experimental tier — not enabled in this repo.`,
-    enableCommand: `shrk surface enable ${shellWord(command)}`,
+    ...(callerShellWord(command) ? { enableCommand: `shrk surface enable ${callerShellWord(command)}` } : {}),
     explainCommand: `shrk surface explain ${shellWord(command)}`,
   };
 }
@@ -70,7 +72,7 @@ export function surfaceRefusalFor(view: IGatedView): ISurfaceNotEnabledError {
       tier: 'experimental',
       reasonCode: SurfaceRefusalReason.ToolMaintenance,
       reason: `\`${view.command}\` maintains SharkCraft itself and does not apply to this repository — this is not a check failure.`,
-      enableCommand: `shrk surface enable ${shellWord(view.command)} --write`,
+      ...(callerShellWord(view.command) ? { enableCommand: `shrk surface enable ${callerShellWord(view.command)} --write` } : {}),
       explainCommand,
     };
   }
@@ -87,9 +89,13 @@ export function surfaceRefusalFor(view: IGatedView): ISurfaceNotEnabledError {
       } — this is not a check failure.`,
       // A config deny is undone where it was declared; a profile deny is
       // overridden by an explicit config enable.
-      enableCommand: byConfig
-        ? `shrk surface allow ${shellWord(selector)} --write`
-        : `shrk surface enable ${shellWord(view.command)} --write`,
+      ...((byConfig ? callerShellWord(selector) : callerShellWord(view.command))
+        ? {
+            enableCommand: byConfig
+              ? `shrk surface allow ${callerShellWord(selector)} --write`
+              : `shrk surface enable ${callerShellWord(view.command)} --write`,
+          }
+        : {}),
       explainCommand,
     };
   }
@@ -109,8 +115,10 @@ export function renderSurfaceNotEnabledText(
           'so it is gated outside the SharkCraft repository.',
       );
       lines.push('');
-      lines.push('To run it anyway:');
-      lines.push(`  $ ${err.enableCommand}`);
+      if (err.enableCommand) {
+        lines.push('To run it anyway:');
+        lines.push(`  $ ${err.enableCommand}`);
+      }
       lines.push('');
       lines.push('Why it is gated:');
       lines.push(`  $ ${err.explainCommand}`);
@@ -119,8 +127,10 @@ export function renderSurfaceNotEnabledText(
     case SurfaceRefusalReason.Disabled:
       lines.push(err.reason);
       lines.push('');
-      lines.push('To allow it again:');
-      lines.push(`  $ ${err.enableCommand}`);
+      if (err.enableCommand) {
+        lines.push('To allow it again:');
+        lines.push(`  $ ${err.enableCommand}`);
+      }
       lines.push('');
       lines.push('Why it is gated:');
       lines.push(`  $ ${err.explainCommand}`);
@@ -133,8 +143,10 @@ export function renderSurfaceNotEnabledText(
   lines.push('');
   lines.push(`It is tier=${err.tier}. ${err.reason}`);
   lines.push('');
-  lines.push('Enable it:');
-  lines.push(`  $ ${err.enableCommand}`);
+  if (err.enableCommand) {
+    lines.push('Enable it:');
+    lines.push(`  $ ${err.enableCommand}`);
+  }
   lines.push('');
   lines.push('Or see why it is gated:');
   lines.push(`  $ ${err.explainCommand}`);
@@ -160,7 +172,7 @@ export function surfaceRefusalOutput(
     : { stdout: '', stderr: renderSurfaceNotEnabledText(err) };
 }
 
-/** A command path / selector as ONE shell word: quoted when it holds a space or a glob. */
+/** A command path / selector as ONE shell word (the one quoting authority); the placeholder when it cannot be one. */
 function shellWord(value: string): string {
-  return /^[A-Za-z0-9._/:=@-]+$/.test(value) ? value : JSON.stringify(value);
+  return callerShellWord(value) ?? '"<command>"';
 }

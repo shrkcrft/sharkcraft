@@ -48,6 +48,7 @@ import {
   buildDashboardSessions,
   buildDashboardStats,
   inspectSharkcraft,
+  devNextCommand,
   renderDevSessionHtml,
   scanDevSession,
   type ISharkcraftInspection,
@@ -736,7 +737,7 @@ function serveSessionReportHtml(
     return respondError(res, 404, 'not-found', `Unknown session: ${sessionId}`);
   }
   const html = renderDevSessionHtml(load, {
-    nextActionLine: load.state?.nextAction ?? undefined,
+    nextActionLine: devNextCommand(load) ?? undefined,
   });
   res.statusCode = 200;
   res.setHeader('content-type', 'text/html; charset=utf-8');

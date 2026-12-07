@@ -1,4 +1,5 @@
 import * as nodePath from 'node:path';
+import { callerShellWord } from '@shrkcrft/shared';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import {
@@ -175,8 +176,8 @@ export function createSharkcraftServer(config: CreateSharkcraftServerOptions): {
           reason:
             decision.reason ??
             `MCP tool ${name} is gated: its CLI sibling \`${decision.command}\` is experimental and not enabled.`,
-          enableCommand: `shrk surface enable ${decision.command}`,
-          explainCommand: `shrk surface explain ${decision.command}`,
+          enableCommand: `shrk surface enable ${callerShellWord(decision.command) ?? '"<id>"'}`,
+          explainCommand: `shrk surface explain ${callerShellWord(decision.command) ?? '"<id>"'}`,
         };
         return {
           content: [

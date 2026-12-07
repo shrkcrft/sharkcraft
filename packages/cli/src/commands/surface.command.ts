@@ -28,6 +28,7 @@ import {
   type ISurfaceConfigDiff,
   type ISurfaceConfigEdit,
 } from '../surface/surface-config-writer.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 /**
  * `shrk surface`. Top-level introspection + opt-in management
@@ -312,7 +313,7 @@ async function runExplain({ cwd, json, target }: IExplainArgs): Promise<number> 
     // point the user at the profile-aware verb instead of a bare "unknown".
     if (availableProfiles.some((p) => p.id === target)) {
       process.stderr.write(
-        `'${target}' is a surface profile, not a command. Try: shrk surface profiles get ${target}\n`,
+        `'${target}' is a surface profile, not a command. Try: shrk surface profiles get ${callerShellWord(target) ?? '"<profile>"'}\n`,
       );
       return 2;
     }
@@ -381,11 +382,15 @@ async function runExplain({ cwd, json, target }: IExplainArgs): Promise<number> 
         "It maintains SharkCraft itself (its docs set, examples, release artifacts or command catalog), so it does not apply to this repository. Invoking it exits 78 — this is not a check failure.\n",
       );
     }
-    const remedy = refusal.enableCommand.endsWith('--write') ? refusal.enableCommand : `${refusal.enableCommand} --write`;
+    const remedy = refusal.enableCommand
+      ? refusal.enableCommand.endsWith('--write') ? refusal.enableCommand : `${refusal.enableCommand} --write`
+      : undefined;
     const allowAgain =
       refusal.reasonCode === SurfaceRefusalReason.Disabled && view.deniedBy?.origin === SurfaceLayer.Config;
-    process.stdout.write(allowAgain ? '\nTo allow it again:\n' : '\nTo enable:\n');
-    process.stdout.write(`  $ ${remedy}\n`);
+    if (remedy) {
+      process.stdout.write(allowAgain ? '\nTo allow it again:\n' : '\nTo enable:\n');
+      process.stdout.write(`  $ ${remedy}\n`);
+    }
     // Another profile only helps when the profile is what gates it.
     const profileGated =
       refusal.reasonCode === SurfaceRefusalReason.Experimental || view.deniedBy?.origin === SurfaceLayer.Profile;
@@ -398,7 +403,9 @@ async function runExplain({ cwd, json, target }: IExplainArgs): Promise<number> 
       ? `Hidden by the active profile (${activeProfile?.id}).`
       : 'Hidden by surface.hidden in sharkcraft.config.ts.';
     process.stdout.write('\n' + reason + ' To restore visibility:\n');
-    process.stdout.write(`  $ shrk surface unhide ${target} --write\n`);
+    // A target that cannot be one shell word leaves the writing command out.
+    const targetWord = callerShellWord(target);
+    if (targetWord) process.stdout.write(`  $ shrk surface unhide ${targetWord} --write\n`);
   }
 
   return 0;
@@ -446,8 +453,8 @@ function refuseIfInvalid(op: IMutateArgs['op'], view: ISurfaceCommandView): stri
   }
   if (op === 'enable' && view.deniedBy?.origin === SurfaceLayer.Config) {
     return (
-      `${view.command} is disabled by surface.disabled ('${view.deniedBy.selector}'), which wins over surface.enabled. ` +
-      `Run: shrk surface allow '${view.deniedBy.selector}' --write`
+      `${view.command} is disabled by surface.disabled ('${view.deniedBy.selector}'), which wins over surface.enabled.` +
+      (callerShellWord(view.deniedBy.selector) ? ` Run: shrk surface allow ${callerShellWord(view.deniedBy.selector)} --write` : '')
     );
   }
   if (op === 'enable' && view.tier !== CommandTier.Experimental && !view.enabled) {

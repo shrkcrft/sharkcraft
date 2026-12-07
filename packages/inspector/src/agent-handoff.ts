@@ -17,9 +17,10 @@
  */
 
 import { expandGatePlaceholders } from './expand-gate-placeholders.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 import * as nodePath from 'node:path';
-import { readFeatureBundle, type IFeatureBundle } from './feature-bundle.ts';
-import { scanDevSession, DevSessionPlanStatus, type IDevSessionLoad, type IDevSessionState } from './dev-session.ts';
+import { printableBundleNextAction, readFeatureBundle, type IFeatureBundle } from './feature-bundle.ts';
+import { devNextCommand, scanDevSession, DevSessionPlanStatus, type IDevSessionLoad, type IDevSessionState } from './dev-session.ts';
 import { buildAgentBrief, BriefMode, type IAgentBrief } from './agent-brief.ts';
 import { getChangedFiles } from './git-helpers.ts';
 import { buildTaskRiskReport, type ITaskRiskReport } from './task-risk.ts';
@@ -151,7 +152,7 @@ function describeSession(load: IDevSessionLoad): {
   const artifacts: { kind: string; path: string }[] = [];
   const approvals: string[] = [];
   if (!state) {
-    return { status: 'legacy', next: `shrk dev status ${load.id}`, artifacts, approvals };
+    return { status: 'legacy', next: `shrk dev status ${callerShellWord(load.id) ?? '"<session>"'}`, artifacts, approvals };
   }
   if (state.briefFile) artifacts.push({ kind: 'brief', path: state.briefFile });
   for (const a of state.appliedPlans ?? []) {
@@ -160,7 +161,7 @@ function describeSession(load: IDevSessionLoad): {
   for (const v of state.validations ?? []) {
     artifacts.push({ kind: 'validation', path: v.startedAt });
   }
-  const next = state.nextAction ? state.nextAction : `shrk dev status ${state.id}`;
+  const next = devNextCommand(load) ?? `shrk dev status ${callerShellWord(state.id) ?? '"<session>"'}`;
   for (const p of state.plans ?? []) {
     if (p.status === DevSessionPlanStatus.Saved || p.status === DevSessionPlanStatus.Reviewed) {
       approvals.push(`Review + apply plan "${p.file}".`);
@@ -182,7 +183,7 @@ function describeBundle(bundle: IFeatureBundle): {
   for (const v of bundle.validations ?? []) {
     artifacts.push({ kind: 'validation', path: v.startedAt });
   }
-  const next = bundle.nextAction ?? 'shrk bundle show ' + bundle.id;
+  const next = printableBundleNextAction(bundle);
   const approvals: string[] = [];
   for (const plan of bundle.plans ?? []) {
     if (plan.status === 'saved' || plan.status === 'reviewed' || plan.status === 'intent') {

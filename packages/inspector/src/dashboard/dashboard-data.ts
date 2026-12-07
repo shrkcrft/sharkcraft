@@ -66,6 +66,7 @@ import { loadScaffoldPatternsFromInspection } from '../scaffold-patterns.ts';
 import { buildQualityReport, type IQualityConfig } from '../quality-report.ts';
 import { buildSafetyAudit } from '../safety-audit.ts';
 import { buildRepositoryStats } from '../repository-stats.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 /* -------------------------------------------------------------------------- */
 /* shared helpers                                                              */
@@ -389,12 +390,12 @@ export function buildDashboardSessionDetail(
     plans: load.plansOnDisk.map((p) => ({ id: p, path: nodePath.join(sessionDir, 'plans', p) })),
     commandHints: [
       commandHint(
-        `shrk dev open ${sessionId} --serve --live --port 0`,
+        `shrk dev open ${callerShellWord(sessionId) ?? '"<session>"'} --serve --live --port 0`,
         'Open the session HTML report and watch updates',
         'read-only',
       ),
       commandHint(
-        `shrk report session ${sessionId} --format html --output ./session.html`,
+        `shrk report session ${callerShellWord(sessionId) ?? '"<session>"'} --format html --output ./session.html`,
         'Render a standalone HTML report',
         'read-only',
       ),
@@ -742,7 +743,7 @@ export function buildDashboardReview(
     suggestedChecks: [],
     artifacts: [artifactRef('review-packet', path, { format: 'json' })],
     commandHints: [
-      commandHint(`shrk report review ${path} --format html --output ./review.html`, 'Render the packet as HTML', 'read-only'),
+      commandHint(`shrk report review ${callerShellWord(path) ?? '"<path>"'} --format html --output ./review.html`, 'Render the packet as HTML', 'read-only'),
     ],
   };
 }

@@ -9,6 +9,7 @@ import {
   KnowledgeRenameVerb,
 } from '@shrkcrft/inspector';
 import type { IToolDefinition } from '../server/tool-definition.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 function nextHint(cmd: string): string {
   return `Next: \`${cmd}\` (CLI is the only write path).`;
@@ -56,7 +57,7 @@ export const previewKnowledgeRenameTool: IToolDefinition = {
         ...(typeof input.toPath === 'string' ? { toPath: input.toPath } : {}),
         ...(typeof input.toTargetId === 'string' ? { toTargetId: input.toTargetId } : {}),
       });
-      return { text: nextHint(`shrk knowledge update-anchor ${anchorId}`), data: plan };
+      return { text: nextHint(`shrk knowledge update-anchor ${callerShellWord(anchorId) ?? '"<id>"'}`), data: plan };
     }
     return { text: `Unknown kind: ${kind}`, data: null };
   },
