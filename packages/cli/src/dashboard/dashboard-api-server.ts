@@ -63,6 +63,7 @@ import {
   buildDashboardRoutes,
 } from './code-intelligence-data.ts';
 import { buildKnowledgeAsk } from './knowledge-ask.ts';
+import { hostHeaderAllowed } from './host-header-allowed.ts';
 
 const SCHEMA_ID = 'sharkcraft.dashboard-api/v1';
 
@@ -187,7 +188,13 @@ export async function startDashboardApiServer(opts: IServerOptions): Promise<ISe
   const startedAt = Date.now();
   const sessionHubs = new Map<string, ISessionHub>();
   const ctx: IServerContext = { opts, startedAt, sessionHubs, globalHub: null };
+  let boundPort = port;
   const server = http.createServer(async (req, res) => {
+    if (!hostHeaderAllowed(req, host, boundPort)) {
+      res.statusCode = 403;
+      res.end();
+      return;
+    }
     try {
       await handle(req, res, ctx);
     } catch (err) {
@@ -197,6 +204,7 @@ export async function startDashboardApiServer(opts: IServerOptions): Promise<ISe
   await new Promise<void>((resolve) => server.listen(port, host, () => resolve()));
   const addr = server.address();
   const realPort = typeof addr === 'object' && addr ? addr.port : port;
+  boundPort = realPort;
   return {
     url: `http://${host}:${realPort}`,
     host,
