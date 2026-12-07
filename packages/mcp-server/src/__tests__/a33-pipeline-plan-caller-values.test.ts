@@ -31,6 +31,7 @@ describe('create_pipeline_plan', () => {
     expect(res.data.nothingToRun.some((n) => n.startsWith('s1: not shown — the value of <task> holds a line break'))).toBe(true);
     const live = res.data.script.split('\n').filter((l) => l.trim() !== '' && !l.trimStart().startsWith('#'));
     expect(live.some((l) => l.includes('evil'))).toBe(false);
+    expect(res.data.script).toContain('# nothing to run — s1: not shown — the value of <task> holds a line break');
   });
 
   test('a task with shell syntax is one quoted word', async () => {

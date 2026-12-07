@@ -26,6 +26,7 @@ import {
   type ICommandHandler,
   type ParsedArgs,
 } from '../command-registry.ts';
+import { quoteIfUnprintable } from '@shrkcrft/shared';
 import { asJson, header, kv } from '../output/format-output.ts';
 import { writeRejectedEntriesNote } from '../output/rejected-entries-note.ts';
 
@@ -142,7 +143,7 @@ export const pipelinesContextCommand: ICommandHandler = {
     process.stdout.write(formatPipelineFull(shown.pipeline) + '\n');
     for (const n of shown.nothingToRun) process.stdout.write(`nothing to run — ${n}\n`);
     process.stdout.write('\n');
-    process.stdout.write(header(`Task context: ${task}`));
+    process.stdout.write(header(`Task context: ${quoteIfUnprintable(task)}`));
     process.stdout.write(
       `tokens ≈ ${ctxResult.totalTokens} / ${ctxResult.maxTokens}, sections: ${ctxResult.sections.length}\n\n`,
     );
@@ -204,15 +205,16 @@ export const pipelinesPlanCommand: ICommandHandler = {
       return 0;
     }
 
-    process.stdout.write(header(`Plan: ${pipeline.title} (task: ${task})`));
+    // Caller text is printed on one line, its control characters escaped (a task cannot forge a `$` line).
+    process.stdout.write(header(`Plan: ${pipeline.title} (task: ${quoteIfUnprintable(task)})`));
     for (let i = 0; i < interpolated.length; i += 1) {
       const step = interpolated[i]!;
       const req = step.required ? '' : ' (optional)';
       const review = step.humanReview ? ' — human review' : '';
       const when = step.enabledWhen ? ` — when ${step.enabledWhen}` : '';
       process.stdout.write(`\n${i + 1}. [${step.type}] ${step.id}${req}${review}${when}\n`);
-      if (step.description) process.stdout.write(`     ${step.description}\n`);
-      if (step.instruction) process.stdout.write(`     instruction: ${step.instruction}\n`);
+      if (step.description) process.stdout.write(`     ${quoteIfUnprintable(step.description)}\n`);
+      if (step.instruction) process.stdout.write(`     instruction: ${quoteIfUnprintable(step.instruction)}\n`);
       if (step.mcpTools.length) process.stdout.write(`     mcpTools: ${step.mcpTools.join(', ')}\n`);
       for (const c of step.cliCommands) process.stdout.write(`     $ ${c}\n`);
       if (step.references.length) {
@@ -301,18 +303,19 @@ export const pipelinesNextCommand: ICommandHandler = {
       else process.stdout.write('(no remaining steps)\n');
       return 0;
     }
-    if (flagBool(args, 'json')) {
-      process.stdout.write(asJson(next) + '\n');
-      return 0;
-    }
-    process.stdout.write(`Next step: [${next.type}] ${next.id}${next.humanReview ? ' — HUMAN REVIEW' : ''}\n`);
-    if (next.description) process.stdout.write(`  ${next.description}\n`);
-    if (next.instruction) process.stdout.write(`  instruction: ${next.instruction}\n`);
-    if (next.mcpTools.length) process.stdout.write(`  mcpTools: ${next.mcpTools.join(', ')}\n`);
-    for (const c of next.cliCommands) process.stdout.write(`  $ ${c}\n`);
+    // The step's commands that were left out are named, in JSON as in text.
     const nextNothing = [...shownNext.nothingToRun, ...interp.nothingToRun].filter(
       (l) => l.startsWith(`${next.id}:`) || l.startsWith(`${next.id} (`),
     );
+    if (flagBool(args, 'json')) {
+      process.stdout.write(asJson(nextNothing.length > 0 ? { ...next, nothingToRun: nextNothing } : next) + '\n');
+      return 0;
+    }
+    process.stdout.write(`Next step: [${next.type}] ${next.id}${next.humanReview ? ' — HUMAN REVIEW' : ''}\n`);
+    if (next.description) process.stdout.write(`  ${quoteIfUnprintable(next.description)}\n`);
+    if (next.instruction) process.stdout.write(`  instruction: ${quoteIfUnprintable(next.instruction)}\n`);
+    if (next.mcpTools.length) process.stdout.write(`  mcpTools: ${next.mcpTools.join(', ')}\n`);
+    for (const c of next.cliCommands) process.stdout.write(`  $ ${c}\n`);
     for (const n of nextNothing) process.stdout.write(`  nothing to run — ${n}\n`);
     return 0;
   },

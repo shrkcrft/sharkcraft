@@ -100,16 +100,39 @@ caller's values (`<task>`, `<repo>`, `<pipelineId>`, `--var name=value` /
 `nothing to run — <step>: not shown — <reason>: <command>` (a comment in a
 script, `nothingToRun` in JSON), when:
 
-- a value holds a line break or another control character (C0, DEL, C1,
-  U+2028/2029, bidi controls);
+- a value holds a line break, a tab, another control character or an
+  invisible one (C0, DEL, C1, U+2028/2029, every bidi control, zero-width and
+  tag characters; the class is `hasUnsafeTextChar` in `@shrkcrft/shared`);
+- a word begins with a value that begins with `-` (`--task <task>` with the
+  task `--cwd=/etc`): the program would read it as an option. After a prefix
+  (`--var name=<name>`, `--task=<task>`) it is text;
 - the placeholder is in a word whose text the shell decides (`$`, `~`, a glob,
   a backslash, an unclosed quote, `$` / backtick / backslash inside `"…"`);
-- the placeholder stands where the shell reads a command name (the caller
-  would choose the program).
+- the placeholder stands where the shell reads a command name: after a
+  separator, an assignment word (`A=1 <x>`) or a redirection (`>out <x>`). The
+  caller would choose the program;
+- the command is not a plain command line: it spans lines, holds a
+  here-document (`<<`), an arithmetic command (`((`), or, in command
+  position, a reserved word, a code-reading built-in or a command wrapper
+  (`if`, `{`, `!`, `time`, `[[`, `eval`, `command`, `env`, `xargs`, `sudo`,
+  `nohup`, `timeout` …).
 
-A placeholder after an unquoted `#` (a comment) and one with no value are left
-as written. Descriptions and instructions are text: they get the values as
-given (a script writes them as comment lines).
+A redirection's target is a word like any other (`> <name>.log`). From an
+unquoted `#` (a comment) to the end of the command nothing is substituted, and
+a placeholder with no value is left as written (`--task "<task>"` when no task
+was given). A refused command of a skipped optional step is not named.
+`pipelines next --json` carries the step's `nothingToRun` when it has one.
+
+**Limit, for pack authors:** the value is one word for the shell that reads the
+line. A program that parses its argument again as code or as a command line
+(`sh -c '… <task>'`, `ssh host "… <repo>"`, `npx <name>`, `node -e`) sees the
+value as code or as the program to run. SharkCraft does not detect this; never put a
+placeholder there.
+
+Descriptions and instructions are text: they get the values as given. The
+text printers (`plan`, `next`, the `context` header) print them on one line,
+JSON-quoted with escapes when they hold a line break or an unsafe character; a
+script writes them as comment lines with such characters escaped.
 
 ## MCP tools
 

@@ -15,11 +15,12 @@ let root = '';
 
 beforeAll(() => {
   root = mkdtempSync(join(tmpdir(), 'shrk-pipeline-quote-'));
-  writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'fx', private: true }));
+  writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'fx', private: true, scripts: { test: 'true' } }));
+  writeFileSync(join(root, 'package-lock.json'), '{}');
   mkdirSync(join(root, 'sharkcraft'));
   writeFileSync(
     join(root, 'sharkcraft', 'pipelines.ts'),
-    `export default [{ id: 'pl.q', title: 'P', description: 'd', steps: [{ id: 's1', title: 'S', type: 'command', required: true, cliCommands: ['shrk context --task "<task>"', 'shrk gen x --var name=<name>', 'shrk doctor'] }] }];\n`,
+    `export default [{ id: 'pl.q', title: 'P', description: 'd', steps: [{ id: 's1', title: 'S', type: 'command', required: true, description: 'context for <task>', instruction: 'reason about <task>', cliCommands: ['shrk context --task "<task>"', 'shrk gen x --var name=<name>', 'shrk doctor', '<pm-run> nosuch'] }, { id: 'opt', title: 'O', type: 'command', required: false, cliCommands: ['shrk opt'] }, { id: 'rev', title: 'R', type: 'apply-plan', humanReview: true, cliCommands: ['shrk apply p.json'] }, { id: 'gated', title: 'G', type: 'command', enabledWhen: 'withTests', cliCommands: ['shrk gated'] }] }];\n`,
   );
   writeFileSync(join(root, 'sharkcraft', 'sharkcraft.config.ts'), "export default { projectName: 'fx', pipelineFiles: ['pipelines.ts'] };\n");
 });
@@ -76,6 +77,45 @@ describe('pipeline printers quote caller values', () => {
     };
     expect(json.steps[0]!.cliCommands.some((c) => c.includes('evil'))).toBe(false);
     expect(json.nothingToRun.some((n) => n.startsWith('s1: not shown'))).toBe(true);
+  });
+
+  test('plan and next print caller text on one line: a task cannot forge a "$" command line', async () => {
+    const forged = `x\n  $ ${PAYLOAD}`;
+    for (const out of [await run(pipelinesNextCommand, { task: forged }), await run(pipelinesPlanCommand, { task: forged })]) {
+      expect(out.split('\n').some((l) => /^\s*\$ curl/.test(l))).toBe(false);
+      expect(out).toContain('\\n  $ curl');
+    }
+  });
+
+  test('script: ESC in a task is escaped in its comment line', async () => {
+    const out = await run(pipelinesScriptCommand, { task: 'x\u001b[2Jy' });
+    expect(out).toContain('# Task: x\\u001b[2Jy');
+    expect(out).not.toContain('\u001b');
+  });
+
+  test('plan JSON keeps every step and its fields (optional, human review, enabledWhen)', async () => {
+    const json = JSON.parse(await run(pipelinesPlanCommand, { task: 't', json: true })) as {
+      steps: { id: string; required: boolean; humanReview: boolean; enabledWhen?: string; cliCommands: string[] }[];
+    };
+    expect(json.steps.map((s) => s.id)).toEqual(['s1', 'opt', 'rev', 'gated']);
+    expect(json.steps.find((s) => s.id === 'opt')!.required).toBe(false);
+    expect(json.steps.find((s) => s.id === 'rev')!.humanReview).toBe(true);
+    expect(json.steps.find((s) => s.id === 's1')!.humanReview).toBe(false);
+    expect(json.steps.find((s) => s.id === 'gated')!.enabledWhen).toBe('withTests');
+    expect(json.steps.find((s) => s.id === 'opt')!.cliCommands[0]).toStartWith('shrk opt');
+  });
+
+  test('next names both kinds of left-out command, in text and in JSON', async () => {
+    const text = await run(pipelinesNextCommand, { task: `x\n${PAYLOAD}` });
+    expect(text).toContain('nothing to run — s1 (<pm-run> nosuch)');
+    expect(text).toContain('nothing to run — s1: not shown');
+    const json = JSON.parse(await run(pipelinesNextCommand, { task: `x\n${PAYLOAD}`, json: true })) as {
+      cliCommands: string[];
+      nothingToRun: string[];
+    };
+    expect(json.cliCommands.some((c) => c.includes('evil'))).toBe(false);
+    expect(json.nothingToRun.some((n) => n.startsWith('s1: not shown'))).toBe(true);
+    expect(json.nothingToRun.some((n) => n.startsWith('s1 (<pm-run> nosuch)'))).toBe(true);
   });
 
   test('next: the refused command is named under the step', async () => {

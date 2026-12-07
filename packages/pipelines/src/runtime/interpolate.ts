@@ -86,12 +86,13 @@ export function interpolatePipeline(
   const includeAll = options.includeOptional?.includes('*') === true;
   const includeSet = new Set(options.includeOptional ?? []);
 
-  function substituteCommands(step: IPipelineStep): string[] {
+  function substituteCommands(step: IPipelineStep, skipped: boolean): string[] {
     const commands: string[] = [];
     for (const c of step.cliCommands ?? []) {
       const r = substituteCommandPlaceholders(c, commandValues);
       if (r.ok) commands.push(r.command);
-      else nothingToRun.push(`${step.id}: not shown — ${r.reason}: ${quoteIfUnprintable(c)}`);
+      // A skipped step is not printed: its refusals are not named either.
+      else if (!skipped) nothingToRun.push(`${step.id}: not shown — ${r.reason}: ${quoteIfUnprintable(c)}`);
     }
     return commands;
   }
@@ -111,7 +112,7 @@ export function interpolatePipeline(
       required: requiredDefault,
       humanReview: step.humanReview === true,
       mcpTools: step.mcpTools ?? [],
-      cliCommands: substituteCommands(step),
+      cliCommands: substituteCommands(step, skipped),
       references: step.references ?? [],
       skipped,
     };
