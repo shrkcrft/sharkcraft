@@ -101,19 +101,26 @@ takes values at all:
 
 1. **A plain command line.** One line, and outside single quotes nothing but
    plain characters (`A-Z a-z 0-9 _ @ % + = : , . / -`), blanks, `;`, `&`,
-   `|`, redirections (`<`, `>`, `>>`, `>&`, `<&`, `>|`, `&>`) and `"…"` parts
+   `|`, redirections (`<`, `>`, `>>`, `>&`, `<&`, `>|`; not `&>`, which dash
+   reads as `&` then `>`) and `"…"` parts
    without `$`, backtick or backslash. A backslash, `$`, a backtick, a glob
    (`*`, `?`, `[`), a brace, `~`, `!`, `(` / `)` (subshells, `$(…)`, `<(…)`),
    a here-document (`<<`), an unclosed quote or a non-ASCII blank makes the
    line not plain. On a plain line the words and simple commands SharkCraft
    reads are the ones a POSIX shell, bash or zsh reads.
-2. **SharkCraft as the program.** A value goes only into an argument (or a
-   redirection target, `> <name>.log`) of a simple command whose program is
-   `shrk` or `sharkcraft` (by basename, `./node_modules/.bin/shrk` included,
-   or launched as `npx shrk`, `bunx shrk`, `pnpx shrk`), `cd` or `echo`. Never
-   into the program name, an assignment word (`X=<x>`) or any other program's
-   arguments — so no list of programs that run their arguments has to be
-   complete.
+2. **SharkCraft as the program.** A value goes only into an argument of a
+   simple command whose program is `shrk` or `sharkcraft` (by basename,
+   `./node_modules/.bin/shrk` included, or launched as `npx|bunx|pnpx shrk`,
+   `bun run|x shrk`, `pnpm exec|dlx shrk`, `yarn run shrk`) or `cd`. Never
+   into the program name, an assignment word (`X=<x>`), a redirection target
+   (`> <name>.log`: the caller would choose the file written or read), any
+   other program's arguments (`echo` included: zsh's and dash's `echo` read
+   backslash escapes), or the value of a SharkCraft option that runs it as a
+   shell command (`--command` of `apply`, `dev` and `packs watch`) — so no
+   list of programs that run their arguments has to be complete. Package-manager and
+   build commands (`npx nx test <name>`, `npm run x -- <name>`, `git …`) take
+   no caller value: write them without a placeholder, or leave the step to a
+   `shrk` command.
 
 A command that fails either rule, or whose value cannot be one safe word, is
 left out and named as `nothing to run — <step>: not shown — <reason>:
@@ -134,6 +141,11 @@ substituted; a placeholder with no value is left as written (`--task
 "<task>"` when no task was given); a line that takes no value is printed as
 written, whatever it holds. A refused command of a skipped optional step is
 not named.
+
+**Limit, for pack authors:** the rules govern where a value can stand on the
+line. A value a pack pipes into, writes to, or `cd`s toward a program that
+executes it (`echo <x> | sh`, `echo <x> > run.sh && sh run.sh`, `cd <x> && sh
+install.sh`) is still the pack author's responsibility.
 
 Descriptions and instructions are text: they get the values as given. The
 text printers (`plan`, `next`, the `context` header) print them on one line,

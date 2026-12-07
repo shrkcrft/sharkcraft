@@ -1,9 +1,9 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { substituteCommandPlaceholders } from '../runtime/substitute-command-placeholders.ts';
+import { SHRK_COMMAND_RUNNING_OPTIONS, substituteCommandPlaceholders } from '../runtime/substitute-command-placeholders.ts';
 import { definePipeline, interpolatePipeline, PipelineStepType, renderPipelineScript } from '../index.ts';
 
 function ok(command: string, values: Record<string, string>): string {
@@ -33,7 +33,7 @@ function shellWords(line: string): string[] {
 }
 
 const NOT_PLAIN = 'not a plain command line';
-const NOT_ALLOWED = 'a value goes only into a shrk, cd or echo command';
+const NOT_ALLOWED = 'a value goes only into a shrk or cd command';
 
 describe('substituteCommandPlaceholders', () => {
   test('a value is one quoted word, whatever the quoting the pack wrote around the placeholder', () => {
@@ -51,14 +51,15 @@ describe('substituteCommandPlaceholders', () => {
     expect(ok('shrk apply <plan.json> --verify && echo <doesNotExist> | cat', { task: 't' })).toBe(
       'shrk apply <plan.json> --verify && echo <doesNotExist> | cat',
     );
-    expect(ok('echo <task>  # not checked: <task>', { task: 'a b' })).toBe("echo 'a b'  # not checked: <task>");
-    expect(ok("echo \"x y\" '$HOME' <task>", { task: 'a b' })).toBe("echo \"x y\" '$HOME' 'a b'");
-    expect(ok("echo '$HOME <task>'", { task: 'a b' })).toBe("echo '$HOME a b'");
-    expect(ok('echo if <task>', { task: 'a b' })).toBe("echo if 'a b'");
+    expect(ok('shrk x <task>  # not checked: <task>', { task: 'a b' })).toBe("shrk x 'a b'  # not checked: <task>");
+    expect(ok("shrk x \"x y\" '$HOME' <task>", { task: 'a b' })).toBe("shrk x \"x y\" '$HOME' 'a b'");
+    expect(ok("shrk x '$HOME <task>'", { task: 'a b' })).toBe("shrk x '$HOME a b'");
+    expect(ok('shrk x if <task>', { task: 'a b' })).toBe("shrk x if 'a b'");
     expect(ok('shrk x do <task>', { task: 'a b' })).toBe("shrk x do 'a b'");
     expect(ok('shrk\tx\t<task>', { task: 'a b' })).toBe("shrk\tx\t'a b'");
-    expect(ok('echo <constructor> <toString> <task>', { task: 'a b' })).toBe("echo <constructor> <toString> 'a b'");
-    expect(ok("echo '<constructor>' <task>", { task: 'a b' })).toBe("echo '<constructor>' 'a b'");
+    expect(ok('shrk x <task> <constructor>', { task: 'a b' })).toBe("shrk x 'a b' <constructor>");
+    expect(ok('shrk x <task> # <constructor> <toString>', { task: 'a b' })).toBe("shrk x 'a b' # <constructor> <toString>");
+    expect(ok("shrk x '<constructor>' <task>", { task: 'a b' })).toBe("shrk x '<constructor>' 'a b'");
     // A line that takes no value is returned as it is, whatever it holds.
     for (const c of ['if true; then shrk doctor; fi', 'echo $HOME `date`', 'echo "<name>']) expect(ok(c, { name: 'a; b' })).toBe(c);
   });
@@ -122,16 +123,18 @@ describe('substituteCommandPlaceholders', () => {
   test('a value is never the program name or part of an assignment word', () => {
     for (const c of ['<tool> run', 'shrk doctor && <tool> run', 'shrk doctor; <tool>', 'shrk doctor | <tool>', 'A=1 <tool>',
       '_X=1 <tool>', '>out <tool>', '2>out <tool> x', '2>&1 <tool>', '>&2 <tool>', '>|o <tool>', '<&0 <tool>', '1>&2 <tool>',
-      'shrk x; 2>&1 <tool>', 'shrk x && >&2 <tool>', '0<in <tool>', '&>out <tool>', '<in <tool>', 'shrk x |& <tool>']) {
+      'shrk x; 2>&1 <tool>', 'shrk x && >&2 <tool>', '0<in <tool>', '<in <tool>', 'shrk x |& <tool>']) {
       expect(refused(c, { tool: 'rm' })).toContain('command name');
     }
+    expect(refused('&>out <tool>', { tool: 'rm' })).toContain(NOT_PLAIN);
     expect(refused('X=<name> shrk doctor', { name: 'a' })).toContain('assignment word');
     expect(refused('npx <tool> x', { tool: 'rm' })).toContain('would name the program');
   });
 
   test('a value goes only into a shrk, sharkcraft, cd or echo command', () => {
     for (const c of ['shrk x <task>', 'sharkcraft x <task>', '/usr/local/bin/shrk x <task>', './node_modules/.bin/shrk x <task>',
-      'npx shrk x <task>', 'bunx sharkcraft x <task>', 'pnpx shrk x <task>', 'cd <task>', 'echo <task>', 'X=1 shrk <task>',
+      'npx shrk x <task>', 'bunx sharkcraft x <task>', 'pnpx shrk x <task>', 'bun run shrk x <task>', 'bun x shrk x <task>',
+      'pnpm exec shrk x <task>', 'pnpm dlx shrk x <task>', 'yarn run shrk x <task>', 'cd <task>', 'X=1 shrk <task>',
       'cd <task> && shrk doctor', 'shrk x --task <task> | cat']) {
       expect(ok(c, { task: 'a b' })).toContain("'a b'");
     }
@@ -140,19 +143,62 @@ describe('substituteCommandPlaceholders', () => {
     const others = ['eval', 'exec', 'source', '.', 'declare', 'typeset', 'printf', 'read', 'test', 'let', 'trap', 'command',
       'builtin', 'sh', 'bash', 'zsh', 'bash-5.2', 'pwsh', 'env', 'xargs', 'sudo', 'su', 'nohup', 'timeout', 'setsid', 'busybox',
       'print', 'noglob', 'zparseopts', 'then', 'do', 'else', 'time', 'while', 'until', 'for', 'if', 'git', 'npm', 'node', 'cat',
-      'find', 'ssh', 'python', '/usr/bin/env', '=shrk', '"shrk"', "'shrk'", 'shr""k', 'npx other', 'npx --yes shrk', 'yarn shrk'];
-    for (const p of others) expect(refused(`${p} x <task>`, { task: 'v' })).toContain(NOT_ALLOWED);
+      'find', 'ssh', 'python', '/usr/bin/env', '=shrk', '"shrk"', "'shrk'", 'shr""k', 'npx other', 'npx --yes shrk', 'echo',
+      'bun', 'bun run other', 'bun run run shrk', 'npm run shrk', 'npm exec shrk', 'pnpm run shrk'];
+    for (const p of others) expect(refused(`${p} x <task>`, { task: 'v' })).toMatch(/a value goes only into a shrk or cd command|would name the program/);
   });
 
-  test('a redirection operand and arguments after a redirection are words', () => {
-    expect(ok('shrk context --task <task> > <name>.log', { task: 'a b', name: 'x y' })).toBe(
-      "shrk context --task 'a b' > 'x y.log'",
+  test('the allow-list in detail: launchers, other programs, plain characters, SharkCraft options that run', () => {
+    // The NGE pack's `npx nx … <name>` shape is refused: nx runs targets and `nx exec` runs any command.
+    for (const c of ['npx nx test @nge/product-<name>', 'npx nx run cdl:regen -- --primitive=<name>', 'nx test <name>', 'ls <name>',
+      'npx ./x/shrk <name>', 'npm run cli -- <name>', 'bun run cli -- <name>']) {
+      expect(refused(c, { name: 'v' })).toContain(NOT_ALLOWED);
+    }
+    expect(ok('/usr/bin/npx shrk x <name>', { name: 'a b' })).toBe("/usr/bin/npx shrk x 'a b'");
+    // The plain characters the real pack uses are plain.
+    expect(ok('shrk gen x @nge/p-<name> cdl:regen --targets=web,angular 50% a+b', { name: 'v' })).toBe(
+      'shrk gen x @nge/p-v cdl:regen --targets=web,angular 50% a+b',
     );
+    // SharkCraft options whose value it runs as a shell command never take a value.
+    for (const c of ['shrk apply p.json --command <task>', 'shrk dev validate --command=<task>', 'npx shrk packs watch --command <task>',
+      'shrk apply p.json "--command=<task>"', "shrk apply p.json '--command' <task>"]) {
+      expect(refused(c, { task: 'v' })).toContain('runs it as a shell command');
+    }
+    expect(ok('shrk apply p.json --command "npm test" --task <task>', { task: 'a b' })).toBe(
+      "shrk apply p.json --command \"npm test\" --task 'a b'",
+    );
+  });
+
+  test('every CLI flag named like a command is in the set of options that run their value', () => {
+    // A new verb that reads `--run` / `--exec` / `--cmd` / `--command` and runs it must be added to the set.
+    const cliSrc = join(import.meta.dir, '..', '..', '..', 'cli', 'src');
+    const flags = new Set<string>();
+    const walk = (dir: string): void => {
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        const p = join(dir, e.name);
+        if (e.isDirectory()) {
+          if (e.name !== '__tests__') walk(p);
+        } else if (e.name.endsWith('.ts')) {
+          for (const m of readFileSync(p, 'utf8').matchAll(/flag(?:String|List)\(args, *'(command|cmd|run|exec)'\)/g)) flags.add(`--${m[1]}`);
+        }
+      }
+    };
+    walk(cliSrc);
+    expect(flags.size).toBeGreaterThan(0);
+    for (const f of flags) expect(SHRK_COMMAND_RUNNING_OPTIONS.has(f)).toBe(true);
+  });
+
+  test('a value is never a redirection target; arguments after a redirection are still arguments', () => {
+    for (const c of ['shrk context --task <task> > <name>.log', '> <name>.log shrk doctor', 'p x > <name>', 'shrk x < <name>',
+      'shrk x 2> <name>', 'shrk x >> <name>', '> <name>', '< <name>', 'cd <task> > <name>']) {
+      expect(refused(c, { task: 'a', name: '/home/u/.bashrc' })).toMatch(/redirection target|a value goes only into/);
+    }
     expect(ok('shrk x 2>/dev/null --task <task>', { task: 'a b' })).toBe("shrk x 2>/dev/null --task 'a b'");
     expect(ok('shrk x >&2 <task>', { task: 'a b' })).toBe("shrk x >&2 'a b'");
-    expect(ok('shrk x &>out <task>', { task: 'a b' })).toBe("shrk x &>out 'a b'");
     expect(ok('shrk x 2>&1 <task>', { task: 'a b' })).toBe("shrk x 2>&1 'a b'");
-    expect(ok('> <name>.log shrk doctor', { name: 'x y' })).toBe("> 'x y.log' shrk doctor");
+    expect(ok('shrk x > out.log --task <task>', { task: 'a b' })).toBe("shrk x > out.log --task 'a b'");
+    // `&>` is a bashism dash reads as `&` then `>`: the line is not plain.
+    expect(refused('shrk x &>out <task>', { task: 'a b' })).toContain(NOT_PLAIN);
   });
 });
 

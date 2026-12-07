@@ -4,8 +4,6 @@ import { escapeUnsafeTextChars, hasUnsafeTextChar, quotePosixArg } from '@shrkcr
 const PLACEHOLDER_AT = /^<([a-zA-Z][a-zA-Z0-9_-]*)>/;
 /** Characters a POSIX shell gives no meaning to outside quotes (the bare set of `quotePosixArg`). */
 const PLAIN_CHAR = /[A-Za-z0-9_@%+=:,./-]/;
-/** A program name that is one bare word: no quotes, escapes, expansions or `=`. */
-const BARE_NAME = /^[A-Za-z0-9_@%+:,./-]+$/;
 /** Characters that end an unquoted word. */
 const WORD_END = /[ \t\n\r\v\f;&|()<>]/;
 /** Characters that separate simple commands. */
@@ -18,13 +16,27 @@ const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 const LINE_BREAK = /[\n\r\v\f\u2028\u2029]/;
 
 /**
- * The programs a caller value may follow, by basename: SharkCraft itself, and two built-ins that only move or
- * print. Every other program is refused, so no list of programs that run their arguments has to be complete.
+ * The programs a caller value may follow, by basename: SharkCraft itself, and `cd`, which only moves. Every
+ * other program is refused, so no list of programs that run their arguments has to be complete. (`echo` is not
+ * here: zsh's and dash's `echo` read backslash escapes in a value.)
  */
-const VALUE_PROGRAMS = new Set(['shrk', 'sharkcraft', 'cd', 'echo']);
-/** Package runners that may name SharkCraft as the program (`npx shrk …`). */
-const LAUNCHERS = new Set(['npx', 'bunx', 'pnpx']);
+const VALUE_PROGRAMS = new Set(['shrk', 'sharkcraft', 'cd']);
+/** Package runners that may name SharkCraft as the program, with the one word allowed between (`bun run shrk`). */
+const LAUNCHERS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ['npx', new Set<string>()],
+  ['bunx', new Set<string>()],
+  ['pnpx', new Set<string>()],
+  ['bun', new Set(['run', 'x'])],
+  ['pnpm', new Set(['exec', 'dlx'])],
+  ['yarn', new Set(['run'])],
+]);
 const LAUNCHED = new Set(['shrk', 'sharkcraft']);
+/**
+ * SharkCraft's own options whose value it runs as a shell command (`shrk apply … --command <shell>`,
+ * `shrk dev … --command`, `shrk packs watch --command`). A value is never their operand. A test cross-checks
+ * this set against the flags the CLI reads.
+ */
+export const SHRK_COMMAND_RUNNING_OPTIONS: ReadonlySet<string> = new Set(['--command']);
 
 export type CommandSubstitution =
   | { readonly ok: true; readonly command: string }
@@ -47,7 +59,7 @@ type Token = IWordToken | { readonly kind: 'redirect' | 'separator' | 'space' | 
  * one shell word, and an argument of SharkCraft, for the shell that reads the line.
  *
  * A line takes values only when it is a **plain command line**: one line, and outside single quotes nothing
- * but plain characters, blanks, `;`, `&`, `|`, redirections (`<`, `>`, `>>`, `>&`, `<&`, `>|`, `&>`) and
+ * but plain characters, blanks, `;`, `&`, `|`, redirections (`<`, `>`, `>>`, `>&`, `<&`, `>|`) and
  * `"…"` parts without `$`, backtick or backslash. Then the words and simple commands read here are the ones
  * a POSIX shell, bash or zsh reads: no escape, expansion, glob, brace, history, subshell, substitution or
  * here-document can move a boundary. From an unquoted `#` (a comment) to the end nothing is substituted.
@@ -59,8 +71,13 @@ type Token = IWordToken | { readonly kind: 'redirect' | 'separator' | 'space' | 
  * - a value holds a character of the unsafe class (`@shrkcrft/shared`: line breaks, controls, bidi, invisible);
  * - a word's first character comes from a value that begins with `-` (the program would read an option);
  * - the value would be the program name or part of an assignment word;
+ * - the value would be a redirection target (the caller would choose the file written or read);
  * - the value would be an argument of a program other than `shrk` / `sharkcraft` (by basename, or launched by
- *   `npx` / `bunx` / `pnpx`), `cd` or `echo`.
+ *   `npx` / `bunx` / `pnpx`, `bun run|x`, `pnpm exec|dlx`, `yarn run`) or `cd`, or the value of a SharkCraft
+ *   option that runs it (`--command`).
+ *
+ * A value a pack pipes into, writes to, or `cd`s toward a program that executes it (`echo <x> | sh`,
+ * `cd <x> && sh install.sh`) is still the pack author's responsibility (docs/pipelines.md).
  *
  * `values` holds only the placeholders to replace; a placeholder not in it is left as written.
  */
@@ -112,19 +129,22 @@ export function substituteCommandPlaceholders(
 function judgeSimpleCommand(tokens: readonly Token[]): string | null {
   let operandNext = false;
   let program: IWordToken | null = null;
-  // A launcher (`npx`) is the program only until the word after it names SharkCraft.
-  let launcherPending = false;
+  // While a launcher (`npx`, `bun run`) has not named SharkCraft yet: the middle words still allowed.
+  let launcher: ReadonlySet<string> | null = null;
+  // The previous argument was an option whose value SharkCraft runs.
+  let runningOptionPending = false;
   for (const t of tokens) {
     if (t.kind === 'redirect') {
       operandNext = true;
       continue;
     }
     if (t.kind !== 'word' || t.fd) continue;
+    const names = [...new Set(t.keys)].map((k) => `<${k}>`).join(', ');
     if (operandNext) {
       operandNext = false;
+      if (t.keys.length > 0) return `${names} would be a redirection target: the caller would choose the file`;
       continue;
     }
-    const names = [...new Set(t.keys)].map((k) => `<${k}>`).join(', ');
     if (program === null) {
       if (ASSIGNMENT.test(t.raw)) {
         if (t.keys.length > 0) return `${names} is in an assignment word`;
@@ -132,20 +152,29 @@ function judgeSimpleCommand(tokens: readonly Token[]): string | null {
       }
       if (t.keys.length > 0) return `${names} stands where the shell reads a command name`;
       program = t;
-      launcherPending = LAUNCHERS.has(basename(t.raw));
+      launcher = LAUNCHERS.get(basename(t.raw)) ?? null;
       continue;
     }
-    if (launcherPending) {
-      launcherPending = false;
+    if (launcher !== null) {
       if (t.keys.length > 0) return `${names} would name the program "${program.raw}" runs`;
       if (LAUNCHED.has(t.raw)) {
         program = t;
+        launcher = null;
         continue;
       }
+      // One allowed middle word (`run`, `x`, `exec` …); then SharkCraft must follow.
+      launcher = launcher.has(t.raw) ? new Set<string>() : null;
+      if (launcher !== null) continue;
     }
+    const wasRunningOption = runningOptionPending;
+    runningOptionPending = t.keys.length === 0 && SHRK_COMMAND_RUNNING_OPTIONS.has(t.text);
     if (t.keys.length === 0) continue;
-    if (!BARE_NAME.test(program.raw) || !VALUE_PROGRAMS.has(basename(program.raw))) {
-      return `${names} would be an argument of "${program.raw}"; a value goes only into a shrk, cd or echo command`;
+    if (!VALUE_PROGRAMS.has(basename(program.raw))) {
+      return `${names} would be an argument of "${program.raw}"; a value goes only into a shrk or cd command`;
+    }
+    // Judged on the word's text, so a quoted `"--command=<x>"` is the same option.
+    if (wasRunningOption || SHRK_COMMAND_RUNNING_OPTIONS.has(t.text.split('=')[0]!)) {
+      return `${names} would be the value of a SharkCraft option that runs it as a shell command`;
     }
   }
   return null;
@@ -185,6 +214,7 @@ function lex(
     if (c === '>' || (c === '<' && known(i) === null) || (c === '&' && command[i + 1] === '>')) {
       let j = i + 1;
       if (c === '<' && command[j] === '<') notPlain ??= 'it holds a here-document';
+      if (c === '&') notPlain ??= 'it holds "&>", which dash reads as "&" then ">"';
       while (j < n && '<>&|'.includes(command[j]!) && !(command[j] === '<' && known(j) !== null)) j += 1;
       tokens.push({ kind: 'redirect', raw: command.slice(i, j) });
       i = j;
