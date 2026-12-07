@@ -35,7 +35,7 @@ Selected fields:
 | --- | --- |
 | `allowedFiles` / `forbiddenFiles` | Files the agent is and isn't allowed to touch. |
 | `allowedCommands` / `forbiddenCommands` | CLI / MCP commands the agent may and may not call. |
-| `requiredValidations` | `bun test`, `shrk doctor`, etc. — must pass. |
+| `requiredValidations` | The repository's test and type-check commands, `shrk doctor`, etc. — must pass. |
 | `requiredReviews` | Human/API reviews needed. |
 | `requiredPlanReviews` | `shrk plan review` + `shrk plan simulate` if applicable. |
 | `humanApprovalGates` | Where a human must explicitly approve. |

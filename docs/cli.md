@@ -41,6 +41,9 @@
 | `shrk schemas list / get / write` | Export JSON Schemas (envelope, adoption-state, etc.) |
 | `shrk commands doctor` | Validate the command catalog invariants |
 | `shrk safety audit --json` | Auditable safety report |
+| `shrk graph index / impact` | Build the import graph store ([`graph-store.md`](graph-store.md)); reverse-walk impact ([`impact-analysis.md`](impact-analysis.md)) |
+| `shrk tests impact --files a,b` | Which specs the import graph reaches, with commands for the repository ([`test-impact.md`](test-impact.md)) |
+| `shrk tests confirm --selection <file>` | Did the selected specs actually run and pass, read from report files ([`tests-confirm.md`](tests-confirm.md)) |
 | `shrk version` | Print version |
 
 All commands support `--json` for machine-friendly output where it makes sense.
@@ -48,6 +51,8 @@ All commands support `--json` for machine-friendly output where it makes sense.
 The complete catalogue (84 entries with safety levels) is available via
 `shrk commands --json` or `GET /api/commands` once the dashboard is running.
 See `docs/command-catalog.md` for the curated catalogue model.
+
+Every command printed for the repository you point SharkCraft at is built from that repository's own package manager and scripts; see [`workspace-commands.md`](workspace-commands.md).
 
 ## Variables for templates
 

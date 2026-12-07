@@ -69,7 +69,9 @@ Read from `package.json scripts`. Mapped:
 
 The command is rendered with the effective package manager
 (`bun run / pnpm / yarn / npm run`). When no lockfile + no `packageManager`
-field exists, we fall back to the `has-bun` profile signal, otherwise `npm`.
+field exists, scripts run through `npm` and an install is refused; a profile
+signal such as `has-bun` is not evidence of the manager. See
+[`workspace-commands.md`](workspace-commands.md).
 
 ## Boundary rules
 

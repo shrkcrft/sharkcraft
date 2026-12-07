@@ -15,6 +15,24 @@ from its code. Read-only; deterministic. Schema:
 | `deprecated-recommendation` | Doc recommends a tool that has been superseded (e.g. TSLint). |
 | `doc-vs-config-conflict` | Reserved for future config-aware checks. |
 
+## How a path a document names is resolved
+
+One precedence (`docPathReferenceResolves`) decides whether a `missing-path`
+reference exists:
+
+- `./x` and `../x` resolve beside the document only.
+- `/x` resolves at the repository root only (a root-relative link; a system
+  path such as `/etc/hosts` is reported).
+- Any other path whose first segment exists at the repository root resolves at
+  the root only, so a local file never hides a missing root reference.
+- Otherwise the path resolves beside the document.
+- A path that leaves the repository, lexically or through a symbolic link,
+  never resolves.
+
+`x` and `./x` on one line are separate references, and the message shows the
+form as written. A trailing source location (`file.ts:91`, `#L91-L99`) is
+stripped first.
+
 ## What it does NOT do
 
 - It does not reformat docs.

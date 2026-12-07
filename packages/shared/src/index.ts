@@ -3,7 +3,7 @@
  * multiple packages without belonging to any one of them. Intentionally
  * kept minimal — do not dump utilities here when @shrkcrft/core fits.
  */
-export const SHARKCRAFT_VERSION = '0.1.0-alpha.32';
+export const SHARKCRAFT_VERSION = '0.1.0-alpha.33';
 
 export { runGitLines, type IGitLinesResult } from './run-git-lines.ts';
 export { isSafeGitRevision } from './git-revision.ts';
