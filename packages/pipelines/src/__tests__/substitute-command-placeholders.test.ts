@@ -217,6 +217,13 @@ describe('substituteCommandPlaceholders', () => {
     expect(refused('shrk x --out <t><b>', { t: '.', b: '.' })).toContain('outside the workspace');
     expect(refused('shrk x --out=.<t>/y', { t: '.' })).toContain('outside the workspace');
     for (const v of ['C:\\x', 'C:/x', '\\\\srv\\share', '\\x']) expect(refused('shrk x --task <t>', { t: v })).toContain('outside the workspace');
+    // Round 10: after every `=` as well (`--var out=…`, `--key=a=…`), and a trusted root after `..` is its own segment.
+    expect(refused('shrk x --var out=.<t>/y', { t: '.' })).toContain('outside the workspace');
+    expect(refused('shrk x --var out=<t><b>', { t: '.', b: '.' })).toContain('outside the workspace');
+    expect(refused('shrk x --key=a=.<t>/y', { t: '.' })).toContain('outside the workspace');
+    expect(refused('shrk x --out .<t><repo>', { t: '.', repo: '/proj' }, new Set(['repo']))).toContain('outside the workspace');
+    expect(ok('shrk --cwd=<repo> x --task <t>', { repo: '/r', t: 'a' }, new Set(['repo']))).toBe('shrk --cwd=/r x --task a');
+    expect(ok('shrk x --var out=<t>', { t: 'a.b' })).toBe('shrk x --var out=a.b');
     // A task that merely starts with a letter and a colon is text; a trusted root assembles as a plain name.
     expect(ok('shrk x --task <t>', { t: 'a: fix it' })).toBe("shrk x --task 'a: fix it'");
     expect(ok('shrk apply <repo>/.sharkcraft/plans/<name>-x.json', { repo: '/r', name: 'n' }, new Set(['repo']))).toBe(

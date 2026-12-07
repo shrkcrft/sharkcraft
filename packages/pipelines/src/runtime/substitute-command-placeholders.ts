@@ -248,9 +248,18 @@ function judgeSimpleCommand(
     // The assembled word too: two harmless values (or a value beside the pack's `.`) can build `..`. A trusted
     // value stands in as a plain name, so `<repo>/plans/<name>.json` is judged as `R/plans/<name>.json`.
     if (untrusted) {
-      let assembled = t.pieces.map((piece) => (piece.key !== null && trustedKeys.has(piece.key) ? 'R' : piece.text)).join('');
-      if (assembled.startsWith('-') && assembled.includes('=')) assembled = assembled.slice(assembled.indexOf('=') + 1);
-      if (OUTSIDE_PATH.test(assembled)) return `${names} would make a path outside the workspace (absolute, ~ or ..)`;
+      // A trusted value stands in as `R` where a path may begin (the word's start, or just after `=`) and as `/R`
+      // elsewhere, so a root after `..` still reads as a separate segment (`.<x><repo>` with `.` is `../R`).
+      let assembled = '';
+      for (const piece of t.pieces) {
+        const trusted = piece.key !== null && trustedKeys.has(piece.key);
+        assembled += trusted ? (assembled === '' || assembled.endsWith('=') ? 'R' : '/R') : piece.text;
+      }
+      // Judged whole and after every `=` (`--var out=.<x>/y`, `--key=a=.<x>/y`), since an option's value starts there.
+      const candidates = [assembled, ...[...assembled.matchAll(/=/g)].map((m) => assembled.slice(m.index! + 1))];
+      if (candidates.some((c) => OUTSIDE_PATH.test(c))) {
+        return `${names} would make a path outside the workspace (absolute, ~ or ..)`;
+      }
     }
   }
   return null;
