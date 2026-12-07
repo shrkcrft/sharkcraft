@@ -25,8 +25,8 @@ See [`docs/claude-code.md`](claude-code.md) for a copy-paste Claude Code config.
 ## Tools
 
 Tools are grouped by surface. Each lists its name, one-line intent, and key
-inputs. 26 tools have a runtime (zod) input schema; the other tools coerce
-their arguments and the advertised schemas are not enforced for them. The exact count is
+inputs. Not every tool input is schema-validated: some tools have a runtime
+(zod) input schema, the others coerce their arguments. The exact count is
 maintained in `packages/mcp-server/src/tools/index.ts` (`ALL_TOOLS`).
 
 ### Project overview / inspection
@@ -206,8 +206,8 @@ containing the rendered context.
 
 ## Safety properties
 
-- Only 26 tools have a runtime (zod) input schema; for those, malformed input
-  returns a structured error. The other tools are not schema-checked: each
+- Not every tool input is schema-validated. For tools with a runtime (zod)
+  input schema, malformed input returns a structured error; for the others each
   handler coerces the fields it uses. A tool that turns a caller-supplied id
   into a path accepts one directory or file name and confines the path to its
   store.
@@ -219,11 +219,12 @@ containing the rendered context.
 - Starting the server executes code: `sharkcraft.config.ts`, the knowledge
   files in `sharkcraft/`, and every installed package that declares a
   `sharkcraft` field are loaded as code (trusted, same as `vite.config.ts`)
-  before any tool call, and some tools re-import discovered packs. Do not run
+  before any tool call, and MCP tools load the repository's configuration and
+  discovered packs' contributions (the 0.1.x trust model). Do not run
   `shrk mcp serve` in an untrusted checkout.
-- Read scope: tools read the project root and `.sharkcraft/`. About 25 tools
-  also read caller-named paths, including absolute paths, without
-  confinement to the project root (see Limitations).
+- Read scope: tools read the project root and `.sharkcraft/`. MCP tools may
+  also read files a caller names, including outside the project root (see
+  Limitations).
 - Tools that need git spawn `git` with an argument list (no shell).
 - Plan signing happens in the CLI (`--sign`, `--verify-signature`) using
   `SHARKCRAFT_PLAN_SECRET`; the MCP server is intentionally out of the trust
@@ -231,8 +232,7 @@ containing the rendered context.
 
 ## Limitations
 
-- Over stdio, about 25 tools read caller-named absolute paths without
-  confinement; the client process already has the same user's file access.
-  Confinement is planned, not present.
+- MCP tools may read files a caller names, including outside the project root;
+  the server has your user's file access. Use it only with clients you trust.
 - The server is stdio only; there is no network listener.
 - Tools without a runtime schema receive their arguments as sent.

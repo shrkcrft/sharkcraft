@@ -36,12 +36,11 @@ Without `--write`, no files are touched. Even with `--write`:
 
 ## 3. MCP tool inputs: partial runtime validation
 
-The MCP server is stdio only. Some tools (26 at present) have a runtime (zod) input
+The MCP server is stdio only. Some tools have a runtime (zod) input
 schema (`packages/mcp-server/src/server/tool-input-validators.ts`); a call to
 one of them with invalid input returns a structured error before the handler
 runs. The other tools receive the arguments as sent, and their handlers coerce
-or check the fields they use; the advertised JSON schemas are not enforced for
-them. Tools that turn a caller-supplied id into a path accept one directory or
+or check the fields they use; not every tool input is schema-validated. Tools that turn a caller-supplied id into a path accept one directory or
 file name only, and confine the path to the store they read from.
 
 ## 4. Config, knowledge files and packs are trusted local code
@@ -51,8 +50,9 @@ file name only, and confine the path to the store they read from.
 installed package that declares a `sharkcraft` field (auto-discovered from
 `node_modules`). They are imported with the standard module loader, exactly
 like `vite.config.ts`, `eslint.config.js`, or `nx.json`, and they execute during
-load. `shrk mcp serve` does this at start, before any tool call, and some tools
-re-import discovered packs. Do not run `shrk` or `shrk mcp serve` in an
+load. `shrk mcp serve` does this at start, before any tool call, and MCP tools
+load the repository's configuration and discovered packs' contributions (the
+0.1.x trust model). Do not run `shrk` or `shrk mcp serve` in an
 untrusted checkout.
 
 - **Yes:** files and packages chosen by the repo's maintainers.
@@ -89,8 +89,8 @@ Commands that run configured commands use a shell: `shrk apply --validate` and
 verificationCommands[]` (with `trusted !== false`), plus any explicit
 `--command` flag. Pack-contributed verification commands are **never** auto-run
 unless `--allow-pack-commands` is passed (and even then v1 currently ignores it
-— the flag is reserved for a future feature). Pack-declared custom checks
-(`metadata.checks`) run under `shrk checks run --execute`.
+— the flag is reserved for a future feature). `shrk checks run --execute` runs commands
+declared by packs; use it only with packs you trust.
 
 SharkCraft spawns `git` with an argument list, not through a shell.
 
@@ -122,10 +122,9 @@ tamper detection on the manifest content. They do **not** sandbox the
 TypeScript contribution files the manifest points at — those still load
 under the trusted-local-config trust model from rule #4.
 
-Known limits of the signature scheme: `contentDigests` is not covered by the
-HMAC; a TypeScript manifest is executed before its signature is verified;
-verification is opt-in; `--require-signed-policy-packs` does not cover pack
-policies; the key is symmetric and the dev secret is public.
+Guarantee level: pack signature verification is opt-in and is not an
+integrity control against a tampered pack. Do not rely on it; trust a pack as
+you trust its source.
 
 **Dev signatures are not release-trusted.** `shrk packs sign --dev` marks the
 signature `dev: true` and signs it with a **well-known, public** dev secret so
@@ -178,13 +177,12 @@ code, the duration, and the flag names (not flag values). Disable it with
 
 ## Known limitations
 
-- Over stdio, about 25 MCP tools read caller-named absolute paths without
-  confinement to the project root; the client process already has the same
-  user's file access.
+- MCP tools may read files a caller names, including outside the project root;
+  the server has your user's file access. Use it only with clients you trust.
 - Pack signing: see section 8.
 - Executable config and packs: see section 4.
-- Pack-declared custom checks run with a shell under `--execute`, with no origin
-  gate.
+- `shrk checks run --execute` runs commands declared by packs; use it only with
+  packs you trust.
 - Native dependencies run install scripts; releases carry no provenance
   attestation.
 

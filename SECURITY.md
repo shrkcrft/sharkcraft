@@ -6,9 +6,8 @@ Report a suspected vulnerability **privately**. Do not open a public issue, pull
 request or discussion for it.
 
 - Use GitHub private vulnerability reporting: the **Security** tab of the
-  repository, then **Report a vulnerability**.
-- Private contact address: `[PLACEHOLDER: the maintainer fills in a private
-  address before release; none is published yet]`.
+  repository, then **Report a vulnerability**. This is the only reporting
+  channel.
 
 Include the version (`shrk --version`), what you ran, and what you observed.
 
