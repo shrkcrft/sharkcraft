@@ -30,11 +30,15 @@ deterministic. Same input → same output. No language-model "vibes"
 inside the engine itself.
 
 `smart-context` does not change that. It sits next to `shrk ask` as an
-**explicit, named, opt-in LLM surface**. SharkCraft is local-only: the
-LLM is always either an Ollama daemon you control or an in-process
-llama.cpp model. No hosted APIs, no keys to leak. The defaults — `shrk
-context`, `shrk brief`, `shrk task`, and every MCP tool — stay
-deterministic and network-free.
+**explicit, named, opt-in LLM surface**. The default
+provider chain is local: an Ollama daemon you control or an in-process
+llama.cpp model. Hosted providers (Claude, Gemini) are selected only
+explicitly, with `--provider` or `AI_PROVIDER` (from the environment or a
+`.env` file), and need their own API key; when one is selected, the seed
+context is sent to that API. The defaults — `shrk context`, `shrk brief`,
+`shrk task` — stay deterministic and network-free. Among the MCP tools,
+`smart_context_bundle` may download an embedding model from the Hugging Face
+Hub and write a model cache on first use.
 
 Pick `shrk context` / `shrk brief` when you need reproducibility, audit
 trails, or offline operation. Pick `shrk smart-context` when you want
@@ -71,7 +75,7 @@ convention as `shrk context --task`); both forms are accepted.
 |---|---|---|
 | `--plan` | off | Emit a structured plan instead of a brief. |
 | `--ai-plan` | off | Run the opt-in two-stage planning flow and force `plan` mode. |
-| `--provider <auto\|ollama\|llamacpp>` | `auto` | Local-only. `auto` walks `llamacpp → ollama`. |
+| `--provider <auto\|ollama\|llamacpp\|claude\|gemini>` | `auto` | `auto` walks `llamacpp → ollama` (local only). `claude` and `gemini` are hosted APIs and are never chosen by `auto`. |
 | `--enhance` / `--no-enhance` | on (brief mode) | Toggle the multi-pass enhancement pipeline. Off → single-shot LLM call. |
 | `--enhance-passes <n>` | `4` (all stages) | Cap pipeline depth (e.g. `2` runs only `draft + critique`). |
 | `--model <id>` | provider default | Any model your selected provider can serve. |

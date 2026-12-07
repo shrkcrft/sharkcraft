@@ -270,8 +270,8 @@ R14 ergonomics: each finding now includes `code`, `severity`, `file`,
 for an unsigned manifest, or `shrk packs compat <path>` for helper-missing
 import errors).
 
-Use `shrk packs release-check` as the last gate before tagging. MCP
-exposes the same payload via `get_pack_release_check`.
+Use `shrk packs release-check` as the last gate before tagging. It runs
+from the CLI only; the MCP server does not offer it.
 
 `shrk packs doctor --release` folds these findings into the existing
 doctor report. New issue codes:
@@ -283,8 +283,8 @@ doctor report. New issue codes:
 - `release-readiness-issue`
 
 `--strict` escalates release-check warnings into errors so a single
-green/red gate covers the whole pre-tag readiness story. MCP exposes
-the merged report via `get_pack_doctor_release`.
+green/red gate covers the whole pre-tag readiness story. The merged
+report is CLI only.
 
 ## Structural exports for backwards compatibility (R14)
 

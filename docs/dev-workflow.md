@@ -536,7 +536,9 @@ Each `shrk` invocation appends one JSONL entry to
 {"schemaVersion":"sharkcraft.usage.v1","ts":"...","command":"doctor","exitCode":0,"durationMs":248,"flags":["--json"]}
 ```
 
-Flag NAMES only, never values. Local-only — never sent anywhere.
+Flag NAMES only, never flag values. The `command` field is the leading
+command path (up to two words before the first flag), so positional free
+text in the second position is recorded. Local-only — never sent anywhere.
 Opt-out via `sharkcraft.config.ts usage.enabled: false` or
 `SHARKCRAFT_USAGE_DISABLED=1`. Foundation for usage-driven surface
 pruning (`shrk surface list`, then `shrk surface hide <command> --write`).

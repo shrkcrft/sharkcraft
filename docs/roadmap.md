@@ -20,7 +20,6 @@
 ## v0.2 (next)
 
 - Replace the approximate token estimator with a real tokenizer.
-- Expose the SDK's `StreamableHTTPServerTransport` via `shrk mcp serve --http`.
 - Richer Nx integration (workspace.json detection, project-by-project knowledge).
 - Plugin manifest discovery: load community packages exposing additional knowledge/templates.
 - Streaming generator output for very large templates.

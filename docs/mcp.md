@@ -2,11 +2,14 @@
 
 The SharkCraft MCP server exposes structured project intelligence to any
 MCP-capable AI agent (Claude Code, etc.). It is built on
-`@modelcontextprotocol/sdk` and speaks both **stdio** and **Streamable HTTP**.
+`@modelcontextprotocol/sdk` and speaks **stdio** only.
 
-> **Important:** The MCP server is read-only. It returns data and plans. It
-> **never** writes files. Writes happen through the `shrk` CLI by the
-> human, who reviews each plan.
+> **Important:** The MCP server is designed read-only: it returns data and
+> plans, and its tools do not write project files. Writes happen through the
+> `shrk` CLI by the human, who reviews each plan. Two things are not covered
+> by "read-only": starting the server executes the repository's code (see
+> [Safety properties](#safety-properties)), and `smart_context_bundle` may
+> download an embedding model and write a model cache.
 
 ## Start it
 
@@ -15,10 +18,6 @@ MCP-capable AI agent (Claude Code, etc.). It is built on
 bun run mcp                                            # uses $PWD
 SHARKCRAFT_PROJECT_ROOT=/path/to/repo bun run mcp      # explicit target
 bun run shrk -- --cwd /path/to/repo mcp serve --watch  # with hot reload
-
-# Streamable HTTP
-bun run shrk -- --cwd /path/to/repo mcp serve --http --port 4000
-curl http://localhost:4000/healthz
 ```
 
 See [`docs/claude-code.md`](claude-code.md) for a copy-paste Claude Code config.
@@ -26,7 +25,8 @@ See [`docs/claude-code.md`](claude-code.md) for a copy-paste Claude Code config.
 ## Tools
 
 Tools are grouped by surface. Each lists its name, one-line intent, and key
-inputs. All inputs are zod-validated at the boundary. The exact count is
+inputs. 26 tools have a runtime (zod) input schema; the other tools coerce
+their arguments and the advertised schemas are not enforced for them. The exact count is
 maintained in `packages/mcp-server/src/tools/index.ts` (`ALL_TOOLS`).
 
 ### Project overview / inspection
@@ -206,13 +206,33 @@ containing the rendered context.
 
 ## Safety properties
 
-- All inputs are zod-validated at the boundary; malformed input returns a
-  clean JSON-RPC error.
-- The server never writes files. `create_generation_plan` and
-  `render_template_preview` return data, not changes.
-- The `sharkcraft.config.ts` file is loaded as project config (trusted, same
-  as `vite.config.ts`). The server never executes anything else from the
-  filesystem.
+- Only 26 tools have a runtime (zod) input schema; for those, malformed input
+  returns a structured error. The other tools are not schema-checked: each
+  handler coerces the fields it uses. A tool that turns a caller-supplied id
+  into a path accepts one directory or file name and confines the path to its
+  store.
+- Tools are designed not to write project files. `create_generation_plan` and
+  `render_template_preview` return data, not changes. `canWrite` in the
+  safety audit is a declaration, not an enforcement. `smart_context_bundle`
+  may download an embedding model from the Hugging Face Hub and write a model
+  cache.
+- Starting the server executes code: `sharkcraft.config.ts`, the knowledge
+  files in `sharkcraft/`, and every installed package that declares a
+  `sharkcraft` field are loaded as code (trusted, same as `vite.config.ts`)
+  before any tool call, and some tools re-import discovered packs. Do not run
+  `shrk mcp serve` in an untrusted checkout.
+- Read scope: tools read the project root and `.sharkcraft/`. About 25 tools
+  also read caller-named paths, including absolute paths, without
+  confinement to the project root (see Limitations).
+- Tools that need git spawn `git` with an argument list (no shell).
 - Plan signing happens in the CLI (`--sign`, `--verify-signature`) using
   `SHARKCRAFT_PLAN_SECRET`; the MCP server is intentionally out of the trust
   chain for writes.
+
+## Limitations
+
+- Over stdio, about 25 tools read caller-named absolute paths without
+  confinement; the client process already has the same user's file access.
+  Confinement is planned, not present.
+- The server is stdio only; there is no network listener.
+- Tools without a runtime schema receive their arguments as sent.

@@ -15,8 +15,11 @@ import * as nodePath from 'node:path';
  *
  * Hard contracts:
  *   - Local only. NEVER sent anywhere; no network code touches this file.
- *   - Flag VALUES are never recorded. Only flag NAMES (the `--name`
- *     part, with the `--` stripped).
+ *   - Flag VALUES are not recorded; only flag NAMES (the `--name` part,
+ *     with the `--` stripped). The `command` field is the leading command
+ *     path: up to two words before the first flag, so a positional argument
+ *     (free text) in the second position IS recorded. Disable the log with
+ *     `SHARKCRAFT_USAGE_DISABLED=1` or `usage.enabled = false`.
  *   - Rotates at 10MB to `commands.jsonl.1`; only one rotated file
  *     kept (the previous .1 is overwritten).
  *   - Append-only writes; failures degrade silently — the CLI must
