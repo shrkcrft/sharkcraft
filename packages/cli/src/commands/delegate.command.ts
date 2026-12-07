@@ -1281,7 +1281,7 @@ async function runDelegateBrief(args: ParsedArgs): Promise<number> {
   process.stdout.write(kv('provider', `${brief.provider}${r.model ? ` (${r.model})` : ''}`) + '\n');
   const nextCommand = (brief as { next?: string }).next;
   if (nextCommand) process.stdout.write(`\nNext:\n  ${nextCommand}\n`);
-  else process.stdout.write('\nNo command is printed: the task text cannot be one shell word. Quote it yourself in `shrk delegate run <task> --recipe <id> --apply`.\n');
+  else process.stdout.write('\nNo command is printed: the task text or the recipe id cannot be one shell word.\n');
   return 0;
 }
 

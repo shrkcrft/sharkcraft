@@ -75,7 +75,11 @@ describe('varArg and the infer suggestion', () => {
   }
 });
 
-describe('presets: the --write guards (415, 566, 681) are reached only by an id the loader accepts', () => {
+// NOT a guard test. It documents why the presets --write guards (presets.command.ts 415, 566, 681)
+// cannot be reached from here: validatePreset refuses a non-slug id, so a preset with a line break or a
+// backtick in its id never loads. The guards stay as defence in depth; MCP preview_preset_application is
+// guard-tested separately by injecting the registry (mcp-server a33-preset-and-hints.test.ts).
+describe('presets: documented unreachability (validatePreset refuses a non-slug id)', () => {
   let root = '';
   beforeAll(() => {
     root = mkdtempSync(join(tmpdir(), 'shrk-a33-presets-'));
@@ -97,7 +101,7 @@ describe('presets: the --write guards (415, 566, 681) are reached only by an id 
       ['patch', presetsPatchCommand],
       ['doctor', presetsDoctorCommand],
     ] as const) {
-      test(`${label}, ${name}: the preset is not found, no command is printed`, async () => {
+      test(`${label}, ${name}: the loader refuses the id, so the preset is not found`, async () => {
         let code = 0;
         const out = await captureStdout(async () => {
           code = await cmd.run(makeArgs(root, [id]));

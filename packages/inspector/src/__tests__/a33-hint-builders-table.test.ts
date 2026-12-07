@@ -108,7 +108,7 @@ const BUILDERS: Record<string, Builder> = {
   'knowledge-authoring --reason': (v) =>
     [
       buildKnowledgeAuthoringPreview(
-        { operation: KnowledgeAuthoringOperation.Remove, id: 'some.id', reason: v, forcePreview: true } as never,
+        { operation: KnowledgeAuthoringOperation.Remove, id: 'some.id', reason: v, forcePreview: false } as never,
         { entries: ENTRIES(v), declaredXrefs: undefined } as never,
       ),
       buildKnowledgeAuthoringPreview(

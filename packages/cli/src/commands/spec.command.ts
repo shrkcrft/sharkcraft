@@ -84,7 +84,7 @@ import { asJson, header } from '../output/format-output.ts';
 // Bonus DX item — `spec implement --apply` now dispatches into
 // applyCommand instead of asking the user to run apply separately.
 import { applyCommand } from './apply.command.ts';
-import { callerShellWord } from '@shrkcrft/shared';
+import { callerShellWord, quoteIfUnprintable } from '@shrkcrft/shared';
 
 const DEFAULT_RELATED_LIMIT = 5;
 
@@ -930,7 +930,7 @@ export const specVerifyCommand: ICommandHandler = {
       spec.status !== SpecStatus.Verified
     ) {
       process.stderr.write(
-        `Refusing: spec ${spec.id} is in status "${spec.status}". Implement it first.${callerShellWord(spec.id) ? ` Use \`shrk spec implement ${callerShellWord(spec.id)} --write-plan\`.` : ''}\n`,
+        `Refusing: spec ${quoteIfUnprintable(spec.id)} is in status "${spec.status}". Implement it first.${callerShellWord(spec.id) ? ` Use \`shrk spec implement ${callerShellWord(spec.id)} --write-plan\`.` : ''}\n`,
       );
       return 1;
     }
