@@ -163,11 +163,9 @@ import {
   startAgentBriefChunksTool,
 } from './agent-brief-chunks.tool.ts';
 import { explainSearchTuningTool } from './search-tuning-explain.tool.ts';
-import { getPackReleaseCheckTool } from './pack-release-check.tool.ts';
 import { getCiScaffoldPreviewTool } from './ci-scaffold-preview.tool.ts';
 import { getConstructAdoptionDiffTool } from './construct-adoption-diff.tool.ts';
 import { getOnboardAdoptionDiffTool } from './onboard-adoption-diff.tool.ts';
-import { getPackDoctorReleaseTool } from './pack-doctor-release.tool.ts';
 import { getBundleDiffTool } from './bundle-diff.tool.ts';
 import { getCiPermissionsAuditTool } from './ci-permissions.tool.ts';
 import { getReleaseReadinessTool } from './release-readiness.tool.ts';
@@ -195,7 +193,6 @@ import {
   getPackQualityReportTool,
   getPackDocsPreviewTool,
   listReposetTool,
-  getReposetMapTool,
   getUpgradeAdviceTool,
   getSafetyAuditDeepTool,
   getPackageApiReportTool,
@@ -254,7 +251,6 @@ import { getChangedBoundaryReportTool } from './r28-changed-boundary.tool.ts';
 import { getDiffCheckReportTool } from './diff-check.tool.ts';
 import { getFileAdviceTool } from './file-advice.tool.ts';
 import { getHelperTool, listHelpersTool, previewHelperPlanTool } from './r28-helpers.tool.ts';
-import { getPackDevStatusTool, previewPackTestsTool } from './r28-pack-author.tool.ts';
 import { getRegistryLifecycleReportTool } from './r28-registry-lifecycle.tool.ts';
 import { getLanguageRunnerPolicyTool } from './r28-runner-policy.tool.ts';
 
@@ -491,11 +487,9 @@ export const ALL_TOOLS: readonly IToolDefinition[] = Object.freeze([
   getAgentBriefChunkTool,
   getAgentBriefChunkIndexTool,
   explainSearchTuningTool,
-  getPackReleaseCheckTool,
   getCiScaffoldPreviewTool,
   getConstructAdoptionDiffTool,
   getOnboardAdoptionDiffTool,
-  getPackDoctorReleaseTool,
   getBundleDiffTool,
   getCiPermissionsAuditTool,
   getReleaseReadinessTool,
@@ -523,7 +517,6 @@ export const ALL_TOOLS: readonly IToolDefinition[] = Object.freeze([
   getPackQualityReportTool,
   getPackDocsPreviewTool,
   listReposetTool,
-  getReposetMapTool,
   getUpgradeAdviceTool,
   getSafetyAuditDeepTool,
   getPackageApiReportTool,
@@ -568,8 +561,6 @@ export const ALL_TOOLS: readonly IToolDefinition[] = Object.freeze([
   listHelpersTool,
   getHelperTool,
   previewHelperPlanTool,
-  getPackDevStatusTool,
-  previewPackTestsTool,
   getRegistryLifecycleReportTool,
   getLanguageRunnerPolicyTool,
   getDoctorSuppressionsTool,

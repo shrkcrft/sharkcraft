@@ -26,7 +26,6 @@ describe('r13 MCP tools', () => {
       'get_agent_brief_chunk',
       'get_agent_brief_chunk_index',
       'explain_search_tuning',
-      'get_pack_release_check',
       'get_ci_scaffold_preview',
       // get_demo_script_preview removed.
     ];

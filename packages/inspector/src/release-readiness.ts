@@ -64,6 +64,10 @@ export interface IReleaseReadinessOptions {
   includeDocsCheck?: boolean;
   /** Include examples check. */
   includeExamplesCheck?: boolean;
+  /** Internal, used by the MCP surface: do not run the per-pack release checks
+   *  (they load pack contribution code); the check is reported as skipped and
+   *  points at `shrk packs release-check`. Default: false. */
+  skipPackReleaseChecks?: boolean;
 }
 
 /** Auto-discover the newest preflight summary file. */
@@ -350,8 +354,18 @@ export async function buildReleaseReadiness(
   try {
     // THE async doctor (registry-backed rejections included — R12-X2).
     const packReport = await buildPackDoctorReportAsync(inspection, { requireSignatures: false });
-    const releaseChecks = await runPackReleaseChecksForReport(inspection);
-    mergePackReleaseChecks(inspection, packReport, releaseChecks, { strict });
+    if (options.skipPackReleaseChecks === true) {
+      checks.push(
+        skip(
+          'pack-release-checks',
+          'Pack release checks',
+          'Not run from this surface: run `shrk packs release-check` (CLI).',
+        ),
+      );
+    } else {
+      const releaseChecks = await runPackReleaseChecksForReport(inspection);
+      mergePackReleaseChecks(inspection, packReport, releaseChecks, { strict });
+    }
     if (packReport.summary.errors > 0) {
       checks.push(
         fail(

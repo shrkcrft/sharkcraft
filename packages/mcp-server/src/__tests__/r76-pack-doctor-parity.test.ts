@@ -3,7 +3,7 @@
  *
  * Only `shrk packs doctor` ran the async builder (`buildPackDoctorReportAsync`,
  * which runs the registry loaders and so sees their REJECTED entries). MCP
- * `doctor_packs` / `get_pack_doctor_release`, `shrk check packs`, the quality
+ * `doctor_packs`, `shrk check packs`, the quality
  * report's `packs` row and release readiness called the sync builder without
  * those outcomes: on a pack whose two conventions were both refused by their
  * loader, `packs doctor` exited 1 while MCP said `passed: true, exitCode 0`,
@@ -89,9 +89,6 @@ describe('R12-X2 — every pack-doctor surface settles on the registry-backed re
       };
       expect(mcp.issues.some((i) => i.code === 'contribution-entries-rejected' && i.message.includes('2 of 2 entries rejected'))).toBe(true);
       expect(mcp.passed).toBe(false);
-
-      const release = (await tool('get_pack_doctor_release').handler({}, ctx)).data as { issues: { code: string }[] };
-      expect(release.issues.some((i) => i.code === 'contribution-entries-rejected')).toBe(true);
 
       const cli = shrk(root, ['packs', 'doctor', '--json']);
       const cliBody = JSON.parse(cli.stdout) as { exitCode: number };
