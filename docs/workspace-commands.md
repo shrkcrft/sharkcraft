@@ -163,7 +163,7 @@ including through a symlink (decided on real paths), has no owner. Test impact
 runs a project's selected specs is written. SharkCraft never guesses a test
 command: with no template there is no command (`uncommanded`). `renderTestCommands`
 (`@shrkcrft/inspector`, a pure function) turns a project, its selected specs and
-the templates into commands; `tests impact` does not print them yet.
+the templates into commands; `tests impact` prints them (`docs/test-impact.md`).
 
 ### The template
 
@@ -227,11 +227,13 @@ with the same precedence and the command lists **every** selected spec in
 - A newline or other control character in a value or in the command is refused
   (`unsafe-value`).
 - A command is `{ project, cwd, argv, display, displayShell: "posix", scope,
-  expectedSpecs, template, report?, binary: "not-checked", confirmable }`.
+  expectedSpecs, template, templateId, report, binary: "not-checked", confirmable,
+  unconfirmableReason? }` (the one `ITestCommand` of the selection contract).
   `display` is `cd <cwd> && <argv>` quoted for a POSIX shell; on another shell
   use `argv` and `cwd`.
 - `confirmable` is true only when the template writes `{report}`: a command
-  without a report cannot be confirmed (`tests confirm` answers NOT VERIFIED).
+  without a report cannot be confirmed (`tests confirm` answers NOT VERIFIED),
+  and carries an `unconfirmableReason`. Its `report` path is still assigned.
 - A template's program is not looked up: `binary` is `not-checked`.
 
 ### Local configuration only
@@ -262,13 +264,21 @@ rejection channel (`packs contributions`).
 
 ### For the caller of `renderTestCommands` (`tests impact`)
 
-- Number the commands of ALL projects `0, 1, 2, …` in print order and pass each
-  project's global position as `commandIndex`; the report is named
-  `<index>.json`, so a fixed `0` would make projects collide. `reportPathFor`
-  must return an absolute path (a relative one is refused, `no-report-path`).
+- Number only the commands you print, `0, 1, 2, …` in print order, and pass each
+  project's position as `commandIndex`; a project that comes back `uncommanded`
+  consumes no index. The report is named `<index>.json`, so a fixed `0` would
+  make projects collide. `reportPathFor` is asked for EVERY command (also one
+  whose template writes no `{report}`) and must return an absolute path (a
+  relative one is refused, `no-report-path`): `report` is always assigned, and
+  `tests impact` makes it `attemptReportPath(attempt.dir, index)`.
 - `expectedSpecs` and the `{spec}` repetition are deduplicated and sorted
   (code-unit order). `template` is the argv with `{report}` left as that text
-  (what the selection id hashes); `templateId` is the template's `id`.
+  (what the selection id hashes); `templateId` is the template's `id`. The
+  30 000-byte bound is measured on that `template` argv, never on the expanded
+  report path, so which of the `specs` and `project` templates is chosen (and so
+  the selection id) does not depend on where the attempt directory is.
 - `collectUntrustedTestCommands` scans valid packs only. A refused `testCommands`
   is in `resolveProjectConfig(...).untrustedTestCommands` and `planeDiagnostics`;
-  `tests impact` must print `planeDiagnostics` next to the commands it prints.
+  `tests impact` prints each refused entry on stderr (`plane: pack <name>:
+  <where> ignored — <reason>`, the same line as `planeDiagnostics`) next to the
+  commands, and carries them as `untrustedTestCommands` in its JSON.

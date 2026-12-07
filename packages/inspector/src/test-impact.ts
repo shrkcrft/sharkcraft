@@ -1,6 +1,7 @@
 import { existsSync, lstatSync, realpathSync, statSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import type { IVerdictCoverage } from '@shrkcrft/core';
+import { renderPosixCommand } from '@shrkcrft/shared';
 import { resolveOwningProject } from '@shrkcrft/workspace';
 import { resolveWorkspaceGates } from './resolve-workspace-gates.ts';
 import type { ISharkcraftInspection } from './sharkcraft-inspector.ts';
@@ -9,6 +10,9 @@ import type {
   ITestImpactGraphSource,
   ITestImpactIndex,
 } from './test-impact-graph-source.ts';
+import type { IUncommandedTestProject } from './i-uncommanded-test-project.ts';
+import type { IUntrustedTestCommandsRejection } from './i-untrusted-test-commands-rejection.ts';
+import type { ITestAttempt, ITestCommand, ITestSelection } from './tests-selection-contract.ts';
 import { WorkspaceGate } from './workspace-gate.ts';
 
 export const TEST_IMPACT_SCHEMA = 'sharkcraft.test-impact/v2';
@@ -120,11 +124,34 @@ export interface ITestImpact {
   impactedProjects: readonly ITestImpactImpactedProject[];
   testProjects: readonly ITestImpactTestProject[];
   unclassifiedTestCandidates: readonly IUnclassifiedTestCandidate[];
+  /**
+   * Files the graph tags `test` that a runner does not execute as specs (no `.spec.` or `.test.`
+   * part in the name: `__tests__/helpers.ts`, `__mocks__/x.ts`), reached by the walk or given as
+   * inputs, sorted. The walk continues through them, so the specs that import them are selected;
+   * they are never in `specs`, so `tests confirm` never expects them to run.
+   */
+  testSupport: readonly string[];
   totals: {
     specs: number;
     impactedProjects: number;
     testProjects: number;
   };
+  /**
+   * The confirmable selection and the commands that run it, added by `buildTestImpactSelection`
+   * (the CLI and the MCP server call it; `analyzeTestImpact` alone does not). Absent when no
+   * generation was analyzed (`selectionUnavailable` says why).
+   */
+  selection?: ITestSelection;
+  /** The attempt the printed commands write their reports into. The CLI creates its directory; the MCP server never does. */
+  attempt?: ITestAttempt;
+  /** One command per test project with selected specs, numbered `0, 1, …` in print order. */
+  commands?: readonly ITestCommand[];
+  /** The test projects that got no command (no local `testCommands` template fits), each with its reason. */
+  uncommanded?: readonly IUncommandedTestProject[];
+  /** Pack `testCommands` that were refused (local configuration only); also printed to stderr by the CLI. */
+  untrustedTestCommands?: readonly IUntrustedTestCommandsRejection[];
+  /** Why no selection was made, when there is no `selection`. */
+  selectionUnavailable?: string;
 }
 
 /** What a file-name analysis cannot see. */
@@ -354,8 +381,11 @@ export function analyzeTestImpact(inspection: ISharkcraftInspection, input: ITes
     list.push(r);
     specs.set(path, list);
   };
+  const support = new Set<string>();
   for (const rec of records) {
-    if (isTest(rec.path) && fileExists(rec.path)) addReason(rec.path, { kind: 'changed' });
+    if (!isTest(rec.path) || !fileExists(rec.path)) continue;
+    if (isTestSupportFile(rec.path)) support.add(rec.path);
+    else addReason(rec.path, { kind: 'changed' });
   }
   for (const rec of records) {
     if (isTest(rec.path)) continue;
@@ -365,6 +395,10 @@ export function analyzeTestImpact(inspection: ISharkcraftInspection, input: ITes
   }
   for (const [p, e] of reached) {
     if (!isTest(p)) continue;
+    if (isTestSupportFile(p)) {
+      support.add(p);
+      continue;
+    }
     // A spec that reaches the graph through a symlink out of the root is never selected (a runner would execute it).
     if (!isSpecFileInside(root, p, graph)) {
       add('spec-outside-workspace', `${p} is reached through the graph but its real path is outside the workspace root; it is not selected`);
@@ -478,6 +512,7 @@ export function analyzeTestImpact(inspection: ISharkcraftInspection, input: ITes
     impactedProjects,
     testProjects: testProjectList,
     unclassifiedTestCandidates: unclassified,
+    testSupport: [...support].sort(byCode),
     totals: { specs: specList.length, impactedProjects: impactedProjects.length, testProjects: testProjectList.length },
   };
 }
@@ -595,6 +630,21 @@ function siblingCandidates(file: string): string[] {
   return [...new Set(out)];
 }
 
+/**
+ * A test-tagged file that is NOT an expected spec: a TypeScript or JavaScript file under `__tests__/` or
+ * `__mocks__/` whose name has no `.spec.` or `.test.` part (a helper or a mock). Every other test-tagged file
+ * (Go `_test.go`, Python `test_*.py`, JVM `*Test*`, …) stays a spec.
+ */
+function isTestSupportFile(path: string): boolean {
+  const segments = path.split('/');
+  const name = segments[segments.length - 1] ?? '';
+  return (
+    /\.[cm]?[jt]sx?$/.test(name) &&
+    segments.slice(0, -1).some((s) => s === '__tests__' || s === '__mocks__') &&
+    !/\.(?:spec|test)\./.test(name)
+  );
+}
+
 /** `spec` or `test` as a dot- or dash-separated part of the file name, or a file under an `e2e` directory. */
 function looksLikeTestFile(path: string): boolean {
   const segments = path.split('/');
@@ -632,6 +682,8 @@ const q = printableTestImpactText;
 export interface IRenderTestImpactOptions {
   /** Shapes the text only; the JSON carries every list. */
   limit?: number;
+  /** The path the `--json` document was written to (`--out`); the confirm line names it, and names no file when absent. */
+  selectionFile?: string;
 }
 
 /** The text a consumer prints for a v2 result. It names the whole-suite command, never a targeted one. */
@@ -682,10 +734,47 @@ export function renderTestImpactText(
   } else if (r.verdict === 'pass') {
     out.push('The selection is a static-import observation; it does not show that the specs ran or passed.\n');
   }
+  if (r.testSupport.length > 0) {
+    out.push(`Test-support files reached (not specs; the specs that import them are selected): ${r.testSupport.length}\n`);
+    for (const f of r.testSupport.slice(0, limit)) out.push(`  ~ ${q(f)}\n`);
+    out.push(more(r.testSupport.length));
+  }
+  if (r.selection && r.attempt && r.commands) {
+    const confirmable = r.commands.filter((c) => c.confirmable).length;
+    out.push(`Targeted test commands: ${r.commands.length} (SharkCraft runs none of them; run them yourself)\n`);
+    for (const c of r.commands.slice(0, limit)) {
+      out.push(`  [${c.index}] ${c.confirmable ? '' : '(not confirmable) '}$ ${q(c.display)}\n`);
+      const names = c.expectedSpecs.slice(0, limit).map(q).join(', ');
+      out.push(`      expects ${c.expectedSpecs.length} spec(s): ${names}${c.expectedSpecs.length > limit ? `, … ${c.expectedSpecs.length - limit} more (all of them in --json)` : ''}\n`);
+      if (!c.confirmable && c.unconfirmableReason) out.push(`      ${q(c.unconfirmableReason)}\n`);
+    }
+    out.push(more(r.commands.length));
+    for (const u of (r.uncommanded ?? []).slice(0, limit)) out.push(`  [no command] ${q(u.project)}: ${u.code}: ${q(u.reason)}\n`);
+    out.push(more((r.uncommanded ?? []).length));
+    if ((r.untrustedTestCommands ?? []).length > 0) {
+      out.push(`Pack testCommands refused (local configuration only): ${(r.untrustedTestCommands ?? []).length} (listed on stderr and in --json)\n`);
+    }
+    out.push(`Attempt: ${r.attempt.id} (reports are written under ${q(r.attempt.dir)})\n`);
+    if (r.commands.length > 0 && confirmable === r.commands.length && (r.uncommanded ?? []).length === 0) {
+      out.push(
+        options.selectionFile !== undefined
+          ? `To confirm after running the commands above (the document with this attempt is ${q(options.selectionFile)}):\n  ${q(renderPosixCommand(['shrk', '--cwd', r.selection.workspaceRoot, 'tests', 'confirm', '--selection', options.selectionFile]))}\n`
+          : 'To confirm, `tests confirm` needs the selection document of the attempt whose commands you run. This text run wrote none: re-run with `--out <file>` (a new attempt, new commands) or with `--json`, and run the commands of that run.\n',
+      );
+    } else {
+      out.push(
+        `This selection cannot be fully confirmed: ${r.commands.length === 0 ? 'no command is configured' : 'a command is not confirmable or a project has no command'}; \`tests confirm\` settles it NOT VERIFIED.\n`,
+      );
+    }
+    out.push('A non-zero exit of a test command is a failure whatever `tests confirm` says: it reads report files and does not observe the process exit status.\n');
+  } else if (r.selectionUnavailable) {
+    out.push(`No confirmable selection: ${q(r.selectionUnavailable)}\n`);
+  }
   const whole = wholeSuiteTestCommand(inspection);
+  const targeted = r.commands !== undefined && r.commands.length > 0;
   out.push(
     whole.display
-      ? `Whole-suite test command (not a targeted one): $ ${q(whole.display)}\n`
+      ? `Whole-suite test command (not a targeted one${r.selection !== undefined && !targeted ? ', not confirmable' : ''}): $ ${q(whole.display)}\n`
       : `Whole-suite test command: ${q(whole.nothingToRun ?? 'nothing to run')}\n`,
   );
   return out.join('');

@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import * as nodePath from 'node:path';
 import { TestCommandScope, type ITestCommandTemplate } from '@shrkcrft/config';
 import { resolveOwningProject } from '@shrkcrft/workspace';
-import type { ITestCommand } from '../i-test-command.ts';
+import type { ITestCommand } from '../tests-selection-contract.ts';
 import type { ITestCommandProject } from '../i-test-command-project.ts';
 import { MAX_TEST_COMMAND_ARGV_BYTES } from '../max-test-command-bytes.ts';
 import { readProjectTestExecutor } from '../read-project-test-executor.ts';
@@ -111,12 +111,17 @@ describe('command fields', () => {
     expect(c!.display.startsWith(`cd ${WS}/libs/a && `)).toBe(true);
   });
 
-  test('a command without {report} is not confirmable and has no report; the callback is not asked', () => {
+  test('a command without {report} is not confirmable, and still has its report path assigned', () => {
     let asked = 0;
-    const [c] = commandsOf(render({ project: { ...project, executor: undefined }, reportPathFor: () => (asked++, 'x') }));
+    const [c] = commandsOf(
+      render({ project: { ...project, executor: undefined }, templates: [{ ...defaultSpecs }], reportPathFor: (i) => (asked++, `/reports/attempt-1/${i}.json`) }),
+    );
     expect(c!.confirmable).toBe(false);
-    expect(c!.report).toBeUndefined();
-    expect(asked).toBe(0);
+    expect(c!.unconfirmableReason).toContain('writes no {report}');
+    expect(c!.report).toBe('/reports/attempt-1/0.json');
+    expect(c!.argv.join(' ')).not.toContain('/reports/');
+    expect(c!.template).toEqual(c!.argv);
+    expect(asked).toBe(1);
   });
 
   test('a {report} template with no report path is uncommanded', () => {
@@ -205,6 +210,28 @@ describe('V18.2 placeholders and paths', () => {
 
 describe('V5.8 a selection too long for one command line', () => {
   const many = Array.from({ length: 700 }, (_, i) => `libs/a/src/${'d'.repeat(40)}/spec-${i}.spec.ts`);
+
+  test('the choice between the specs and the project template does not depend on the length of the report path', () => {
+    const specsAt = (n: number): string[] => Array.from({ length: n }, (_, i) => `libs/a/src/${'x'.repeat(100)}${String(i).padStart(4, '0')}.spec.ts`);
+    const scopeWith = (n: number, report: string): string => {
+      const r = render({ specs: specsAt(n), reportPathFor: () => report });
+      return commandsOf(r)[0]!.scope;
+    };
+    const short = '/r/0.json';
+    const long = `/${'d'.repeat(300)}/0.json`;
+    let fits = 1;
+    while (scopeWith(fits + 1, short) === 'specs') fits += 1;
+    // Just under the bound with the placeholder text: the specs template, however long the path is.
+    expect(scopeWith(fits, short)).toBe('specs');
+    expect(scopeWith(fits, long)).toBe('specs');
+    // One more spec, over the bound: the project template, whatever the path.
+    expect(scopeWith(fits + 1, short)).toBe('project');
+    expect(scopeWith(fits + 1, long)).toBe('project');
+    const a = commandsOf(render({ specs: specsAt(fits), reportPathFor: () => short }))[0]!;
+    const b = commandsOf(render({ specs: specsAt(fits), reportPathFor: () => long }))[0]!;
+    expect(b.templateId).toBe(a.templateId);
+    expect(b.template).toEqual(a.template);
+  });
 
   test('uses the project-scope template with every spec listed, never shortened', () => {
     const r = render({ specs: many });

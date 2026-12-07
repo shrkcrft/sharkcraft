@@ -887,17 +887,65 @@ describe('alpha.33 WP4 correctness-review fixes', () => {
     });
   });
 
-  test('AD-6: helpers under __tests__ and __mocks__ are specs because the graph tags them test', async () => {
+  test('AD-6 (WP5c, §26.3): helpers under __tests__ and __mocks__ are test support, not expected specs; the walk goes through them', async () => {
     const root = project({
       'src/a.ts': 'export const a = 1;\n',
       'src/__tests__/helper.ts': "import { a } from '../a';\nexport const h = a;\n",
       'src/__mocks__/mock.ts': "import { a } from '../a';\nexport const m = a;\n",
       'src/plain.ts': "import { a } from './a';\nexport const p = a;\n",
+      'src/uses.spec.ts': "import { h } from './__tests__/helper';\nvoid h;\n",
     });
     try {
       buildFullIndex({ projectRoot: root });
       const r = await analyze(root, ['src/a.ts'], sourceOf(root));
-      expect(r.specs.map((x) => x.path)).toEqual(['src/__mocks__/mock.ts', 'src/__tests__/helper.ts']);
+      expect(r.specs.map((x) => x.path)).toEqual(['src/uses.spec.ts']);
+      expect(r.testSupport).toEqual(['src/__mocks__/mock.ts', 'src/__tests__/helper.ts']);
+      // A changed helper is support too, and its importer spec is still selected.
+      const changed = await analyze(root, ['src/__tests__/helper.ts'], sourceOf(root));
+      expect(changed.specs.map((x) => x.path)).toEqual(['src/uses.spec.ts']);
+      expect(changed.testSupport).toEqual(['src/__tests__/helper.ts']);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('WP5c B1: a non-TypeScript test stays a spec (Python, Go); only a TS/JS helper under __tests__ is support', async () => {
+    const root = project({
+      'src/a.ts': 'export const a = 1;\n',
+      'tests/test_a.py': 'def test_a():\n    pass\n',
+      'pkg/a_test.go': 'package pkg\n',
+      'src/__tests__/helper.ts': "import { a } from '../a';\nexport const h = a;\n",
+    });
+    try {
+      buildFullIndex({ projectRoot: root });
+      const py = await analyze(root, ['tests/test_a.py'], sourceOf(root));
+      expect(py.specs.map((x) => x.path)).toEqual(['tests/test_a.py']);
+      expect(py.testSupport).toEqual([]);
+      const go = await analyze(root, ['pkg/a_test.go'], sourceOf(root));
+      expect(go.specs.map((x) => x.path)).toEqual(['pkg/a_test.go']);
+      const helper = await analyze(root, ['src/__tests__/helper.ts'], sourceOf(root));
+      expect(helper.specs).toEqual([]);
+      expect(helper.testSupport).toEqual(['src/__tests__/helper.ts']);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('WP5c G01/G03: a .test. file under __tests__ stays a spec; a non-TS/JS file under __tests__ is never support', async () => {
+    const root = project({
+      'src/a.ts': 'export const a = 1;\n',
+      'src/__tests__/foo.test.ts': "import { a } from '../a';\nvoid a;\n",
+      'src/__tests__/helper.py': 'x = 1\n',
+      'src/__tests__/data.json': '{}\n',
+    });
+    try {
+      buildFullIndex({ projectRoot: root });
+      const r = await analyze(root, ['src/a.ts'], sourceOf(root));
+      expect(r.specs.map((x) => x.path)).toEqual(['src/__tests__/foo.test.ts']);
+      const py = await analyze(root, ['src/__tests__/helper.py', 'src/__tests__/data.json'], sourceOf(root));
+      expect(py.testSupport).toEqual([]);
+      // A tagged non-TS/JS file is never support: it stays a spec.
+      expect(py.specs.map((x) => x.path)).toContain('src/__tests__/data.json');
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

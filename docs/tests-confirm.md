@@ -37,7 +37,7 @@ attempt, and a workflow that runs the printed commands must check each command's
 | `verdict` | the analysis verdict; anything but `pass` makes the selection result NOT VERIFIED |
 | `selection` | `id`, `createdAt`, `workspaceRoot` (real path), `generation`, `specs[]` (`path`, `sha1`), `dependencyDigest.files[]` (`path`, `sha1`) |
 | `attempt` | `id`, `createdAt`, `dir` = `<workspaceRoot>/.sharkcraft/reports/tests/<selectionId>/<attemptId>/` |
-| `commands[]` | `index`, `project`, `cwd`, `argv`, `expectedSpecs[]`, `template`, `report`, `confirmable`, `unconfirmableReason?` |
+| `commands[]` | `index`, `project`, `cwd`, `argv`, `display`, `displayShell`, `scope`, `expectedSpecs[]`, `template`, `templateId`, `report`, `binary`, `confirmable`, `unconfirmableReason?` (`confirm` judges by `index`, `project`, `cwd`, `argv`, `expectedSpecs`, `template`, `report`, `confirmable`; the others are for the person running the command) |
 
 - **Selection id.** `selection.id` is the SHA-256 of the canonical JSON (keys sorted) of: the workspace root, the
   generation id, the analysis `verdict` and `completeness.status`, the specs sorted by path with their SHA-1, the
@@ -46,15 +46,28 @@ attempt, and a workflow that runs the printed commands must check each command's
   the attempt and the timestamps (they derive from the id or vary per call), so the identity is not circular.
   `computeSelectionId` and `selectionIdPayload` are the one implementation; `tests confirm` recomputes the id and
   refuses a document that does not match it (`selection-id-mismatch`).
-- **Attempt.** Each `tests impact` call creates an attempt with a random id (distinct from the selection id).
-  `attemptDirectory` and `attemptReportPath` compute paths and create nothing: the CLI creates the directory, the
-  MCP server never does. Each command writes its own report path; concurrent attempts never share a path. An
+- **Attempt.** Each `tests impact` call makes an attempt with a random id (`[A-Za-z0-9_-]`, distinct from the
+  selection id). `attemptDirectory` and `attemptReportPath` compute paths and create nothing: the CLI creates the
+  directory when it prints commands (and nothing else: no `attempt.json`, because `tests confirm` reads the attempt
+  from the selection document and nothing else reads such a file), the MCP server returns the attempt data and never
+  creates it. Each command writes its own report path; concurrent attempts never share a path. An
   attempt's commands are run once.
 - **Dependency digest.** The stored SHA-1 of every file in the forward import closure of the selected specs, and
   of the configuration and dependency-resolution inputs of the run: the tsconfig file, the runner config (vitest or
-  jest), the package.json files on the path to the specs and the lockfile. `tests impact` produces them; `tests
+  jest), the package.json files on the path to the specs and the lockfile. `tests impact` produces them (the exact
+  list is in `docs/test-impact.md`, "The selection"); `tests
   confirm` treats every digest file as a source (`sources-changed`), so a changed lockfile or runner config is NOT
   VERIFIED.
+
+- **What a document from `tests impact` satisfies.** Every command's `argv` holds its report path verbatim and
+  absolute; `attempt.id` is `[A-Za-z0-9_-]`; `selection.id` is 64 hex digits; `selection.workspaceRoot` is the real
+  path of the root `inspectWorkspace({ startDir: cwd })` finds, which is the root `tests confirm` finds when it runs
+  from the same directory (or any directory with the same root); `completeness.status` is present. Run `tests
+  impact` and `tests confirm` from the same directory: from a nested package with its own `package.json` the root is
+  that package, and a confirm run elsewhere refuses with `workspace-mismatch`.
+
+- **Getting the document.** `shrk tests impact ... --out <file>` writes the document (the same bytes as `--json`) while
+  printing the text; `--json > <file>` does the same. Run the commands of that run, then `tests confirm --selection <file>`.
 
 ## Four results, settled in this order
 
@@ -97,8 +110,10 @@ the verdict `not-verified` through its selection result.
   path mismatch, unassigned spec, duplicate index, another checkout, an undeterminable root) leaves every report
   unread (`evidence-not-read`). The analysis verdict and an unconfirmable runner are not integrity defects, so reports
   are still judged then (V15.14).
-- **Reasons carry no file content.** Parse failures are fixed texts (`not JSON`, an unrecognized status); no value or
-  message from a report or the selection file is echoed.
+- **Reasons carry no file content** beyond names the selection itself gives: parse failures are fixed texts (`not JSON`,
+  an unrecognized status), and no value or message from a report is echoed. A reason may name a workspace-relative
+  spec path, a command's project name and its `unconfirmableReason` (all three come from the selection document, which
+  is outside the trust boundary like the rest of it); the text output writes control characters in them as `?`.
 - **Reading.** `--selection` (at most 16 MiB) and the reports (at most 128 MiB) are opened with `O_NOFOLLOW` and
   `O_NONBLOCK`, and the type and size are checked on the opened descriptor before the read: a symbolic link at the
   leaf, a FIFO, a device, a directory or an oversized file is unreadable, never read.

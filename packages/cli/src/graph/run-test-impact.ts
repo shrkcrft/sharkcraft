@@ -6,8 +6,11 @@ import {
 } from '@shrkcrft/graph';
 import {
   analyzeTestImpact,
+  buildTestImpactSelection,
+  testSelectionWorkspaceRoot,
   type ISharkcraftInspection,
   type ITestImpact,
+  type ITestImpactGraphSource,
   type ITestImpactIndex,
   type TestImpactIndexState,
 } from '@shrkcrft/inspector';
@@ -17,6 +20,8 @@ import { openGraphForRead, readDeadline } from './graph-read-context.ts';
 export interface IRunTestImpactOptions {
   /** The verb name recorded with a refresh (`tests impact`, `impact tests`). */
   verb: string;
+  /** Add the confirmable selection, the attempt and the commands (`tests impact`); the other verbs do not need them. */
+  selection?: boolean;
 }
 
 /**
@@ -43,11 +48,18 @@ export function runTestImpact(
     unusable = { state: 'corrupt', behind: 0, lastIndexedAt: null, reason: (err as Error).message };
     read = undefined;
   }
+  const withSelection = (impact: ITestImpact, graph: ITestImpactGraphSource | undefined): ITestImpact =>
+    options.selection === true
+      ? buildTestImpactSelection(impact, { inspection, graph, workspaceRoot: testSelectionWorkspaceRoot(cwd) })
+      : impact;
   if (!read) {
-    return analyzeTestImpact(inspection, {
-      files,
-      index: unusable ?? { state: 'missing', behind: 0, lastIndexedAt: null },
-    });
+    return withSelection(
+      analyzeTestImpact(inspection, {
+        files,
+        index: unusable ?? { state: 'missing', behind: 0, lastIndexedAt: null },
+      }),
+      undefined,
+    );
   }
   const readDeadlineOnce = readDeadline();
   const snapshot = read.api.snapshot();
@@ -75,7 +87,7 @@ export function runTestImpact(
     deadline: readDeadlineOnce,
     ...(baseline ? { baseline } : {}),
   });
-  return analyzeTestImpact(inspection, { files, graph: source });
+  return withSelection(analyzeTestImpact(inspection, { files, graph: source }), source);
 }
 
 function indexStateOf(state: string): TestImpactIndexState {

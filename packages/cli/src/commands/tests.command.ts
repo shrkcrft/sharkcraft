@@ -1,8 +1,10 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { closeSync, constants as fsConstants, existsSync, fstatSync, openSync, readFileSync, statSync, writeSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import {
+  formatUntrustedTestCommandsDiagnostic,
   getChangedFiles,
   inspectSharkcraft,
+  printableTestImpactText,
   readFeatureBundle,
   renderTestImpactText,
   suggestTestPathFor,
@@ -18,6 +20,7 @@ import {
   type ICommandHandler,
   type ParsedArgs,
 } from '../command-registry.ts';
+import { createAttemptDirectory } from './create-attempt-directory.ts';
 import { runTestImpact } from '../graph/run-test-impact.ts';
 import { asJson } from '../output/format-output.ts';
 
@@ -61,7 +64,7 @@ function collectFiles(cwd: string, args: ParsedArgs): string[] {
 /** The input selectors `tests impact` / `tests missing` accept — at least one is required. */
 const TEST_SELECTORS: readonly string[] = ['files', 'since', 'staged', 'plan', 'bundle'];
 const TESTS_IMPACT_USAGE =
-  'shrk tests impact [--files a,b] [--since <ref>] [--staged] [--plan <plan>] [--bundle <id>] [--limit <n>] [--no-refresh]';
+  'shrk tests impact [--files a,b] [--since <ref>] [--staged] [--plan <plan>] [--bundle <id>] [--limit <n>] [--out <file>] [--no-refresh]';
 const TESTS_MISSING_USAGE =
   'shrk tests missing --files a,b | --since <ref> | --staged | --plan <plan> | --bundle <id> [--no-refresh]';
 
@@ -77,18 +80,73 @@ export const testsImpactCommand: ICommandHandler = {
     });
     if (noSelector !== null) return noSelector;
     const cwd = resolveCwd(args);
+    const outFlag = flagString(args, 'out');
+    const outPath = outFlag !== undefined && outFlag.length > 0 ? nodePath.resolve(cwd, outFlag) : undefined;
+    // `--out` without a value (last token, before another flag, or `--out=`) is an error, never a dropped flag.
+    if (args.flags.has('out') && outPath === undefined) {
+      process.stderr.write(`--out needs a file path\nUsage: ${TESTS_IMPACT_USAGE}\n`);
+      return 3;
+    }
+    if (outPath !== undefined && existsSync(outPath) && statSync(outPath).isDirectory()) {
+      process.stderr.write(`--out ${outPath} is a directory; give a file path\n`);
+      return 3;
+    }
     const inspection = await inspectSharkcraft({ cwd });
     const files = collectFiles(cwd, args);
     if (files.length === 0) return emptySelectionExit(flagBool(args, 'json'));
-    const result = runTestImpact(args, cwd, inspection, files, { verb: 'tests impact' });
+    const result = runTestImpact(args, cwd, inspection, files, { verb: 'tests impact', selection: true });
+    // The commands write into the attempt directory, so it exists once they are printed. It is the only
+    // thing created: no attempt.json, because `tests confirm` reads the attempt from the selection file.
+    if (result.attempt !== undefined && (result.commands?.length ?? 0) > 0) {
+      const made = createAttemptDirectory(result.selection!.workspaceRoot, result.selection!.id, result.attempt.id);
+      if (!made.ok) {
+        // NOT VERIFIED: nothing is printed that would send reports somewhere else.
+        process.stderr.write(`${printableTestImpactText(made.reason)}\n`);
+        return 2;
+      }
+    }
+    for (const u of result.untrustedTestCommands ?? []) process.stderr.write(`plane: ${printableTestImpactText(formatUntrustedTestCommandsDiagnostic(u))}\n`);
+    if (result.selectionUnavailable !== undefined) process.stderr.write(`no confirmable selection: ${printableTestImpactText(result.selectionUnavailable)}\n`);
     const limitRaw = Number(flagString(args, 'limit') ?? '');
     const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.floor(limitRaw) : undefined;
+    // `--out` writes exactly the document `--json` prints, at the path the user gave.
+    // The file is opened without following a symbolic link at the leaf, and no parent directory is created.
+    let written: string | undefined;
+    let writeFailed = false;
+    if (outPath !== undefined) {
+      let fd: number | undefined;
+      try {
+        // O_NONBLOCK: a FIFO opens (or fails) without waiting for a reader; the type is then checked on the descriptor.
+        fd = openSync(
+          outPath,
+          fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_TRUNC | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK,
+          0o600,
+        );
+        if (!fstatSync(fd).isFile()) throw Object.assign(new Error('not a regular file'), { code: 'ENOTREG' });
+        writeSync(fd, asJson(result) + '\n');
+        written = outPath;
+      } catch (err) {
+        writeFailed = true;
+        const code = (err as NodeJS.ErrnoException).code;
+        process.stderr.write(
+          `could not write --out ${printableTestImpactText(outPath)}: ${code === 'ELOOP' ? 'the path is a symbolic link' : code === 'ENOENT' ? 'the parent directory does not exist (none is created)' : code === 'ENOTREG' || code === 'ENXIO' ? 'the path is not a regular file' : (err as Error).message}\n`,
+        );
+      } finally {
+        if (fd !== undefined) closeSync(fd);
+      }
+    }
     if (flagBool(args, 'json')) {
       process.stdout.write(asJson(result) + '\n');
     } else {
-      process.stdout.write(renderTestImpactText(result, inspection, limit !== undefined ? { limit } : {}));
+      process.stdout.write(
+        renderTestImpactText(result, inspection, {
+          ...(limit !== undefined ? { limit } : {}),
+          ...(written !== undefined ? { selectionFile: written } : {}),
+        }),
+      );
     }
-    // A result that is not verified ran and proved nothing: exit 2, never 0.
+    // A result that is not verified ran and proved nothing: exit 2, never 0. A failed --out write is exit 2 too.
+    if (writeFailed) return 2;
     return result.verdict === 'pass' ? 0 : 2;
   },
 };

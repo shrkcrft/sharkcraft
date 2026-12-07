@@ -133,7 +133,8 @@
         ],
         "properties": {
           "index": {
-            "type": "integer"
+            "type": "integer",
+            "description": "0, 1, 2, … in print order."
           },
           "project": {
             "type": "string"
@@ -145,7 +146,27 @@
             "type": "array",
             "items": {
               "type": "string"
-            }
+            },
+            "description": "With the absolute report path expanded."
+          },
+          "display": {
+            "type": "string",
+            "description": "`cd <cwd> && <argv>` quoted for a POSIX shell (`tests impact` sets it; `tests confirm` ignores it)."
+          },
+          "displayShell": {
+            "const": "posix"
+          },
+          "scope": {
+            "enum": [
+              "specs",
+              "project"
+            ]
+          },
+          "templateId": {
+            "type": "string"
+          },
+          "binary": {
+            "const": "not-checked"
           },
           "expectedSpecs": {
             "type": "array",
@@ -162,7 +183,7 @@
           },
           "report": {
             "type": "string",
-            "description": "<attempt dir>/<index>.json"
+            "description": "<attempt dir>/<index>.json, assigned to every command."
           },
           "confirmable": {
             "type": "boolean"

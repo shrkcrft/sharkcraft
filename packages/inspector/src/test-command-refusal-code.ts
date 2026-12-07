@@ -12,6 +12,6 @@ export enum TestCommandRefusalCode {
   UnsafePath = 'unsafe-path',
   /** The project's name would stand alone as an option (`-x`). */
   UnsafeProjectName = 'unsafe-project-name',
-  /** The template writes `{report}` and the caller supplied no report path. */
+  /** The caller supplied no report path, or a relative one. */
   NoReportPath = 'no-report-path',
 }

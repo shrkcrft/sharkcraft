@@ -5,6 +5,11 @@ import type { IUntrustedTestCommandsRejection } from './i-untrusted-test-command
 export const TEST_COMMANDS_LOCAL_ONLY_REASON =
   'testCommands is local configuration only: a pack cannot contribute test commands (it would choose what the repository runs)';
 
+/** The one diagnostic line for a refused pack `testCommands` (the plane notes and `tests impact` print it). */
+export function formatUntrustedTestCommandsDiagnostic(u: IUntrustedTestCommandsRejection): string {
+  return `pack ${u.packageName}: ${u.where} ignored — ${u.reason}`;
+}
+
 const TEST_COMMANDS_KEY = /^test[-_]?commands?(-?files?)?$/i;
 
 /**
