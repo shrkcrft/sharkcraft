@@ -29,6 +29,7 @@ import {
 } from '../command-registry.ts';
 import { PositionalMode } from '../dispatch/positional-mode.ts';
 import { asJson, header, kv } from '../output/format-output.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 function describeMatch(m: IQueryMatch): string {
   return `${m.kind.padEnd(12)} ${m.id}${m.label && m.label !== m.id ? ` — ${m.label}` : ''} [${m.score.toFixed(0)}]`;
@@ -154,7 +155,7 @@ export const traceCommand: ICommandHandler = {
           }
         }
         process.stdout.write('\nNext commands:\n');
-        process.stdout.write(`  shrk search "${symbol}"\n`);
+        process.stdout.write(`  shrk search ${callerShellWord(symbol) ?? '"<query>"'}\n`);
         return 1;
       }
       for (const m of symReport.exactMatches) {
@@ -215,7 +216,7 @@ export const traceCommand: ICommandHandler = {
       // literal from a query and must not auto-route. Point the agent at the
       // exact-literal tracer (`trace literal`) so a no-match here isn't a dead end.
       process.stderr.write(
-        `hint: to trace an exact string literal across files, use: shrk trace literal "${query}"\n`,
+        `hint: to trace an exact string literal across files, use: shrk trace literal ${callerShellWord(query) ?? '"<query>"'}\n`,
       );
       return 1;
     }

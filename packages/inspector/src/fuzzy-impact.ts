@@ -36,6 +36,7 @@ import type { ISharkcraftInspection } from './sharkcraft-inspector.ts';
 import { HELPERS } from './helper-registry.ts';
 import { listConstructs } from './construct-registry.ts';
 import { listPlaybooks } from './playbook-registry.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 export const FUZZY_IMPACT_RESOLUTION_SCHEMA = 'sharkcraft.fuzzy-impact-resolution/v1';
 
@@ -263,10 +264,10 @@ function buildResolution(
       alternatives: [],
       shouldRunImpact: false,
       followUpCommands: [
-        `shrk trace "${query}"`,
-        `shrk search "${query}"`,
+        `shrk trace ${callerShellWord(query) ?? '"<query>"'}`,
+        `shrk search ${callerShellWord(query) ?? '"<query>"'}`,
       ],
-      diagnostics: [`No registry match for "${query}".`],
+      diagnostics: [`No registry match for ${callerShellWord(query) ?? '"<query>"'}.`],
     };
   }
 
@@ -498,9 +499,9 @@ function buildResolution(
     resolvedLabel: best.label,
     alternatives,
     shouldRunImpact: false,
-    followUpCommands: [`shrk trace "${query}" --deep`],
+    followUpCommands: [`shrk trace ${callerShellWord(query) ?? '"<query>"'} --deep`],
     diagnostics: [
-      `"${query}" resolved to ${best.kind} — no direct impact target. Use the trace command for details.`,
+      `${callerShellWord(query) ?? '"<query>"'} resolved to ${best.kind} — no direct impact target. Use the trace command for details.`,
     ],
     matchKind: best.kind,
   };

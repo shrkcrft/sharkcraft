@@ -27,6 +27,7 @@ import {
 } from './routing-recommends-channels.ts';
 import type { ITaskRoutingRecommends } from '@shrkcrft/plugin-api';
 import type { ISharkcraftInspection } from './sharkcraft-inspector.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 export const AGENT_TASK_PREP_SCHEMA = 'sharkcraft.agent-task-prep/v1';
 
@@ -104,9 +105,9 @@ export async function prepareAgentTask(
   }
 
   const inspectionCommands: string[] = [
-    `shrk context --task "${task}" --commands-first`,
-    `shrk task "${task}"`,
-    `shrk why ${routing[0]?.hint.id ?? '<id>'} --for-task "${task}"`,
+    `shrk context --task ${callerShellWord(task) ?? '"<task>"'} --commands-first`,
+    `shrk task ${callerShellWord(task) ?? '"<task>"'}`,
+    `shrk why ${routing[0]?.hint.id ?? '<id>'} --for-task ${callerShellWord(task) ?? '"<task>"'}`,
     'shrk packs contributions',
     'shrk self-config doctor',
   ];

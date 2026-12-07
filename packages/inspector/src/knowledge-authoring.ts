@@ -24,6 +24,7 @@ import {
 } from '@shrkcrft/knowledge';
 import { KNOWLEDGE_BACKED_KINDS, reverseXrefs } from './declared-cross-references.ts';
 import type { IDeclaredXrefReport } from './i-declared-xref-report.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 export const KNOWLEDGE_AUTHORING_SCHEMA = 'sharkcraft.knowledge-authoring/v1';
 
@@ -741,6 +742,7 @@ export function buildKnowledgeAuthoringPreview(
           'reverse references checked in knowledge only — constructs / boundaries / templates were not consulted (pass declaredXrefs from buildDeclaredXrefReport).',
         );
       }
+      const reasonWord = input.reason ? (callerShellWord(input.reason) ?? '"<why>"') : '"<why>"';
       const fromOtherKinds = reverseReferences.filter(
         (r) => r.sourceKind !== undefined && r.sourceKind !== 'knowledge',
       ).length;
@@ -765,8 +767,8 @@ export function buildKnowledgeAuthoringPreview(
           suggestedDeprecationInstead: true,
           current: existing,
           nextCommands: [
-            `shrk knowledge update ${input.id} --mark-deprecated --reason "${input.reason ?? '<why>'}"`,
-            `shrk knowledge remove ${input.id} --force-preview --reason "${input.reason ?? '<why>'}"`,
+            `shrk knowledge update ${input.id} --mark-deprecated --reason ${reasonWord}`,
+            `shrk knowledge remove ${input.id} --force-preview --reason ${reasonWord}`,
           ],
         };
         const files = buildResultFiles(

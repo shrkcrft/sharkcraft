@@ -433,6 +433,7 @@
         "@shrkcrft/quality-gates": "workspace:*",
         "@shrkcrft/rule-graph": "workspace:*",
         "@shrkcrft/rules": "workspace:*",
+        "@shrkcrft/shared": "workspace:*",
         "@shrkcrft/structural-search": "workspace:*",
         "@shrkcrft/templates": "workspace:*",
         "@shrkcrft/workspace": "workspace:*",

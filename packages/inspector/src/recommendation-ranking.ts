@@ -41,6 +41,7 @@ import type { ISharkcraftInspection } from './sharkcraft-inspector.ts';
 import { rankAll } from './task-ranker.ts';
 import { explainTaskRouting, type ITaskRoutingMatchResult } from './task-routing-hint-registry.ts';
 import type { IUncertaintySignalDetail } from './uncertainty-report.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 /**
  * Each source's own floor, in its own raw units — the ONE table that replaced
@@ -417,7 +418,7 @@ export async function rankRecommendationCandidates(
   const scaffoldGate =
     opts.scaffoldRequiresCreateIntent ?? inspection.config?.recommend?.scaffoldRequiresCreateIntent ?? true;
   const intent = classifyQueryIntent(trimmed);
-  const quoted = trimmed.replace(/"/g, '\\"');
+  const taskWord = callerShellWord(trimmed) ?? '"<task>"';
   const drafts: IRecommendationCandidate[] = [];
   const push = (input: ICandidateInput): void => {
     drafts.push(makeCandidate(input, floor, opts.safetyOf));
@@ -451,7 +452,7 @@ export async function rankRecommendationCandidates(
   // 2. Planning — grounding is the first step of a planning thread (DX#2, moved from the CLI).
   if (trimmed.length > 0 && intent.intent === QueryIntent.Plan) {
     push({
-      command: `shrk grounding "${quoted}" --json`,
+      command: `shrk grounding ${taskWord} --json`,
       why: `The query reads as planning ("${intent.planVerb ?? 'plan'}") — start with grounding (task-relevant rules / knowledge / templates / verification ids) before picking a write verb.`,
       source: RecommendationSource.Planning,
       sourceId: intent.planVerb ?? 'plan',
@@ -532,7 +533,7 @@ export async function rankRecommendationCandidates(
       if (p) {
         const terms = p.matchedTerms ?? [];
         push({
-          command: `shrk task "${quoted}"`,
+          command: `shrk task ${taskWord}`,
           why: `Ranker matched pipeline "${p.item.title}" (score ${p.score}, floor ${RECOMMEND_SOURCE_FLOORS[RecommendationSource.RankerPipeline]}; terms: ${terms.join(', ') || 'none'}) — run the full task packet for this task.`,
           source: RecommendationSource.RankerPipeline,
           sourceId: p.item.id,

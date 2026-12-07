@@ -31,6 +31,7 @@ import { loadSurfaceContext } from '../surface/load-surface-context.ts';
 import { catalogCommandSafety } from '../surface/catalog-command-safety.ts';
 import { dropNotApplicable, notApplicableHere, surfaceViewForCommand } from '../surface/audience-applicability.ts';
 import { buildSurfaceSummary } from '../surface/surface-summary.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 /**
  * `shrk recommend` renders THE ranked list (`rankRecommendationCandidates`,
@@ -184,7 +185,7 @@ export const recommendCommand: ICommandHandler = {
       write(
         `\n⚠ Coverage gap — nothing matched "${query}" with confidence (no routing hint, recipe or template cleared its floor).\n` +
           `  Suggest:\n` +
-          `    shrk coverage scaffolds --task "${query}"\n` +
+          `    shrk coverage scaffolds --task ${callerShellWord(query) ?? '"<task>"'}\n` +
           `    shrk feedback actions\n` +
           `    (or contribute a pack template / helper / routing hint)\n`,
       );

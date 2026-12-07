@@ -23,6 +23,7 @@ import { buildAgentBrief, type IAgentBrief } from './agent-brief.ts';
 import * as nodePath from 'node:path';
 import { buildUncertaintyReport, type IUncertaintyReport } from './uncertainty-report.ts';
 import type { ISharkcraftInspection } from './sharkcraft-inspector.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 export const DELEGATE_ANALYSIS_SCHEMA = 'sharkcraft.delegate-analysis/v1';
 
@@ -70,7 +71,7 @@ export interface IDelegateAnalysisReport {
   /** How many fan-out slices ran (Phase 4), when fan-out was used. */
   fanOutSlices?: number;
   /** Advisory escalation into a patch recipe, when the recipe declares escalateTo. */
-  escalation?: { recipe: string; task: string; next: string };
+  escalation?: { recipe: string; task: string; next?: string };
   markdown: string;
   uncertainty: IUncertaintyReport;
 }
@@ -440,12 +441,13 @@ function buildAnalysisUncertainty(input: IBuildAnalysisReportInput): IUncertaint
   if (input.facts.entities.length === 0) {
     missing.push({ id: 'empty-grounding', message: 'The grounding report yielded no entities to check against.' });
   }
+  const riskTask = input.task ? (callerShellWord(input.task) ?? '"<task>"') : '"<task>"';
   return buildUncertaintyReport({
     confidence,
     reasons,
     missingSignals: missing,
-    suggestedCommands: [`shrk risk "${input.task || '<task>'}"`, `shrk delegate explain ${input.recipeId}`],
-    safeFallbackCommand: `shrk risk "${input.task || '<task>'}"`,
+    suggestedCommands: [`shrk risk ${riskTask}`, `shrk delegate explain ${input.recipeId}`],
+    safeFallbackCommand: `shrk risk ${riskTask}`,
   });
 }
 
@@ -490,10 +492,14 @@ function renderAnalysisMarkdown(input: IBuildAnalysisReportInput): string {
     lines.push('');
     lines.push('## Suggested escalation (advisory — you run it)');
     lines.push('');
-    lines.push(`This gap can be handed to the patch recipe \`${escalation.recipe}\`:`);
-    lines.push('```');
-    lines.push(escalation.next);
-    lines.push('```');
+    if (escalation.next) {
+      lines.push(`This gap can be handed to the patch recipe \`${escalation.recipe}\`:`);
+      lines.push('```');
+      lines.push(escalation.next);
+      lines.push('```');
+    } else {
+      lines.push(`This gap can be handed to the patch recipe \`${escalation.recipe}\` (no command is printed: the task text cannot be one shell word).`);
+    }
   }
   lines.push('');
   lines.push('---');
@@ -527,14 +533,16 @@ export function buildDelegateAnalysisReport(input: IBuildAnalysisReportInput): I
 }
 
 /** Advisory next-command into a patch recipe, when findings warrant escalation. */
-function escalationHint(input: IBuildAnalysisReportInput): { recipe: string; task: string; next: string } | undefined {
+function escalationHint(input: IBuildAnalysisReportInput): { recipe: string; task: string; next?: string } | undefined {
   if (!input.escalateTo) return undefined;
   const anchor = input.crossCheck.findings.find((f) => f.grounded) ?? input.crossCheck.findings[0];
   if (!anchor) return undefined;
   const task = anchor.message.slice(0, 120);
+  // A task that cannot be one shell word leaves the writing command out.
+  const taskWord = callerShellWord(task);
   return {
     recipe: input.escalateTo,
     task,
-    next: `shrk delegate run "${task}" --recipe ${input.escalateTo} --apply`,
+    ...(taskWord ? { next: `shrk delegate run ${taskWord} --recipe ${input.escalateTo} --apply` } : {}),
   };
 }

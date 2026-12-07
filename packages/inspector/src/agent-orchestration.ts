@@ -18,6 +18,7 @@ import { classifyChangeIntent, ChangeIntentKind, type IChangeIntent } from './ch
 import { computeRiskSignals, RiskLevel, type IRiskSignals } from './risk-signals.ts';
 import { buildTaskRiskReport, TaskRiskLevel, type ITaskRiskReport } from './task-risk.ts';
 import type { ISharkcraftInspection } from './sharkcraft-inspector.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 export const AGENT_ORCHESTRATION_SCHEMA = 'sharkcraft.agent-orchestration/v1';
 
@@ -81,8 +82,8 @@ function discoveryPhase(intent: IChangeIntent, mode: OrchestrationMode): IOrches
     purpose: 'Ground in repository context — rules, paths, templates, constructs relevant to the task.',
     recommendedCommands: [
       'shrk doctor',
-      `shrk context --task "${intent.task}"`,
-      `shrk brief "${intent.task}"`,
+      `shrk context --task ${callerShellWord(intent.task) ?? '"<task>"'}`,
+      `shrk brief ${callerShellWord(intent.task) ?? '"<task>"'}`,
     ],
     mcpTools: ['inspect_workspace', 'get_relevant_context', 'list_templates', 'classify_change_intent'],
     expectedArtifacts: ['brief markdown'],
@@ -99,13 +100,13 @@ function planPhase(intent: IChangeIntent, mode: OrchestrationMode): IOrchestrati
   const cmds =
     mode === OrchestrationMode.Aggressive
       ? [
-          `shrk dev start "${intent.task}"`,
+          `shrk dev start ${callerShellWord(intent.task) ?? '"<task>"'}`,
           `shrk gen <templateId> <name> --dry-run --save-plan /tmp/plan.json`,
           'shrk plan review /tmp/plan.json',
         ]
       : [
-          `shrk dev start "${intent.task}"`,
-          `shrk brief "${intent.task}" --mode handoff --output .sharkcraft/handoff.md`,
+          `shrk dev start ${callerShellWord(intent.task) ?? '"<task>"'}`,
+          `shrk brief ${callerShellWord(intent.task) ?? '"<task>"'} --mode handoff --output .sharkcraft/handoff.md`,
           `shrk gen <templateId> <name> --dry-run --save-plan /tmp/plan.json`,
         ];
   return {
@@ -126,7 +127,7 @@ function planPhase(intent: IChangeIntent, mode: OrchestrationMode): IOrchestrati
 
 function reviewPhase(intent: IChangeIntent, mode: OrchestrationMode): IOrchestrationPhase {
   const cmds = ['shrk plan review /tmp/plan.json', 'shrk impact --since main --format json'];
-  if (mode === OrchestrationMode.Conservative) cmds.push(`shrk simulate "${intent.task}"`);
+  if (mode === OrchestrationMode.Conservative) cmds.push(`shrk simulate ${callerShellWord(intent.task) ?? '"<task>"'}`);
   return {
     id: 'review',
     title: 'Review',
@@ -202,7 +203,7 @@ function riskPhase(risk: IRiskSignals, taskRisk?: ITaskRiskReport): IOrchestrati
     'shrk policy run --explain-overrides',
     'shrk impact --since main --format json',
   ];
-  if (taskRisk && taskRisk.task) commands.unshift(`shrk risk "${taskRisk.task}" --explain`);
+  if (taskRisk && taskRisk.task) commands.unshift(`shrk risk ${callerShellWord(taskRisk.task) ?? '"<task>"'} --explain`);
   return {
     id: 'risk-review',
     title: 'Risk review',

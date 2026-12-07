@@ -6,6 +6,7 @@
  * block on stdout.
  */
 import { knowledgeRenameCommand, KnowledgeRenameVerb } from '@shrkcrft/inspector';
+import { callerShellWord } from '@shrkcrft/shared';
 
 export interface IFailureHint {
   label: string;
@@ -148,11 +149,11 @@ export type ErrorFooterKind =
  * a new kind is added without a wired footer).
  */
 export function errorFooterFor(kind: ErrorFooterKind, context?: { task?: string }): IErrorFooter | undefined {
-  const task = context?.task ?? '<task>';
+  const task = context?.task === undefined ? '"<task>"' : (callerShellWord(context.task) ?? '"<task>"');
   switch (kind) {
     case 'unknown-command':
       return {
-        next: `shrk recommend "${task}"`,
+        next: `shrk recommend ${task}`,
         why: 'Free-form input routes to the canonical human entrypoint — `shrk recommend` ranks commands for a query without writes.',
         more: ['shrk commands', 'shrk commands search "<partial>"', 'shrk start-here'],
       };

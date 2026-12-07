@@ -15,6 +15,7 @@ import {
   type ParsedArgs,
 } from '../command-registry.ts';
 import { asJson, header } from '../output/format-output.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 /**
  * IDE data surface. Aggregates per-file SharkCraft signals
@@ -110,12 +111,12 @@ export const ideFileCommand: ICommandHandler = {
         .map((k) => ({ id: k.id, title: k.title, type: k.type, priority: k.priority }));
 
       const suggestedCommands: string[] = [];
-      suggestedCommands.push(`shrk why "${relPath}"`);
+      suggestedCommands.push(`shrk why ${callerShellWord(relPath) ?? '"<path>"'}`);
       if (applicableRules.length > 0) {
         suggestedCommands.push(`shrk rules relevant --task "edit ${relPath}"`);
       }
       if (relevantKnowledge.length > 0) {
-        suggestedCommands.push(`shrk knowledge search "${nodePath.basename(relPath)}"`);
+        suggestedCommands.push(`shrk knowledge search ${callerShellWord(nodePath.basename(relPath)) ?? '"<query>"'}`);
       }
       suggestedCommands.push('shrk impact');
       suggestedCommands.push('shrk check boundaries --changed-only');
@@ -402,7 +403,7 @@ export const ideSymbolCommand: ICommandHandler = {
       suggestedCommands: [
         `shrk impact --symbol ${symbol}`,
         `shrk trace --symbol ${symbol}`,
-        `shrk knowledge search "${symbol}"`,
+        `shrk knowledge search ${callerShellWord(symbol) ?? '"<query>"'}`,
       ],
       notes:
         references.length === 0

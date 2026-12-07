@@ -56,6 +56,7 @@ import { PositionalMode } from '../dispatch/positional-mode.ts';
 import { asJson, header, kv } from '../output/format-output.ts';
 import { printError } from '../output/print-error.ts';
 import { runValidationLoop } from '../validation/run-validation-loop.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 const SUBCOMMANDS = new Set([
   'start',
@@ -246,7 +247,7 @@ async function startSession(args: ParsedArgs): Promise<number> {
     process.stdout.write(`\nBrief: ${briefFile} (--brief was set)\n`);
   } else {
     process.stdout.write(
-      `\nTip: run \`shrk brief "${task}" --session ${id} --output .sharkcraft/sessions/${id}/brief.md\` to add a brief.\n`,
+      `\nTip: run \`shrk brief ${callerShellWord(task) ?? '"<task>"'} --session ${id} --output .sharkcraft/sessions/${id}/brief.md\` to add a brief.\n`,
     );
   }
   process.stdout.write(`\nNext: ${state.nextAction}\n`);

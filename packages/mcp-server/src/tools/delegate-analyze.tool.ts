@@ -2,6 +2,7 @@ import { compressMarkdown } from '@shrkcrft/compress';
 import { loadProjectConfig } from '@shrkcrft/config';
 import { testImpactInjectionReadOnly } from '@shrkcrft/graph';
 import { resolveDelegateCatalogForProject, runGroundingReport } from '@shrkcrft/inspector';
+import { callerShellWord } from '@shrkcrft/shared';
 import type { IToolDefinition } from '../server/tool-definition.ts';
 
 const READONLY_NOTE =
@@ -142,7 +143,7 @@ export const delegateAnalyzeTool: IToolDefinition = {
         entityCount: facts.entities.length,
         grounding: compressed.compressed,
         ...(compressed.ccrKey ? { ccrKey: compressed.ccrKey } : {}),
-        next: `shrk delegate analyze "${task}" --recipe ${recipe.id}`,
+        next: `shrk delegate analyze ${callerShellWord(task) ?? '"<task>"'} --recipe ${recipe.id}`,
         note: READONLY_NOTE,
       },
     };

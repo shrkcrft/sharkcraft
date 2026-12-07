@@ -196,7 +196,7 @@ describe('r75 one list — confidence is a function of the ranked scores', () =>
 
   test('a planning query pins grounding first, and it is the next command', async () => {
     const report = await recommendCommands(insp, 'analyze the billing dependencies');
-    expect(report.recommendations[0]!.command).toBe('shrk grounding "analyze the billing dependencies" --json');
+    expect(report.recommendations[0]!.command).toBe("shrk grounding 'analyze the billing dependencies' --json");
     expect(report.recommendations[0]!.source).toBe(RecommendationSource.Planning);
     expect(report.recommendations[1]!.sourceId).toBe('billing-analyze');
     expect(report.nextCommand).toBe(report.recommendations[0]!.command);

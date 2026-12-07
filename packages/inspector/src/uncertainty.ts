@@ -17,6 +17,7 @@
  * Pure, deterministic. Schema: sharkcraft.uncertainty/v1.
  */
 import type { ITaskPacket } from './task-packet.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 export const UNCERTAINTY_SCHEMA = 'sharkcraft.uncertainty/v1';
 
@@ -124,17 +125,17 @@ function buildSuggestedCommands(
 ): string[] {
   const out: string[] = [];
   if (signals.some((s) => s.code === 'no-template-matched' || s.code === 'no-path-convention-matched')) {
-    out.push(`shrk coverage scaffolds --task "${task}"`);
+    out.push(`shrk coverage scaffolds --task ${callerShellWord(task) ?? '"<task>"'}`);
   }
   if (signals.some((s) => s.code === 'weak-knowledge-matches' || s.code === 'low-ranker-confidence')) {
-    out.push(`shrk task "${task}" --explain-ranking`);
-    out.push(`shrk search tuning explain "${task}"`);
-    out.push(`shrk search "${task}" --explain`);
+    out.push(`shrk task ${callerShellWord(task) ?? '"<task>"'} --explain-ranking`);
+    out.push(`shrk search tuning explain ${callerShellWord(task) ?? '"<task>"'}`);
+    out.push(`shrk search ${callerShellWord(task) ?? '"<task>"'} --explain`);
   }
   if (signals.some((s) => s.code === 'no-validation-command')) {
     out.push('shrk fix preview --action-hints');
   }
-  if (out.length === 0) out.push(`shrk brief "${task}"`);
+  if (out.length === 0) out.push(`shrk brief ${callerShellWord(task) ?? '"<task>"'}`);
   return out;
 }
 

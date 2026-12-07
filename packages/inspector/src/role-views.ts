@@ -9,6 +9,7 @@
 import { classifyChangeIntent, ChangeIntentKind, type IChangeIntent } from './change-intent.ts';
 import { buildTaskRiskReport, TaskRiskLevel, type ITaskRiskReport } from './task-risk.ts';
 import type { ISharkcraftInspection } from './sharkcraft-inspector.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 export const ROLE_VIEW_SCHEMA = 'sharkcraft.role-view/v1';
 
@@ -179,7 +180,7 @@ function buildTaskCommands(
   const reports: string[] = [];
   const forbidden: string[] = [];
   const approvalPoints: string[] = [];
-  const t = JSON.stringify(intent.task);
+  const t = callerShellWord(intent.task) ?? '"<task>"';
 
   // Always start with a task brief
   commands.push(`shrk brief ${t}`);

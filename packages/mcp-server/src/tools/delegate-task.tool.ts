@@ -1,5 +1,6 @@
 import { compressMarkdown } from '@shrkcrft/compress';
 import { loadProjectConfig, type IDelegateRecipe } from '@shrkcrft/config';
+import { callerShellWord } from '@shrkcrft/shared';
 import type { IToolDefinition } from '../server/tool-definition.ts';
 
 const READONLY_NOTE =
@@ -59,6 +60,8 @@ export const delegateTaskTool: IToolDefinition = {
       };
     }
     const provider = recipe.provider ?? delegation.provider ?? 'auto';
+    // A task that cannot be one shell word leaves the writing command out.
+    const taskWord = callerShellWord(task);
     const briefMarkdown = buildBriefMarkdown(task, recipe, provider);
     // Compress the brief body (CCR-reversible when the server store is present).
     // Small briefs pass through unchanged via the net-loss guard.
@@ -79,7 +82,7 @@ export const delegateTaskTool: IToolDefinition = {
         riskCeiling: recipe.riskCeiling ?? null,
         brief: compressed.compressed,
         ...(compressed.ccrKey ? { ccrKey: compressed.ccrKey } : {}),
-        next: `shrk delegate run "${task}" --recipe ${recipe.id} --apply`,
+        ...(taskWord ? { next: `shrk delegate run ${taskWord} --recipe ${recipe.id} --apply` } : {}),
         note: READONLY_NOTE,
       },
     };

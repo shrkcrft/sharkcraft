@@ -84,6 +84,7 @@ import { asJson, header } from '../output/format-output.ts';
 // Bonus DX item — `spec implement --apply` now dispatches into
 // applyCommand instead of asking the user to run apply separately.
 import { applyCommand } from './apply.command.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 const DEFAULT_RELATED_LIMIT = 5;
 
@@ -264,7 +265,9 @@ export const specCreateCommand: ICommandHandler = {
     process.stdout.write(md);
     process.stdout.write('\n--- next ---\n');
     if (!written) {
-      process.stdout.write(`  $ shrk spec create "${title}" --write\n`);
+      // A title that cannot be one shell word leaves the writing command out.
+      const titleWord = callerShellWord(title);
+      if (titleWord) process.stdout.write(`  $ shrk spec create ${titleWord} --write\n`);
     } else {
       process.stdout.write(`  edit ${result.path}\n`);
       process.stdout.write(`  $ shrk spec review ${built.id}\n`);

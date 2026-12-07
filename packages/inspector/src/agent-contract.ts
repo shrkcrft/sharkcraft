@@ -31,6 +31,7 @@ import type { ISharkcraftInspection } from './sharkcraft-inspector.ts';
 import type { IWorkspaceCommandContext } from './i-workspace-command-context.ts';
 import { resolveWorkspaceGates } from './resolve-workspace-gates.ts';
 import { WorkspaceGate } from './workspace-gate.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 export const AGENT_CONTRACT_SCHEMA = 'sharkcraft.agent-contract/v1';
 
@@ -276,7 +277,7 @@ function buildForbiddenCommands(role: RoleId, intent: IChangeIntent): string[] {
 }
 
 function buildAllowedCommands(role: RoleId, intent: IChangeIntent): string[] {
-  const t = JSON.stringify(intent.task || '<task>');
+  const t = callerShellWord(intent.task || '<task>') ?? '"<task>"';
   const out: string[] = [
     `shrk brief ${t}`,
     // The risk report carries the change intent; there is no separate intent verb.
@@ -457,7 +458,7 @@ function buildSafetyNotes(role: RoleId, intent: IChangeIntent, risk: ITaskRiskRe
 }
 
 function buildRecommendedNextCommand(role: RoleId, intent: IChangeIntent): string {
-  const t = JSON.stringify(intent.task || '<task>');
+  const t = callerShellWord(intent.task || '<task>') ?? '"<task>"';
   if (role === RoleId.AiAgent) return `shrk brief ${t} --mode handoff`;
   if (role === RoleId.ReleaseManager) return 'shrk release readiness --strict';
   if (role === RoleId.Security) return 'shrk safety audit --deep';

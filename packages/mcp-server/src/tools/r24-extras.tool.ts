@@ -13,6 +13,7 @@ import {
   type IAgentContract,
 } from '@shrkcrft/inspector';
 import type { IToolDefinition } from '../server/tool-definition.ts';
+import { callerShellWord } from '@shrkcrft/shared';
 
 function resolveAgainstInspection(planPath: string, projectRoot: string): string {
   return nodePath.isAbsolute(planPath) ? planPath : nodePath.resolve(projectRoot, planPath);
@@ -112,7 +113,7 @@ export const createContractApprovalPreviewTool: IToolDefinition = {
         schema: AGENT_CONTRACT_APPROVAL_SCHEMA,
         approvalPreview: approval,
         contractHash: hash,
-        nextCommand: `shrk contract approve <contract.json> --by "${approvedBy}" --reason "${reason}" --output <approval.json>`,
+        nextCommand: `shrk contract approve <contract.json> --by ${callerShellWord(approvedBy) ?? '"<name>"'} --reason ${callerShellWord(reason) ?? '"<reason>"'} --output <approval.json>`,
         note: 'Preview only — MCP does not write. The human must run the CLI to persist the approval.',
       },
     };

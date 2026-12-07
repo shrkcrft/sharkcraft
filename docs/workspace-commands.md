@@ -111,6 +111,17 @@ than pass for it.
   are printed as quoted `echo` words, never expanded by the shell. A command
   that a pack does supply and that the repository can run is, of course, a
   live line of the script: that is what the script is for.
+- **Caller text in a hint command:** a task, query, intent, path or reason that
+  a caller (an MCP client or a CLI user) supplies and that a printed command
+  carries (`next`, `followUpCommands`, `cliCommand`, a hint or a `$ …` line)
+  goes through `callerShellWord` from `@shrkcrft/shared`: one single-quoted
+  POSIX word, so `$(…)`, backticks, `"` and `\` stay literal. It returns `null`
+  for text with a line break or another unsafe character (control, bidi,
+  invisible) and for text that starts with `-` (an option to the program). The
+  printer then writes the literal placeholder `"<task>"` (or `"<query>"`,
+  `"<path>"`), and a command with `--apply`, `--write` or another writing flag
+  is left out, its field absent. The `Reuse: "…"` style headers that echo the
+  user's own input are not commands and are unchanged.
 - **Configured text, passed through and marked:** any other command from
   `sharkcraft.config.ts` `verificationCommands[]`, a pack's pipeline steps or a
   knowledge entry's action hints (`make verify`, `nx build app`, `<pm> test`) is
