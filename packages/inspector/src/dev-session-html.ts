@@ -160,8 +160,13 @@ function renderCommands(load: IDevSessionLoad): string {
   const id = load.id;
   const cmds: Array<[string, string]> = [
     ['plan', `shrk dev plan ${callerShellWord(id) ?? '"<session>"'} --template <id> --name <name> [--var k=v ...]`],
-    ['apply', `shrk apply .sharkcraft/sessions/${callerShellWord(id) ?? '"<session>"'}/plans/<plan>.json --verify-signature`],
-    ['apply (session-aware)', `shrk apply .sharkcraft/sessions/${callerShellWord(id) ?? '"<session>"'}/plans/<plan>.json --session ${callerShellWord(id) ?? '"<session>"'} --verify-signature`],
+    // the apply commands are left out when the session id cannot be one shell word
+    ...(callerShellWord(id)
+      ? ([
+          ['apply', `shrk apply .sharkcraft/sessions/${callerShellWord(id)}/plans/<plan>.json --verify-signature`],
+          ['apply (session-aware)', `shrk apply .sharkcraft/sessions/${callerShellWord(id)}/plans/<plan>.json --session ${callerShellWord(id)} --verify-signature`],
+        ] as Array<[string, string]>)
+      : []),
     ['validate', `shrk dev validate ${callerShellWord(id) ?? '"<session>"'}`],
     ['report', `shrk dev report ${callerShellWord(id) ?? '"<session>"'}`],
   ];

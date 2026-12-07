@@ -121,8 +121,10 @@ than pass for it.
   the empty string (it would print an empty argument) and for text with a
   backtick (hints sit in markdown code spans, and a backtick closes the span). The
   printer then writes the literal placeholder `"<task>"` (or `"<query>"`,
-  `"<path>"`), and a command with `--apply`, `--write` or another writing flag
-  is left out, its field absent. The `Reuse: "…"` style headers that echo the
+  `"<path>"`), and a writing command is left out, its field absent, with a reason
+  where the output has a field for one. A writing command is one with `--apply`,
+  `--write`, `--write-preview`, `--write-plan` or another writing flag, and every
+  `shrk apply …` (apply is a writing verb). The `Reuse: "…"` style headers that echo the
   user's own input are not commands and are unchanged.
 - **Configured text, passed through and marked:** any other command from
   `sharkcraft.config.ts` `verificationCommands[]`, a pack's pipeline steps or a

@@ -425,7 +425,9 @@ async function runOneDelegateAttempt(
   const baseResult: IExecuteDelegateRunResult = {
     status: 'generated',
     recipeId: recipe.id,
-    message: input.apply ? '' : `signed plan written to ${planPath} (not applied; review the diff, then \`shrk apply ${callerShellWord(planPath) ?? '"<plan>"'} --verify-signature\` or re-run with --apply)`,
+    message: input.apply
+      ? ''
+      : `signed plan written to ${planPath} (not applied; review the diff, then ${callerShellWord(planPath) ? `\`shrk apply ${callerShellWord(planPath)} --verify-signature\`` : 'apply it from the CLI (no command is printed: the plan path cannot be one shell word)'} or re-run with --apply)`,
     planPath,
     ops: edit.ops.length,
     droppedOps: packaged.value.droppedOps,

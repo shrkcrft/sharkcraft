@@ -389,7 +389,7 @@ const registrationsPlanCommand: ICommandHandler = {
       }
       if (!flagBool(args, 'json')) {
         process.stdout.write(`Saved registration-hint plan to ${abs}\n`);
-        process.stdout.write(`Apply: shrk apply ${callerShellWord(abs) ?? '"<plan>"'} --verify-signature\n`);
+        if (callerShellWord(abs)) process.stdout.write(`Apply: shrk apply ${callerShellWord(abs)} --verify-signature\n`);
       } else {
         process.stdout.write(asJson({ saved: abs, plan: saved }) + '\n');
       }

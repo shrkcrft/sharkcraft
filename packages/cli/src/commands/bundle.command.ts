@@ -300,7 +300,10 @@ function computeNextSafeAction(
     if (!deps || [...deps].every((d) => appliedSet.has(d))) {
       const plan = bundle.plans.find((p) => p.name === name);
       if (!plan) continue;
-      return `shrk apply ${callerShellWord(`.sharkcraft/bundles/${callerShellWord(bundle.id) ?? '"<bundle>"'}/plans/${plan.file}`) ?? '"<plan>"'} --verify-signature && shrk bundle record-apply ${callerShellWord(bundle.id) ?? '"<bundle>"'} ${callerShellWord(name) ?? '"<name>"'}`;
+      const planWord = callerShellWord(`.sharkcraft/bundles/${bundle.id}/plans/${plan.file}`);
+      // The apply command is left out when the plan path cannot be one shell word.
+      if (!planWord) return `shrk bundle status ${callerShellWord(bundle.id) ?? '"<bundle>"'}  # the next plan file name cannot be printed as a command`;
+      return `shrk apply ${planWord} --verify-signature && shrk bundle record-apply ${callerShellWord(bundle.id) ?? '"<bundle>"'} ${callerShellWord(name) ?? '"<name>"'}`;
     }
   }
   return `shrk bundle apply-assist ${callerShellWord(bundle.id) ?? '"<bundle>"'}  # some plans blocked by deps`;
@@ -589,7 +592,8 @@ async function bundleApplyAssist(args: ParsedArgs): Promise<number> {
       skipped.push(planName);
       continue;
     }
-    commands.push(`shrk apply ${callerShellWord(`.sharkcraft/bundles/${callerShellWord(bundle.id) ?? '"<bundle>"'}/plans/${p.file}`) ?? '"<plan>"'} --verify-signature`);
+    const planWord = callerShellWord(`.sharkcraft/bundles/${bundle.id}/plans/${p.file}`);
+    if (planWord) commands.push(`shrk apply ${planWord} --verify-signature`);
   }
 
   const validateAfterGroup = flagBool(args, 'validate-after-group');
@@ -1120,7 +1124,10 @@ async function bundleReview(args: ParsedArgs): Promise<number> {
     missingValidations: bundle.validations.length === 0,
     humanApprovalGates: bundle.plans
       .filter((p) => p.status !== 'applied' && p.status !== 'intent')
-      .map((p) => `shrk apply ${callerShellWord(`.sharkcraft/bundles/${callerShellWord(bundle.id) ?? '"<bundle>"'}/plans/${p.file}`) ?? '"<plan>"'} --verify-signature`),
+      .flatMap((p) => {
+        const planWord = callerShellWord(`.sharkcraft/bundles/${bundle.id}/plans/${p.file}`);
+        return planWord ? [`shrk apply ${planWord} --verify-signature`] : [];
+      }),
   };
   if (flagBool(args, 'json')) {
     process.stdout.write(asJson(review) + '\n');

@@ -237,7 +237,7 @@ function globRe(g: string): RegExp {
   return new RegExp(re);
 }
 
-function buildSuggestedCommand(templateId: string, vars: Record<string, string>): string {
+export function buildSuggestedCommand(templateId: string, vars: Record<string, string>): string {
   const name = vars.name === undefined ? '<name>' : (callerShellWord(vars.name) ?? '<name>');
   const flags = Object.entries(vars)
     .filter(([k]) => k !== 'name')

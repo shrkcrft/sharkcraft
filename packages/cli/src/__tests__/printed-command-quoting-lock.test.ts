@@ -34,162 +34,167 @@ const ROOT = join(import.meta.dir, '..', '..', '..', '..');
 
 const BOUND = 'bound to a callerShellWord / quotePosixArg result (or to a helper that calls one) where the variable is defined';
 const SLUG = 'a slug the tool generated from text with its own slug function (only letters, digits, dot and dash survive)';
+const INSIDE_HELPER = 'interpolated inside the argument of a helper call (quotePosixArg / callerShellWord) on the same line: the whole text is one quoted word';
 const CONSTANT = 'a constant, an enum value, a flag-set string or a number';
 const PROSE = 'diagnostic, usage or label text, or a status line that echoes the user own input: not a command the reader is told to run';
 
 interface IAllowed {
   readonly file: string;
   readonly expr: string;
+  /** How many times the expression occurs unwrapped in the file: a wrapped site reverted to raw text adds one and fails. */
+  readonly n: number;
   readonly reason: string;
 }
 
 const ALLOWED: readonly IAllowed[] = [
-  { file: "packages/cli/src/commands/apply.command.ts", expr: "draftWord", reason: BOUND },
-  { file: "packages/cli/src/commands/apply.command.ts", expr: "targetWord", reason: BOUND },
-  { file: "packages/cli/src/commands/bundle.command.ts", expr: "planFile", reason: BOUND },
-  { file: "packages/cli/src/commands/changelog.command.ts", expr: "scope", reason: PROSE },
-  { file: "packages/cli/src/commands/changes.command.ts", expr: "CHANGES_FLAGS", reason: CONSTANT },
-  { file: "packages/cli/src/commands/ci.command.ts", expr: "target", reason: CONSTANT },
-  { file: "packages/cli/src/commands/ci.command.ts", expr: "flagBool(args, 'quickstart') ? '--quickstart ' : ''", reason: CONSTANT },
-  { file: "packages/cli/src/commands/commands.command.ts", expr: "Object.values(CommandSurface).join('|')", reason: CONSTANT },
-  { file: "packages/cli/src/commands/completion.command.ts", expr: "verbs.join(' ')", reason: CONSTANT },
-  { file: "packages/cli/src/commands/completion.command.ts", expr: "verb", reason: PROSE },
-  { file: "packages/cli/src/commands/completion.command.ts", expr: "subs.join(' ')", reason: CONSTANT },
-  { file: "packages/cli/src/commands/compress.command.ts", expr: "result.ccrKey", reason: CONSTANT },
-  { file: "packages/cli/src/commands/delegate.command.ts", expr: "result.diffCcrKey", reason: CONSTANT },
-  { file: "packages/cli/src/commands/delegate.command.ts", expr: "taskWord", reason: BOUND },
-  { file: "packages/cli/src/commands/dev.command.ts", expr: "plansRel", reason: BOUND },
-  { file: "packages/cli/src/commands/export.command.ts", expr: "format", reason: CONSTANT },
-  { file: "packages/cli/src/commands/export.command.ts", expr: "ALL_EXPORT_FORMATS.join(', ')", reason: CONSTANT },
-  { file: "packages/cli/src/commands/gates.command.ts", expr: "all.length", reason: CONSTANT },
-  { file: "packages/cli/src/commands/gates.command.ts", expr: "prep.value.rules.length", reason: CONSTANT },
-  { file: "packages/cli/src/commands/gen.command.ts", expr: "sampleVars", reason: BOUND },
-  { file: "packages/cli/src/commands/graph-code-subverbs.ts", expr: "subverb", reason: PROSE },
-  { file: "packages/cli/src/commands/graph-code-subverbs.ts", expr: "extra", reason: PROSE },
-  { file: "packages/cli/src/commands/graph-code-subverbs.ts", expr: "IMPORTER_MODES.join(', ')", reason: CONSTANT },
-  { file: "packages/cli/src/commands/graph-code-subverbs.ts", expr: "sym.label", reason: PROSE },
-  { file: "packages/cli/src/commands/graph.command.ts", expr: "id", reason: PROSE },
-  { file: "packages/cli/src/commands/graph.command.ts", expr: "sub", reason: PROSE },
-  { file: "packages/cli/src/commands/help.command.ts", expr: "near", reason: PROSE },
-  { file: "packages/cli/src/commands/import.command.ts", expr: "KNOWN_FORMATS.join(', ')", reason: CONSTANT },
-  { file: "packages/cli/src/commands/infer.command.ts", expr: "idWord", reason: BOUND },
-  { file: "packages/cli/src/commands/infer.command.ts", expr: "name", reason: BOUND },
-  { file: "packages/cli/src/commands/infer.command.ts", expr: "flags ? ' ' + flags : ''", reason: BOUND },
-  { file: "packages/cli/src/commands/infer.command.ts", expr: "planWord", reason: BOUND },
-  { file: "packages/cli/src/commands/infer.command.ts", expr: "flags : ''} --dry-run --save-plan ${planWord}`", reason: BOUND },
-  { file: "packages/cli/src/commands/init.command.ts", expr: "decision.source", reason: PROSE },
-  { file: "packages/cli/src/commands/init.command.ts", expr: "decision.reason", reason: PROSE },
-  { file: "packages/cli/src/commands/knowledge-propose.command.ts", expr: "p.source.file", reason: PROSE },
-  { file: "packages/cli/src/commands/knowledge-propose.command.ts", expr: "p.source.line", reason: PROSE },
-  { file: "packages/cli/src/commands/knowledge-propose.command.ts", expr: "p.source.kind", reason: PROSE },
-  { file: "packages/cli/src/commands/knowledge-propose.command.ts", expr: "p.id.replace(/[^a-zA-Z0-9]/g, '_')", reason: SLUG },
-  { file: "packages/cli/src/commands/knowledge-propose.command.ts", expr: "body", reason: PROSE },
-  { file: "packages/cli/src/commands/migrate.command.ts", expr: "sub", reason: PROSE },
-  { file: "packages/cli/src/commands/pack-author.command.ts", expr: "id.replace(/[^a-z0-9.-]/gi, '-').toLowerCase()", reason: SLUG },
-  { file: "packages/cli/src/commands/pack-author.command.ts", expr: "slug", reason: SLUG },
-  { file: "packages/cli/src/commands/packs.command.ts", expr: "inputWord", reason: BOUND },
-  { file: "packages/cli/src/commands/pipelines.command.ts", expr: "sampleVars", reason: BOUND },
-  { file: "packages/cli/src/commands/presets.command.ts", expr: "idWord", reason: BOUND },
-  { file: "packages/cli/src/commands/registry.command.ts", expr: "REGISTRY_LIFECYCLE_FLAGS_USAGE", reason: PROSE },
-  { file: "packages/cli/src/commands/registry.command.ts", expr: "example", reason: PROSE },
-  { file: "packages/cli/src/commands/registry.command.ts", expr: "name", reason: BOUND },
-  { file: "packages/cli/src/commands/registry.command.ts", expr: "verb", reason: PROSE },
-  { file: "packages/cli/src/commands/registry.command.ts", expr: "verb === 'exists' || verb === 'where' ? ' <id>' : ''", reason: CONSTANT },
-  { file: "packages/cli/src/commands/report.command.ts", expr: "REPORT_FLAGS", reason: CONSTANT },
-  { file: "packages/cli/src/commands/reuse-coverage.command.ts", expr: "args.positional[0]", reason: PROSE },
-  { file: "packages/cli/src/commands/reuse-coverage.command.ts", expr: "USAGE", reason: CONSTANT },
-  { file: "packages/cli/src/commands/rules.command.ts", expr: "requestedType", reason: PROSE },
-  { file: "packages/cli/src/commands/schemas.command.ts", expr: "name", reason: BOUND },
-  { file: "packages/cli/src/commands/search.command.ts", expr: "format", reason: CONSTANT },
-  { file: "packages/cli/src/commands/search.command.ts", expr: "listFormat", reason: PROSE },
-  { file: "packages/cli/src/commands/search.command.ts", expr: "report.query", reason: PROSE },
-  { file: "packages/cli/src/commands/smart-context.command.ts", expr: "saved.slug", reason: SLUG },
-  { file: "packages/cli/src/commands/spec.command.ts", expr: "titleWord", reason: BOUND },
-  { file: "packages/cli/src/commands/surface.command.ts", expr: "targetWord", reason: BOUND },
-  { file: "packages/cli/src/commands/surface.command.ts", expr: "op", reason: CONSTANT },
-  { file: "packages/cli/src/commands/templates.command.ts", expr: "exampleVars", reason: BOUND },
-  { file: "packages/cli/src/commands/templates.command.ts", expr: "slugifyId(input.id)", reason: SLUG },
-  { file: "packages/cli/src/commands/test.command.ts", expr: "message", reason: PROSE },
-  { file: "packages/cli/src/commands/watch.command.ts", expr: "slug", reason: SLUG },
-  { file: "packages/cli/src/commands/watch.command.ts", expr: "existing.pid", reason: PROSE },
-  { file: "packages/cli/src/commands/watch.command.ts", expr: "task", reason: BOUND },
-  { file: "packages/cli/src/commands/watch.command.ts", expr: "feedPath", reason: PROSE },
-  { file: "packages/cli/src/commands/watch.command.ts", expr: "(e as Error).message", reason: PROSE },
-  { file: "packages/cli/src/commands/watch.command.ts", expr: "root", reason: PROSE },
-  { file: "packages/cli/src/diff/deleted-orphan-scope-notes.ts", expr: "rerun", reason: PROSE },
-  { file: "packages/cli/src/dispatch/guard-invocation.ts", expr: "head", reason: PROSE },
-  { file: "packages/cli/src/dispatch/guard-invocation.ts", expr: "label", reason: PROSE },
-  { file: "packages/cli/src/dispatch/unknown-flag-refusal.ts", expr: "input.label", reason: PROSE },
-  { file: "packages/cli/src/export/claude-commands-export.ts", expr: "templateSlash(template.id)", reason: SLUG },
-  { file: "packages/cli/src/export/export-formats.ts", expr: "body", reason: PROSE },
-  { file: "packages/cli/src/main.ts", expr: "attempted", reason: PROSE },
-  { file: "packages/cli/src/main.ts", expr: "new Date().toISOString()", reason: CONSTANT },
-  { file: "packages/cli/src/output/failure-hints.ts", expr: "task", reason: BOUND },
-  { file: "packages/cli/src/output/output-compression.ts", expr: "result.ccrKey", reason: CONSTANT },
-  { file: "packages/cli/src/quality/run-quality.ts", expr: "[...noticed].join(',')", reason: CONSTANT },
-  { file: "packages/cli/src/surface/no-args-landing.ts", expr: "SHARKCRAFT_VERSION", reason: CONSTANT },
-  { file: "packages/cli/src/surface/not-enabled-error.ts", expr: "shellWord(command)", reason: BOUND },
-  { file: "packages/cli/src/surface/not-enabled-error.ts", expr: "shellWord(view.command)", reason: BOUND },
-  { file: "packages/cli/src/surface/resolve-command-string.ts", expr: "run[0] ?? raw", reason: PROSE },
-  { file: "packages/cli/src/surface/resolve-command-string.ts", expr: "a.text", reason: PROSE },
-  { file: "packages/compress/src/text/finalize.ts", expr: "key", reason: CONSTANT },
-  { file: "packages/importer/src/emit/synthesize-populated.ts", expr: "description || ''", reason: PROSE },
-  { file: "packages/importer/src/emit/synthesize-populated.ts", expr: "sourceLabel", reason: PROSE },
-  { file: "packages/inspector/src/agent-contract.ts", expr: "t", reason: BOUND },
-  { file: "packages/inspector/src/agent-task-prep.ts", expr: "routing[0] ? (callerShellWord(routing[0].hint.id) ?? '\"<id>\"') : '<id>'", reason: BOUND },
-  { file: "packages/inspector/src/area-explore.ts", expr: "relWord", reason: BOUND },
-  { file: "packages/inspector/src/build-ci-toolchain.ts", expr: "binary.refusal.reason", reason: PROSE },
-  { file: "packages/inspector/src/ci-integrity-report.ts", expr: "reportsDir", reason: PROSE },
-  { file: "packages/inspector/src/codemod-assist.ts", expr: "fileSafeId(rule.id)", reason: SLUG },
-  { file: "packages/inspector/src/dashboard/dashboard-data.ts", expr: "tail", reason: PROSE },
-  { file: "packages/inspector/src/delegate-grounding.ts", expr: "riskTask", reason: BOUND },
-  { file: "packages/inspector/src/delegate-grounding.ts", expr: "taskWord", reason: BOUND },
-  { file: "packages/inspector/src/delegate-grounding.ts", expr: "recipeWord", reason: BOUND },
-  { file: "packages/inspector/src/dev-session.ts", expr: "planWord", reason: BOUND },
-  { file: "packages/inspector/src/failure-diagnostics.ts", expr: "missing.map((m) => `--var ${callerShellWord(m) ?? '\"<name>\"'}=<value>`).join(' ')", reason: BOUND },
-  { file: "packages/inspector/src/feature-bundle.ts", expr: "word", reason: BOUND },
-  { file: "packages/inspector/src/fix-preview.ts", expr: "c.outcome === ReferenceCheckOutcome.Missing ? '--drop-missing' : '--drop-stale'", reason: CONSTANT },
-  { file: "packages/inspector/src/fuzzy-impact.ts", expr: "best.kind === QueryMatchKind.EventToken ? '--event' : '--token'", reason: CONSTANT },
-  { file: "packages/inspector/src/knowledge-authoring.ts", expr: "op", reason: CONSTANT },
-  { file: "packages/inspector/src/knowledge-authoring.ts", expr: "idWord", reason: BOUND },
-  { file: "packages/inspector/src/knowledge-authoring.ts", expr: "reasonWord", reason: BOUND },
-  { file: "packages/inspector/src/knowledge-graph.ts", expr: "toKind", reason: CONSTANT },
-  { file: "packages/inspector/src/knowledge-rename-command.ts", expr: "verb", reason: CONSTANT },
-  { file: "packages/inspector/src/knowledge-rename-command.ts", expr: "endOfFlags", reason: BOUND },
-  { file: "packages/inspector/src/knowledge-rename-command.ts", expr: "word(from, oldPlaceholder)", reason: BOUND },
-  { file: "packages/inspector/src/knowledge-rename-command.ts", expr: "word(to, newPlaceholder)", reason: BOUND },
-  { file: "packages/inspector/src/onboarding-adoption.ts", expr: "input.format", reason: CONSTANT },
-  { file: "packages/inspector/src/pack-asset-freshness.ts", expr: "where || '; rebuild the pack'", reason: PROSE },
-  { file: "packages/inspector/src/pack-asset-freshness.ts", expr: "eg?.source ?? 'their source'", reason: PROSE },
-  { file: "packages/inspector/src/pack-author.ts", expr: "input.reason ? ` --reason ${callerShellWord(input.reason) ?? '\"<reason>\"'}` : ''", reason: BOUND },
-  { file: "packages/inspector/src/pack-author.ts", expr: "input.kind", reason: CONSTANT },
-  { file: "packages/inspector/src/propose-knowledge.ts", expr: "klabel", reason: PROSE },
-  { file: "packages/inspector/src/recommendation-ranking.ts", expr: "taskWord", reason: BOUND },
-  { file: "packages/inspector/src/release-readiness.ts", expr: "doctor.summary.ok", reason: CONSTANT },
-  { file: "packages/inspector/src/release-readiness.ts", expr: "doctor.summary.warnings", reason: CONSTANT },
-  { file: "packages/inspector/src/release-readiness.ts", expr: "doctor.summary.errors", reason: CONSTANT },
-  { file: "packages/inspector/src/release-readiness.ts", expr: "devPacks.map((p) => p.packageName).join(', ')", reason: CONSTANT },
-  { file: "packages/inspector/src/role-views.ts", expr: "t", reason: BOUND },
-  { file: "packages/inspector/src/synthesize-from-onboarding.ts", expr: "projectName", reason: PROSE },
-  { file: "packages/inspector/src/task-packet.ts", expr: "namePlaceholder", reason: BOUND },
-  { file: "packages/inspector/src/task-packet.ts", expr: "varStr ? ' ' + varStr : ''", reason: BOUND },
-  { file: "packages/inspector/src/task-packet.ts", expr: "varStr : ''} --dry-run --save-plan ./.sharkcraft/plans/${callerShellWord(tpl.id) ?? '\"<id>\"'}.json`", reason: BOUND },
-  { file: "packages/inspector/src/template-authoring.ts", expr: "opId", reason: CONSTANT },
-  { file: "packages/inspector/src/universal-search.ts", expr: "report.query", reason: PROSE },
-  { file: "packages/mcp-server/src/tools/delegate-task.tool.ts", expr: "taskWord", reason: BOUND },
-  { file: "packages/mcp-server/src/tools/delegate-task.tool.ts", expr: "recipeWord", reason: BOUND },
-  { file: "packages/mcp-server/src/tools/preview-preset-application.tool.ts", expr: "idWord", reason: BOUND },
-  { file: "packages/mcp-server/src/tools/preview-preset-application.tool.ts", expr: "(force ? ' --force' : '')", reason: CONSTANT },
-  { file: "packages/mcp-server/src/tools/r27-polyglot.tool.ts", expr: "lang && lang !== 'all' ? ' --language ' + (callerShellWord(lang) ?? '\"<language>\"') : ''", reason: BOUND },
-  { file: "packages/mcp-server/src/tools/r27-polyglot.tool.ts", expr: "(input.allowInstall === true ? ' --allow-install' : '')", reason: CONSTANT },
-  { file: "packages/mcp-server/src/tools/r28-changed-boundary.tool.ts", expr: "(polyglot ? ' --polyglot' : '')", reason: CONSTANT },
-  { file: "packages/mcp-server/src/tools/r28-helpers.tool.ts", expr: "idWord", reason: BOUND },
-  { file: "packages/mcp-server/src/tools/r28-helpers.tool.ts", expr: "varWords(vars).map((w) => ` --var ${w}`).join('')", reason: BOUND },
-  { file: "packages/mcp-server/src/tools/r28-helpers.tool.ts", expr: "varWords(vars).join(' ')", reason: BOUND },
-  { file: "packages/mcp-server/src/tools/r28-registry-lifecycle.tool.ts", expr: "report.nextOffset", reason: CONSTANT },
-  { file: "packages/mcp-server/src/tools/r30-fuzzy-impact.tool.ts", expr: "resolveOnly ? ' --resolve-only' : ''", reason: CONSTANT },
-  { file: "packages/mcp-server/src/tools/smart-context-bundle.tool.ts", expr: "quotedTask", reason: BOUND },
-  { file: "packages/presets/src/emit/synthesize-files.ts", expr: "preset.id", reason: PROSE },
+  { file: "packages/cli/src/commands/apply.command.ts", expr: "draftWord", n: 1, reason: BOUND },
+  { file: "packages/cli/src/commands/apply.command.ts", expr: "targetWord", n: 1, reason: BOUND },
+  { file: "packages/cli/src/commands/bundle.command.ts", expr: "planWord", n: 3, reason: BOUND },
+  { file: "packages/cli/src/commands/bundle.command.ts", expr: "planFile", n: 1, reason: INSIDE_HELPER },
+  { file: "packages/cli/src/commands/changelog.command.ts", expr: "scope", n: 1, reason: PROSE },
+  { file: "packages/cli/src/commands/changes.command.ts", expr: "CHANGES_FLAGS", n: 4, reason: CONSTANT },
+  { file: "packages/cli/src/commands/ci.command.ts", expr: "target", n: 2, reason: CONSTANT },
+  { file: "packages/cli/src/commands/ci.command.ts", expr: "flagBool(args, 'quickstart') ? '--quickstart ' : ''", n: 2, reason: CONSTANT },
+  { file: "packages/cli/src/commands/commands.command.ts", expr: "Object.values(CommandSurface).join('|')", n: 1, reason: CONSTANT },
+  { file: "packages/cli/src/commands/completion.command.ts", expr: "verbs.join(' ')", n: 1, reason: CONSTANT },
+  { file: "packages/cli/src/commands/completion.command.ts", expr: "verb", n: 1, reason: PROSE },
+  { file: "packages/cli/src/commands/completion.command.ts", expr: "subs.join(' ')", n: 1, reason: CONSTANT },
+  { file: "packages/cli/src/commands/compress.command.ts", expr: "result.ccrKey", n: 1, reason: CONSTANT },
+  { file: "packages/cli/src/commands/delegate.command.ts", expr: "result.diffCcrKey", n: 1, reason: CONSTANT },
+  { file: "packages/cli/src/commands/delegate.command.ts", expr: "taskWord", n: 1, reason: BOUND },
+  { file: "packages/cli/src/commands/dev.command.ts", expr: "plansRel", n: 3, reason: BOUND },
+  { file: "packages/cli/src/commands/dev.command.ts", expr: "idWord", n: 1, reason: BOUND },
+  { file: "packages/cli/src/commands/export.command.ts", expr: "format", n: 1, reason: CONSTANT },
+  { file: "packages/cli/src/commands/export.command.ts", expr: "ALL_EXPORT_FORMATS.join(', ')", n: 1, reason: CONSTANT },
+  { file: "packages/cli/src/commands/gates.command.ts", expr: "all.length", n: 1, reason: CONSTANT },
+  { file: "packages/cli/src/commands/gates.command.ts", expr: "prep.value.rules.length", n: 1, reason: CONSTANT },
+  { file: "packages/cli/src/commands/gen.command.ts", expr: "sampleVars", n: 1, reason: BOUND },
+  { file: "packages/cli/src/commands/graph-code-subverbs.ts", expr: "subverb", n: 3, reason: PROSE },
+  { file: "packages/cli/src/commands/graph-code-subverbs.ts", expr: "extra", n: 1, reason: PROSE },
+  { file: "packages/cli/src/commands/graph-code-subverbs.ts", expr: "IMPORTER_MODES.join(', ')", n: 1, reason: CONSTANT },
+  { file: "packages/cli/src/commands/graph-code-subverbs.ts", expr: "sym.label", n: 1, reason: PROSE },
+  { file: "packages/cli/src/commands/graph.command.ts", expr: "id", n: 2, reason: PROSE },
+  { file: "packages/cli/src/commands/graph.command.ts", expr: "sub", n: 1, reason: PROSE },
+  { file: "packages/cli/src/commands/help.command.ts", expr: "near", n: 2, reason: PROSE },
+  { file: "packages/cli/src/commands/import.command.ts", expr: "KNOWN_FORMATS.join(', ')", n: 1, reason: CONSTANT },
+  { file: "packages/cli/src/commands/infer.command.ts", expr: "idWord", n: 1, reason: BOUND },
+  { file: "packages/cli/src/commands/infer.command.ts", expr: "name", n: 1, reason: BOUND },
+  { file: "packages/cli/src/commands/infer.command.ts", expr: "flags ? ' ' + flags : ''", n: 1, reason: BOUND },
+  { file: "packages/cli/src/commands/infer.command.ts", expr: "planWord", n: 1, reason: BOUND },
+  { file: "packages/cli/src/commands/infer.command.ts", expr: "flags : ''} --dry-run --save-plan ${planWord}`", n: 1, reason: BOUND },
+  { file: "packages/cli/src/commands/init.command.ts", expr: "decision.source", n: 1, reason: PROSE },
+  { file: "packages/cli/src/commands/init.command.ts", expr: "decision.reason", n: 1, reason: PROSE },
+  { file: "packages/cli/src/commands/knowledge-propose.command.ts", expr: "p.source.file", n: 1, reason: PROSE },
+  { file: "packages/cli/src/commands/knowledge-propose.command.ts", expr: "p.source.line", n: 1, reason: PROSE },
+  { file: "packages/cli/src/commands/knowledge-propose.command.ts", expr: "p.source.kind", n: 1, reason: PROSE },
+  { file: "packages/cli/src/commands/knowledge-propose.command.ts", expr: "p.id.replace(/[^a-zA-Z0-9]/g, '_')", n: 1, reason: SLUG },
+  { file: "packages/cli/src/commands/knowledge-propose.command.ts", expr: "body", n: 1, reason: PROSE },
+  { file: "packages/cli/src/commands/migrate.command.ts", expr: "sub", n: 1, reason: PROSE },
+  { file: "packages/cli/src/commands/pack-author.command.ts", expr: "id.replace(/[^a-z0-9.-]/gi, '-').toLowerCase()", n: 1, reason: SLUG },
+  { file: "packages/cli/src/commands/pack-author.command.ts", expr: "slug", n: 1, reason: SLUG },
+  { file: "packages/cli/src/commands/packs.command.ts", expr: "inputWord", n: 2, reason: BOUND },
+  { file: "packages/cli/src/commands/pipelines.command.ts", expr: "sampleVars", n: 1, reason: BOUND },
+  { file: "packages/cli/src/commands/presets.command.ts", expr: "idWord", n: 1, reason: BOUND },
+  { file: "packages/cli/src/commands/registry.command.ts", expr: "REGISTRY_LIFECYCLE_FLAGS_USAGE", n: 1, reason: PROSE },
+  { file: "packages/cli/src/commands/registry.command.ts", expr: "example", n: 1, reason: PROSE },
+  { file: "packages/cli/src/commands/registry.command.ts", expr: "name", n: 3, reason: PROSE },
+  { file: "packages/cli/src/commands/registry.command.ts", expr: "verb", n: 1, reason: PROSE },
+  { file: "packages/cli/src/commands/registry.command.ts", expr: "verb === 'exists' || verb === 'where' ? ' <id>' : ''", n: 1, reason: CONSTANT },
+  { file: "packages/cli/src/commands/report.command.ts", expr: "REPORT_FLAGS", n: 8, reason: CONSTANT },
+  { file: "packages/cli/src/commands/reuse-coverage.command.ts", expr: "args.positional[0]", n: 1, reason: PROSE },
+  { file: "packages/cli/src/commands/reuse-coverage.command.ts", expr: "USAGE", n: 1, reason: CONSTANT },
+  { file: "packages/cli/src/commands/rules.command.ts", expr: "requestedType", n: 1, reason: PROSE },
+  { file: "packages/cli/src/commands/schemas.command.ts", expr: "name", n: 1, reason: CONSTANT },
+  { file: "packages/cli/src/commands/search.command.ts", expr: "format", n: 1, reason: CONSTANT },
+  { file: "packages/cli/src/commands/search.command.ts", expr: "listFormat", n: 1, reason: PROSE },
+  { file: "packages/cli/src/commands/search.command.ts", expr: "report.query", n: 1, reason: PROSE },
+  { file: "packages/cli/src/commands/smart-context.command.ts", expr: "saved.slug", n: 1, reason: SLUG },
+  { file: "packages/cli/src/commands/spec.command.ts", expr: "titleWord", n: 1, reason: BOUND },
+  { file: "packages/cli/src/commands/surface.command.ts", expr: "targetWord", n: 1, reason: BOUND },
+  { file: "packages/cli/src/commands/surface.command.ts", expr: "op", n: 1, reason: CONSTANT },
+  { file: "packages/cli/src/commands/templates.command.ts", expr: "exampleVars", n: 1, reason: BOUND },
+  { file: "packages/cli/src/commands/templates.command.ts", expr: "slugifyId(input.id)", n: 1, reason: SLUG },
+  { file: "packages/cli/src/commands/test.command.ts", expr: "message", n: 1, reason: PROSE },
+  { file: "packages/cli/src/commands/watch.command.ts", expr: "slug", n: 2, reason: SLUG },
+  { file: "packages/cli/src/commands/watch.command.ts", expr: "existing.pid", n: 1, reason: PROSE },
+  { file: "packages/cli/src/commands/watch.command.ts", expr: "task", n: 1, reason: PROSE },
+  { file: "packages/cli/src/commands/watch.command.ts", expr: "feedPath", n: 2, reason: PROSE },
+  { file: "packages/cli/src/commands/watch.command.ts", expr: "(e as Error).message", n: 2, reason: PROSE },
+  { file: "packages/cli/src/commands/watch.command.ts", expr: "root", n: 1, reason: PROSE },
+  { file: "packages/cli/src/diff/deleted-orphan-scope-notes.ts", expr: "rerun", n: 1, reason: PROSE },
+  { file: "packages/cli/src/dispatch/guard-invocation.ts", expr: "head", n: 1, reason: PROSE },
+  { file: "packages/cli/src/dispatch/guard-invocation.ts", expr: "label", n: 2, reason: PROSE },
+  { file: "packages/cli/src/dispatch/unknown-flag-refusal.ts", expr: "input.label", n: 1, reason: PROSE },
+  { file: "packages/cli/src/export/claude-commands-export.ts", expr: "templateSlash(template.id)", n: 2, reason: SLUG },
+  { file: "packages/cli/src/export/export-formats.ts", expr: "body", n: 1, reason: PROSE },
+  { file: "packages/cli/src/main.ts", expr: "attempted", n: 1, reason: PROSE },
+  { file: "packages/cli/src/main.ts", expr: "new Date().toISOString()", n: 1, reason: CONSTANT },
+  { file: "packages/cli/src/output/failure-hints.ts", expr: "task", n: 1, reason: BOUND },
+  { file: "packages/cli/src/output/output-compression.ts", expr: "result.ccrKey", n: 1, reason: CONSTANT },
+  { file: "packages/cli/src/quality/run-quality.ts", expr: "[...noticed].join(',')", n: 1, reason: CONSTANT },
+  { file: "packages/cli/src/surface/no-args-landing.ts", expr: "SHARKCRAFT_VERSION", n: 1, reason: CONSTANT },
+  { file: "packages/cli/src/surface/not-enabled-error.ts", expr: "shellWord(command)", n: 1, reason: BOUND },
+  { file: "packages/cli/src/surface/not-enabled-error.ts", expr: "shellWord(view.command)", n: 1, reason: BOUND },
+  { file: "packages/cli/src/surface/resolve-command-string.ts", expr: "run[0] ?? raw", n: 1, reason: PROSE },
+  { file: "packages/cli/src/surface/resolve-command-string.ts", expr: "a.text", n: 2, reason: PROSE },
+  { file: "packages/compress/src/text/finalize.ts", expr: "key", n: 1, reason: CONSTANT },
+  { file: "packages/importer/src/emit/synthesize-populated.ts", expr: "description || ''", n: 1, reason: PROSE },
+  { file: "packages/importer/src/emit/synthesize-populated.ts", expr: "sourceLabel", n: 1, reason: PROSE },
+  { file: "packages/inspector/src/agent-contract.ts", expr: "t", n: 7, reason: BOUND },
+  { file: "packages/inspector/src/agent-task-prep.ts", expr: "routing[0] ? (callerShellWord(routing[0].hint.id) ?? '\"<id>\"') : '<id>'", n: 1, reason: BOUND },
+  { file: "packages/inspector/src/area-explore.ts", expr: "relWord", n: 3, reason: BOUND },
+  { file: "packages/inspector/src/build-ci-toolchain.ts", expr: "binary.refusal.reason", n: 1, reason: PROSE },
+  { file: "packages/inspector/src/ci-integrity-report.ts", expr: "reportsDir", n: 1, reason: PROSE },
+  { file: "packages/inspector/src/codemod-assist.ts", expr: "fileSafeId(rule.id)", n: 1, reason: SLUG },
+  { file: "packages/inspector/src/dashboard/dashboard-data.ts", expr: "tail", n: 1, reason: PROSE },
+  { file: "packages/inspector/src/delegate-grounding.ts", expr: "riskTask", n: 2, reason: BOUND },
+  { file: "packages/inspector/src/delegate-grounding.ts", expr: "taskWord", n: 1, reason: BOUND },
+  { file: "packages/inspector/src/delegate-grounding.ts", expr: "recipeWord", n: 1, reason: BOUND },
+  { file: "packages/inspector/src/dev-session.ts", expr: "planWord", n: 1, reason: BOUND },
+  { file: "packages/inspector/src/failure-diagnostics.ts", expr: "missing.map((m) => `--var ${callerShellWord(m) ?? '\"<name>\"'}=<value>`).join(' ')", n: 1, reason: BOUND },
+  { file: "packages/inspector/src/feature-bundle.ts", expr: "word", n: 2, reason: BOUND },
+  { file: "packages/inspector/src/fix-preview.ts", expr: "c.outcome === ReferenceCheckOutcome.Missing ? '--drop-missing' : '--drop-stale'", n: 1, reason: CONSTANT },
+  { file: "packages/inspector/src/fuzzy-impact.ts", expr: "best.kind === QueryMatchKind.EventToken ? '--event' : '--token'", n: 1, reason: CONSTANT },
+  { file: "packages/inspector/src/knowledge-authoring.ts", expr: "op", n: 1, reason: CONSTANT },
+  { file: "packages/inspector/src/knowledge-authoring.ts", expr: "idWord", n: 3, reason: BOUND },
+  { file: "packages/inspector/src/knowledge-authoring.ts", expr: "reasonWord", n: 2, reason: BOUND },
+  { file: "packages/inspector/src/knowledge-graph.ts", expr: "toKind", n: 1, reason: CONSTANT },
+  { file: "packages/inspector/src/knowledge-rename-command.ts", expr: "verb", n: 1, reason: CONSTANT },
+  { file: "packages/inspector/src/knowledge-rename-command.ts", expr: "endOfFlags", n: 1, reason: CONSTANT },
+  { file: "packages/inspector/src/knowledge-rename-command.ts", expr: "word(from, oldPlaceholder)", n: 1, reason: BOUND },
+  { file: "packages/inspector/src/knowledge-rename-command.ts", expr: "word(to, newPlaceholder)", n: 1, reason: BOUND },
+  { file: "packages/inspector/src/onboarding-adoption.ts", expr: "input.format", n: 1, reason: CONSTANT },
+  { file: "packages/inspector/src/pack-asset-freshness.ts", expr: "where || '; rebuild the pack'", n: 1, reason: PROSE },
+  { file: "packages/inspector/src/pack-asset-freshness.ts", expr: "eg?.source ?? 'their source'", n: 1, reason: PROSE },
+  { file: "packages/inspector/src/pack-author.ts", expr: "input.reason ? ` --reason ${callerShellWord(input.reason) ?? '\"<reason>\"'}` : ''", n: 1, reason: BOUND },
+  { file: "packages/inspector/src/pack-author.ts", expr: "input.kind", n: 1, reason: CONSTANT },
+  { file: "packages/inspector/src/propose-knowledge.ts", expr: "klabel", n: 1, reason: PROSE },
+  { file: "packages/inspector/src/recommendation-ranking.ts", expr: "taskWord", n: 2, reason: BOUND },
+  { file: "packages/inspector/src/release-readiness.ts", expr: "doctor.summary.ok", n: 1, reason: CONSTANT },
+  { file: "packages/inspector/src/release-readiness.ts", expr: "doctor.summary.warnings", n: 1, reason: CONSTANT },
+  { file: "packages/inspector/src/release-readiness.ts", expr: "doctor.summary.errors", n: 1, reason: CONSTANT },
+  { file: "packages/inspector/src/release-readiness.ts", expr: "devPacks.map((p) => p.packageName).join(', ')", n: 1, reason: CONSTANT },
+  { file: "packages/inspector/src/role-views.ts", expr: "t", n: 8, reason: BOUND },
+  { file: "packages/inspector/src/synthesize-from-onboarding.ts", expr: "projectName", n: 1, reason: PROSE },
+  { file: "packages/inspector/src/task-packet.ts", expr: "namePlaceholder", n: 1, reason: BOUND },
+  { file: "packages/inspector/src/task-packet.ts", expr: "varStr ? ' ' + varStr : ''", n: 1, reason: BOUND },
+  { file: "packages/inspector/src/task-packet.ts", expr: "varStr : ''} --dry-run --save-plan ./.sharkcraft/plans/${callerShellWord(tpl.id) ?? '\"<id>\"'}.json`", n: 1, reason: BOUND },
+  { file: "packages/inspector/src/template-authoring.ts", expr: "opId", n: 1, reason: CONSTANT },
+  { file: "packages/inspector/src/universal-search.ts", expr: "report.query", n: 1, reason: PROSE },
+  { file: "packages/mcp-server/src/tools/delegate-task.tool.ts", expr: "taskWord", n: 1, reason: BOUND },
+  { file: "packages/mcp-server/src/tools/delegate-task.tool.ts", expr: "recipeWord", n: 1, reason: BOUND },
+  { file: "packages/mcp-server/src/tools/preview-preset-application.tool.ts", expr: "idWord", n: 2, reason: BOUND },
+  { file: "packages/mcp-server/src/tools/preview-preset-application.tool.ts", expr: "(force ? ' --force' : '')", n: 1, reason: CONSTANT },
+  { file: "packages/mcp-server/src/tools/r27-polyglot.tool.ts", expr: "lang && lang !== 'all' ? ' --language ' + (callerShellWord(lang) ?? '\"<language>\"') : ''", n: 1, reason: BOUND },
+  { file: "packages/mcp-server/src/tools/r27-polyglot.tool.ts", expr: "(input.allowInstall === true ? ' --allow-install' : '')", n: 1, reason: CONSTANT },
+  { file: "packages/mcp-server/src/tools/r28-changed-boundary.tool.ts", expr: "(polyglot ? ' --polyglot' : '')", n: 1, reason: CONSTANT },
+  { file: "packages/mcp-server/src/tools/r28-helpers.tool.ts", expr: "idWord", n: 2, reason: BOUND },
+  { file: "packages/mcp-server/src/tools/r28-helpers.tool.ts", expr: "varWords(vars).map((w) => ` --var ${w}`).join('')", n: 1, reason: BOUND },
+  { file: "packages/mcp-server/src/tools/r28-helpers.tool.ts", expr: "varWords(vars).join(' ')", n: 1, reason: BOUND },
+  { file: "packages/mcp-server/src/tools/r28-registry-lifecycle.tool.ts", expr: "report.nextOffset", n: 1, reason: CONSTANT },
+  { file: "packages/mcp-server/src/tools/r30-fuzzy-impact.tool.ts", expr: "resolveOnly ? ' --resolve-only' : ''", n: 1, reason: CONSTANT },
+  { file: "packages/mcp-server/src/tools/smart-context-bundle.tool.ts", expr: "quotedTask", n: 3, reason: BOUND },
+  { file: "packages/presets/src/emit/synthesize-files.ts", expr: "preset.id", n: 1, reason: PROSE },
 ];
 
 const HELPER = /^\(?(callerShellWord|quotePosixArg|renderPosixCommand)\(/;
@@ -278,14 +283,87 @@ describe('alpha.33: caller and repo text in printed shrk commands', () => {
   const found = scan();
   const unwrapped = found.filter((f) => !isWrapped(f.expr));
 
+  const occurrences = (file: string, expr: string): number => unwrapped.filter((f) => f.file === file && f.expr === expr).length;
+
   test('every interpolation is wrapped by the quoting helper or listed with its reason', () => {
     const unreviewed = unwrapped.filter((f) => !ALLOWED.some((a) => a.file === f.file && a.expr === f.expr));
     expect(unreviewed.map((f) => `${f.file}:${f.line}: \${${f.expr}}`)).toEqual([]);
   });
 
-  test('every allowlist entry still matches a line', () => {
-    const stale = ALLOWED.filter((a) => !unwrapped.some((f) => f.file === a.file && f.expr === a.expr));
-    expect(stale.map((a) => `${a.file}: ${a.expr}`)).toEqual([]);
+  test('every allowlist entry matches exactly its recorded number of lines (a revert to raw text adds one)', () => {
+    const off = ALLOWED.filter((a) => occurrences(a.file, a.expr) !== a.n);
+    expect(off.map((a) => `${a.file}: ${a.expr} (listed ${a.n}, found ${occurrences(a.file, a.expr)})`)).toEqual([]);
+  });
+
+  /**
+   * A variable that carries a quoted word (`const idWord = callerShellWord(id)`) is read at the
+   * interpolation, where the scan sees only its name. The binding itself must be one helper call.
+   */
+  const BINDING = /^\s*(?:const|let)\s+(\w+)\s*(?::[^=]+)?=\s*(.*?);?\s*$/;
+  /** Bindings that are not one helper call, each with the reason it is still safe. */
+  const BINDING_EXCEPTIONS: readonly { file: string; name: string; reason: string }[] = [
+    { file: 'packages/cli/src/commands/infer.command.ts', name: 'name', reason: 'a ternary over undefined whose only non-literal branch is callerShellWord(vars.name) ?? <name>' },
+    { file: 'packages/cli/src/output/failure-hints.ts', name: 'task', reason: 'a ternary over undefined whose only non-literal branch is callerShellWord(context.task) ?? "<task>"' },
+    { file: 'packages/cli/src/commands/infer.command.ts', name: 'flags', reason: 'a map over callerShellWord(`k=v`) words' },
+    { file: 'packages/cli/src/commands/delegate.command.ts', name: 'taskWord', reason: 'task ? callerShellWord(task) : the "<task>" literal' },
+    { file: 'packages/cli/src/commands/dev.command.ts', name: 'plansRel', reason: 'idWord ? `.sharkcraft/sessions/${idWord}/plans` : null, idWord being one helper call' },
+    { file: 'packages/mcp-server/src/tools/r28-helpers.tool.ts', name: 'idWord', reason: 'callerShellWord(id) ?? "<id>"' },
+    { file: 'packages/cli/src/commands/gen.command.ts', name: 'sampleVars', reason: 'a join of varArg() words (varArg is checked below)' },
+    { file: 'packages/cli/src/commands/pipelines.command.ts', name: 'sampleVars', reason: 'a join of varArg() words (varArg is checked below)' },
+    { file: 'packages/cli/src/commands/templates.command.ts', name: 'exampleVars', reason: 'a join of varArg() words (varArg is checked below)' },
+    { file: 'packages/inspector/src/knowledge-authoring.ts', name: 'reasonWord', reason: 'input.reason ? (callerShellWord(input.reason) ?? "<why>") : "<why>"' },
+    { file: 'packages/inspector/src/role-views.ts', name: 't', reason: 'another, unrelated `t` binding (a task-specific list) exists in the file; the interpolated `t` is the callerShellWord one' },
+    { file: 'packages/inspector/src/task-packet.ts', name: 'namePlaceholder', reason: 'the literal "<name>"' },
+    { file: 'packages/inspector/src/task-packet.ts', name: 'varStr', reason: 'a join of template variable placeholders --var n=<n>' },
+    { file: 'packages/inspector/src/delegate-grounding.ts', name: 'riskTask', reason: 'input.task ? (callerShellWord(input.task) ?? "<task>") : "<task>"' },
+    { file: 'packages/mcp-server/src/tools/smart-context-bundle.tool.ts', name: 'quotedTask', reason: 'callerShellWord(task) ?? "<task>"' },
+  ];
+  /** Functions whose result is a quoted word: the body must call a helper. */
+  const BOUND_FUNCTIONS: readonly { file: string; name: string }[] = [
+    { file: 'packages/cli/src/surface/not-enabled-error.ts', name: 'shellWord' },
+    { file: 'packages/cli/src/commands/var-arg.ts', name: 'varArg' },
+    { file: 'packages/mcp-server/src/tools/r28-helpers.tool.ts', name: 'varWords' },
+  ];
+
+  test('every bound variable listed above is bound to one helper call', () => {
+    const problems: string[] = [];
+    for (const a of ALLOWED.filter((x) => x.reason === BOUND && /^[A-Za-z_]\w*$/.test(x.expr))) {
+      const lines = readFileSync(join(ROOT, a.file), 'utf8').split('\n');
+      const bindings = lines.map((l) => BINDING.exec(l)).filter((m): m is RegExpExecArray => m !== null && m[1] === a.expr);
+      if (bindings.length === 0) {
+        problems.push(`${a.file}: no binding of ${a.expr} found`);
+        continue;
+      }
+      for (const m of bindings) {
+        if (!isWrapped(m[2]!) && !BINDING_EXCEPTIONS.some((e) => e.file === a.file && e.name === a.expr)) {
+          problems.push(`${a.file}: ${a.expr} = ${m[2]}`);
+        }
+      }
+    }
+    expect(problems).toEqual([]);
+  });
+
+  test('a binding exception names a binding that still exists, and a bound function still calls a helper', () => {
+    for (const e of BINDING_EXCEPTIONS) {
+      const text = readFileSync(join(ROOT, e.file), 'utf8');
+      expect(new RegExp(`^\\s*(?:const|let)\\s+${e.name}\\b`, 'm').test(text)).toBe(true);
+    }
+    for (const f of BOUND_FUNCTIONS) {
+      const text = readFileSync(join(ROOT, f.file), 'utf8');
+      const at = text.search(new RegExp(`function ${f.name}\\b`));
+      expect(at).toBeGreaterThanOrEqual(0);
+      const body = text.slice(at, text.indexOf('\n}\n', at));
+      expect(/callerShellWord\(|quotePosixArg\(/.test(body)).toBe(true);
+    }
+  });
+
+  test('the binding check refuses a binding reverted to raw text', () => {
+    const m = BINDING.exec('  const idWord = callerShellWord(id);')!;
+    expect(isWrapped(m[2]!)).toBe(true);
+    const reverted = BINDING.exec('  const idWord = id;')!;
+    expect(isWrapped(reverted[2]!)).toBe(false);
+    expect(isWrapped(BINDING.exec("  const idWord = callerShellWord(id) ?? '\"<id>\"';")![2]!)).toBe(true);
+    expect(isWrapped(BINDING.exec('  const idWord = `x ${id}`;')![2]!)).toBe(false);
   });
 
   test('isWrapped accepts one helper call (with a literal placeholder) and refuses anything that continues', () => {

@@ -687,7 +687,7 @@ export const templatesScaffoldCommand: ICommandHandler = {
       title: input.title,
       preview: { ts: tsRel, explainer: mdRel },
       nextCommands: [
-        `shrk apply --asset-preview ${callerShellWord(tsRel) ?? '"<path>"'} --target <path-to-templates.ts>`,
+        ...(callerShellWord(tsRel) ? [`shrk apply --asset-preview ${callerShellWord(tsRel)} --target <path-to-templates.ts>`] : []),
         `shrk templates drift --min-severity warning`,
         `shrk self-config doctor`,
         `shrk packs signature-status`,

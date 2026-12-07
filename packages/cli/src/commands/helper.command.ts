@@ -243,7 +243,7 @@ export const helperPlanCommand: ICommandHandler = {
         if (!flagBool(args, 'json')) {
           process.stdout.write(renderHelperPlanText(plan));
           process.stdout.write(
-            `\nSaved plan to ${abs}\nApply: shrk apply ${callerShellWord(abs) ?? '"<plan>"'} --verify-signature\n`,
+            `\nSaved plan to ${abs}\n${callerShellWord(abs) ? `Apply: shrk apply ${callerShellWord(abs)} --verify-signature\n` : ''}`,
           );
         } else {
           process.stdout.write(asJson({ saved: abs, plan, synthetic: HELPER_SYNTHETIC_TEMPLATE }) + '\n');

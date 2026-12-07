@@ -32,7 +32,8 @@ export interface ITaskPacketSuggestedGen {
   /** Concrete `shrk gen` command with placeholders for missing vars. */
   dryRunCommand: string;
   /** Concrete `shrk apply` command suggestion. */
-  applyCommand: string;
+  /** Absent when the template id cannot be printed as one shell word (the command writes). */
+  applyCommand?: string;
   /** Variables this template requires. */
   requiredVariables: readonly string[];
 }
@@ -351,8 +352,9 @@ export function buildTaskPacket(
       templateName: tpl.name,
       dryRunCommand:
         `shrk gen ${callerShellWord(tpl.id) ?? '"<id>"'} ${namePlaceholder}${varStr ? ' ' + varStr : ''} --dry-run --save-plan ./.sharkcraft/plans/${callerShellWord(tpl.id) ?? '"<id>"'}.json`,
-      applyCommand:
-        `shrk apply ./.sharkcraft/plans/${callerShellWord(tpl.id) ?? '"<id>"'}.json --verify-signature  # human-approved only`,
+      ...(callerShellWord(tpl.id)
+        ? { applyCommand: `shrk apply ./.sharkcraft/plans/${callerShellWord(tpl.id)}.json --verify-signature  # human-approved only` }
+        : {}),
       requiredVariables: required,
     };
   }

@@ -289,9 +289,13 @@ function buildNextStepsMarkdown(
     lines.push('   ```');
   }
   lines.push(`2. After plans are saved + reviewed, apply them (human approval required):`);
-  lines.push('   ```');
-  lines.push(`   shrk apply .sharkcraft/sessions/${callerShellWord(id) ?? '"<session>"'}/plans/<plan>.json --verify-signature`);
-  lines.push('   ```');
+  if (callerShellWord(id)) {
+    lines.push('   ```');
+    lines.push(`   shrk apply .sharkcraft/sessions/${callerShellWord(id)}/plans/<plan>.json --verify-signature`);
+    lines.push('   ```');
+  } else {
+    lines.push('   (no apply command is printed: the session id cannot be one shell word)');
+  }
   lines.push(`3. Validate the changes:`);
   lines.push('   ```');
   lines.push(`   shrk dev validate ${callerShellWord(id) ?? '"<session>"'}`);
@@ -1507,15 +1511,17 @@ function commandsCmd(args: ParsedArgs): number {
     process.stderr.write(`No session "${id}".\n`);
     return 1;
   }
-  const plansRel = `.sharkcraft/sessions/${callerShellWord(id) ?? '"<session>"'}/plans`;
+  const idWord = callerShellWord(id);
+  const plansRel = idWord ? `.sharkcraft/sessions/${idWord}/plans` : null;
   const reportsRel = `.sharkcraft/sessions/${id}/reports`;
   const commands = {
     plan: `shrk dev plan ${callerShellWord(id) ?? '"<session>"'} --template <id> --name <name> [--var k=v ...]`,
     review: `shrk dev plan ${callerShellWord(id) ?? '"<session>"'}  # (re-running plan auto-reviews)`,
-    apply: `shrk apply ${plansRel}/<plan>.json --verify-signature`,
-    applyWithSession: `shrk apply ${plansRel}/<plan>.json --session ${callerShellWord(id) ?? '"<session>"'} --verify-signature`,
+    // the apply commands are left out when the session id cannot be one shell word
+    ...(plansRel ? { apply: `shrk apply ${plansRel}/<plan>.json --verify-signature` } : {}),
+    ...(plansRel ? { applyWithSession: `shrk apply ${plansRel}/<plan>.json --session ${idWord} --verify-signature` } : {}),
     validate: `shrk dev validate ${callerShellWord(id) ?? '"<session>"'}`,
-    validateWithReport: `shrk apply ${plansRel}/<plan>.json --validate --report`,
+    ...(plansRel ? { validateWithReport: `shrk apply ${plansRel}/<plan>.json --validate --report` } : {}),
     report: `shrk dev report ${callerShellWord(id) ?? '"<session>"'}`,
     diff: `shrk dev diff <otherSessionId> ${callerShellWord(id) ?? '"<session>"'}`,
     open: `shrk dev open ${callerShellWord(id) ?? '"<session>"'}`,
