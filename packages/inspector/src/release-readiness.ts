@@ -351,23 +351,25 @@ export async function buildReleaseReadiness(
   );
 
   // 4. Pack doctor + release-check
+  // Skipping the per-pack release checks matters only when a pack would have been checked. The
+  // failure is recorded before the doctor runs, so a doctor that throws cannot leave a ready report.
+  const releaseChecksSkipped =
+    options.skipPackReleaseChecks === true && inspection.packs.discoveredPacks.some((p) => p.valid);
+  const doctorTitle = releaseChecksSkipped ? 'Pack doctor (release checks not run)' : 'Pack doctor (release-aware)';
+  if (releaseChecksSkipped) {
+    checks.push(
+      fail(
+        'pack-release-checks',
+        'Pack release checks',
+        'Pack release checks were not run here, so this report cannot say the packs are release-ready.',
+        'Run `shrk release readiness` / `shrk packs release-check` from the CLI.',
+      ),
+    );
+  }
   try {
     // THE async doctor (registry-backed rejections included — R12-X2).
     const packReport = await buildPackDoctorReportAsync(inspection, { requireSignatures: false });
-    // Skipping the per-pack release checks matters only when a pack would have been checked.
-    const releaseChecksSkipped =
-      options.skipPackReleaseChecks === true && inspection.packs.discoveredPacks.some((p) => p.valid);
-    const doctorTitle = releaseChecksSkipped ? 'Pack doctor (release checks not run)' : 'Pack doctor (release-aware)';
-    if (releaseChecksSkipped) {
-      checks.push(
-        fail(
-          'pack-release-checks',
-          'Pack release checks',
-          'Pack release checks were not run here, so this report cannot say the packs are release-ready.',
-          'Run `shrk release readiness` / `shrk packs release-check` from the CLI.',
-        ),
-      );
-    } else {
+    if (!releaseChecksSkipped) {
       const releaseChecks = await runPackReleaseChecksForReport(inspection);
       mergePackReleaseChecks(inspection, packReport, releaseChecks, { strict });
     }
