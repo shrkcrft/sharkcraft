@@ -931,6 +931,26 @@ describe('alpha.33 WP4 correctness-review fixes', () => {
     }
   });
 
+  test('WP5c G01/G03: a .test. file under __tests__ stays a spec; a non-TS/JS file under __tests__ is never support', async () => {
+    const root = project({
+      'src/a.ts': 'export const a = 1;\n',
+      'src/__tests__/foo.test.ts': "import { a } from '../a';\nvoid a;\n",
+      'src/__tests__/helper.py': 'x = 1\n',
+      'src/__tests__/data.json': '{}\n',
+    });
+    try {
+      buildFullIndex({ projectRoot: root });
+      const r = await analyze(root, ['src/a.ts'], sourceOf(root));
+      expect(r.specs.map((x) => x.path)).toEqual(['src/__tests__/foo.test.ts']);
+      const py = await analyze(root, ['src/__tests__/helper.py', 'src/__tests__/data.json'], sourceOf(root));
+      expect(py.testSupport).toEqual([]);
+      // A tagged non-TS/JS file is never support: it stays a spec.
+      expect(py.specs.map((x) => x.path)).toContain('src/__tests__/data.json');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   test('configuration above a file first reached during the walk, written after the analysis began, is graph-inputs-changed', async () => {
     const root = project({
       'src/a.ts': 'export const a = 1;\n',

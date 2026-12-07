@@ -346,4 +346,34 @@ describe('tests impact -> commands -> report -> tests confirm', () => {
     buildFullIndex({ projectRoot: none });
     expect((await impact(none, ['--files', 'src/a.ts'])).stdout).toContain('This selection cannot be fully confirmed: no command is configured');
   });
+
+  test('--out without a value is a usage error in every spelling', async () => {
+    const root = workspace();
+    buildFullIndex({ projectRoot: root });
+    for (const argv of [['--files', 'src/a.ts', '--out'], ['--files', 'src/a.ts', '--out', '--json'], ['--files', 'src/a.ts', '--out=']]) {
+      const r = await impact(root, argv);
+      expect(r.exit).toBe(3);
+      expect(r.stderr).toContain('--out needs a file path');
+      expect(r.stdout).toBe('');
+    }
+  });
+
+  test('--out to a FIFO is refused without blocking; a new document is created with mode 0600', async () => {
+    const root = workspace();
+    buildFullIndex({ projectRoot: root });
+    const fifo = join(root, 'pipe');
+    // A child process with a time limit, so a regression fails instead of hanging the suite.
+    expect(spawnSync('mkfifo', [fifo]).status).toBe(0);
+    const child = spawnSync(
+      'bun',
+      ['run', join(import.meta.dir, '..', 'main.ts'), '--cwd', root, 'tests', 'impact', '--files', 'src/a.ts', '--out', fifo],
+      { encoding: 'utf8', timeout: 20_000 },
+    );
+    expect(child.error).toBeUndefined();
+    expect(child.status).toBe(2);
+    expect(child.stderr).toContain('not a regular file');
+    const file = join(root, 'new.json');
+    expect((await impact(root, ['--files', 'src/a.ts', '--out', file])).exit).toBe(0);
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+  });
 });

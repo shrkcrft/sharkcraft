@@ -1,4 +1,4 @@
-import { closeSync, constants as fsConstants, existsSync, openSync, readFileSync, statSync, writeSync } from 'node:fs';
+import { closeSync, constants as fsConstants, existsSync, fstatSync, openSync, readFileSync, statSync, writeSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import {
   formatUntrustedTestCommandsDiagnostic,
@@ -82,7 +82,8 @@ export const testsImpactCommand: ICommandHandler = {
     const cwd = resolveCwd(args);
     const outFlag = flagString(args, 'out');
     const outPath = outFlag !== undefined && outFlag.length > 0 ? nodePath.resolve(cwd, outFlag) : undefined;
-    if (outFlag !== undefined && outPath === undefined) {
+    // `--out` without a value (last token, before another flag, or `--out=`) is an error, never a dropped flag.
+    if (args.flags.has('out') && outPath === undefined) {
       process.stderr.write(`--out needs a file path\nUsage: ${TESTS_IMPACT_USAGE}\n`);
       return 3;
     }
@@ -115,14 +116,20 @@ export const testsImpactCommand: ICommandHandler = {
     if (outPath !== undefined) {
       let fd: number | undefined;
       try {
-        fd = openSync(outPath, fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_TRUNC | fsConstants.O_NOFOLLOW);
+        // O_NONBLOCK: a FIFO opens (or fails) without waiting for a reader; the type is then checked on the descriptor.
+        fd = openSync(
+          outPath,
+          fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_TRUNC | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK,
+          0o600,
+        );
+        if (!fstatSync(fd).isFile()) throw Object.assign(new Error('not a regular file'), { code: 'ENOTREG' });
         writeSync(fd, asJson(result) + '\n');
         written = outPath;
       } catch (err) {
         writeFailed = true;
         const code = (err as NodeJS.ErrnoException).code;
         process.stderr.write(
-          `could not write --out ${printableTestImpactText(outPath)}: ${code === 'ELOOP' ? 'the path is a symbolic link' : code === 'ENOENT' ? 'the parent directory does not exist (none is created)' : (err as Error).message}\n`,
+          `could not write --out ${printableTestImpactText(outPath)}: ${code === 'ELOOP' ? 'the path is a symbolic link' : code === 'ENOENT' ? 'the parent directory does not exist (none is created)' : code === 'ENOTREG' || code === 'ENXIO' ? 'the path is not a regular file' : (err as Error).message}\n`,
         );
       } finally {
         if (fd !== undefined) closeSync(fd);

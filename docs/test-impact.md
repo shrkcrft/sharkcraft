@@ -146,7 +146,9 @@ Every run that prints commands creates its attempt directory under `.sharkcraft/
 directory is created one component at a time and only under real directories: a symbolic link in any component, or a
 component that is not a directory, or a failed mkdir, creates nothing more, prints no command and exits 2 with
 `attempt-dir-not-canonical`. `--out` opens the file with `O_NOFOLLOW` (a symbolic link at the leaf is refused),
-creates no parent directory, overwrites an existing regular file and exits 2 when the write fails.
+creates no parent directory, overwrites an existing regular file (an existing file keeps its mode; a new one is created
+with mode 0o600, because it holds the workspace root and file hashes), refuses anything that is not a regular file (a
+FIFO included, without blocking) and exits 2 when the write fails.
 
 ### Volatile fields
 
