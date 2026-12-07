@@ -66,14 +66,14 @@ function readFiles(doc: Record<string, unknown>): { files: IParsedTestFile[] } |
     const name = raw['name'];
     if (typeof name !== 'string' || name.length === 0) return { error: `testResults[${i}] has no file name` };
     const status = raw['status'];
-    if (status !== 'passed' && status !== 'failed') return { error: `testResults[${i}] has status ${JSON.stringify(status)}` };
+    if (status !== 'passed' && status !== 'failed') return { error: `testResults[${i}] has an unrecognized file status` };
     const assertions = raw['assertionResults'];
     if (!Array.isArray(assertions)) return { error: `testResults[${i}] has no assertionResults` };
     const tests: TestStatus[] = [];
     for (const [j, a] of assertions.entries()) {
       const s = isRecord(a) ? a['status'] : undefined;
       if (typeof s !== 'string' || !TEST_STATUSES.has(s)) {
-        return { error: `testResults[${i}].assertionResults[${j}] has status ${JSON.stringify(s)}` };
+        return { error: `testResults[${i}].assertionResults[${j}] has an unrecognized test status` };
       }
       // Jest's `focused` carries no result of its own: it follows its failure messages.
       if (s === 'focused') {
@@ -148,8 +148,8 @@ export function parseTestReportText(text: string): ParseTestReportResult {
   let doc: unknown;
   try {
     doc = JSON.parse(text);
-  } catch (err) {
-    return { ok: false, code: 'report-unparseable', detail: `not JSON: ${(err as Error).message}` };
+  } catch {
+    return { ok: false, code: 'report-unparseable', detail: 'not JSON' };
   }
   const format = detectTestReportFormat(doc);
   if (format === ETestReportFormat.VitestJson) return parseVitestJson(doc);

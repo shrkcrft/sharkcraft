@@ -9,7 +9,7 @@
  * says. The checks show a report is consistent with its attempt; they are not
  * protection against a deliberately fabricated report.
  */
-import { closeSync, fstatSync, lstatSync, openSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { closeSync, constants as fsConstants, fstatSync, lstatSync, openSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import {
   attemptDirectory,
@@ -136,20 +136,24 @@ export interface ITestsConfirmInput {
   readonly workspaceRoot?: string;
   /** SHA-1 of a file's content now, `undefined` when unreadable (the graph's `sha1OfFile`). */
   readonly sha1OfFile: (absPath: string) => string | undefined;
+  /** Why the checkout root could not be determined; makes the selection NOT VERIFIED. */
+  readonly workspaceRootError?: string;
   /** The clock in epoch ms (tests inject it). */
   readonly now?: number;
 }
 
 /**
  * Read a regular file of at most `maxBytes` as UTF-8: `undefined` for a
- * missing file, a FIFO, a device, a directory or an oversized file, decided
- * before the file is read so that none of them can hang or exhaust memory.
+ * missing file, a symbolic link at the leaf, a FIFO, a device, a directory or an
+ * oversized file, decided on the opened descriptor so that none of them can
+ * hang or exhaust memory and the file cannot be swapped between check and read.
  */
 export function readCappedRegularFile(absPath: string, maxBytes: number): string | undefined {
   let fd: number | undefined;
   try {
-    if (!statSync(absPath).isFile()) return undefined;
-    fd = openSync(absPath, 'r');
+    // One open decides everything: no link is followed at the leaf, a FIFO opens without
+    // blocking and is then refused by the type check, and the size and the read both use the fd.
+    fd = openSync(absPath, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK);
     const st = fstatSync(fd);
     if (!st.isFile() || st.size > maxBytes) return undefined;
     return readFileSync(fd, 'utf8');
@@ -304,20 +308,25 @@ export function confirmTests(input: ITestsConfirmInput): ITestsConfirmOutput {
   const { selection, attempt, commands } = doc;
   const root = realPathLoose(selection.workspaceRoot);
   let selectionOk = true;
-  const selFail = (code: string, detail: string): void => {
+  // A defect of the selection's own integrity (as against its analysis verdict or an
+  // unconfirmable runner): no report is read while one exists.
+  let integrityOk = true;
+  const selFail = (code: string, detail: string, soft = false): void => {
     selectionOk = false;
+    if (!soft) integrityOk = false;
     reject('selection', code, detail);
   };
+  if (input.workspaceRootError !== undefined) selFail('workspace-root-undetermined', input.workspaceRootError);
 
-  if (doc.verdict !== 'pass') selFail('selection-verdict-not-pass', `the selection's own verdict is ${doc.verdict}`);
-  if (selection.specs.length === 0) selFail('empty-selection', 'the selection names no spec; an empty selection never authorizes skipping verification');
+  if (doc.verdict !== 'pass') selFail('selection-verdict-not-pass', `the selection's own verdict is ${doc.verdict}`, true);
+  if (selection.specs.length === 0) selFail('empty-selection', 'the selection names no spec; an empty selection never authorizes skipping verification', true);
   else if (commands.length === 0) selFail('no-commands', 'the selection has specs but no command that runs them');
   const seenIndex = new Set<number>();
   for (const c of commands) {
     if (seenIndex.has(c.index)) selFail('duplicate-command-index', `command index ${c.index} occurs twice: two commands would share one report path`);
     seenIndex.add(c.index);
     if (c.confirmable && c.expectedSpecs.length === 0) selFail('command-no-expected-specs', `command ${c.index} expects no spec, so its report could never be judged`);
-    if (!c.confirmable) selFail('command-unconfirmable', `command ${c.index} (${c.project}): ${c.unconfirmableReason ?? 'its runner cannot write a Vitest or Jest JSON report'}`);
+    if (!c.confirmable) selFail('command-unconfirmable', `command ${c.index} (${c.project}): ${c.unconfirmableReason ?? 'its runner cannot write a Vitest or Jest JSON report'}`, true);
   }
   if (input.attemptId !== undefined && input.attemptId !== attempt.id) {
     selFail('attempt-mismatch', `--attempt ${input.attemptId} is not the selection's attempt ${attempt.id}`);
@@ -336,6 +345,12 @@ export function confirmTests(input: ITestsConfirmInput): ITestsConfirmOutput {
   });
   if (expectedId !== selection.id) selFail('selection-id-mismatch', 'the selection id does not match its own content: the document was edited or was not produced by `tests impact`');
   const attemptDir = attemptDirectory(selection.workspaceRoot, selection.id, attempt.id);
+  // The directory must be the canonical one on disk: a symbolic link in any component
+  // (`.sharkcraft`, `<selectionId>`, `<attemptId>`) would let another attempt's files stand in.
+  const canonicalDir = nodePath.join(root, '.sharkcraft', 'reports', 'tests', selection.id, attempt.id);
+  if (realPathLoose(attemptDir) !== canonicalDir) {
+    selFail('attempt-dir-not-canonical', 'the attempt directory resolves through a symbolic link or outside <workspaceRoot>/.sharkcraft/reports/tests/<selectionId>/<attemptId>/');
+  }
   if (nodePath.resolve(attempt.dir) !== nodePath.resolve(attemptDir)) {
     selFail('attempt-paths-inconsistent', 'the attempt directory is not <workspaceRoot>/.sharkcraft/reports/tests/<selectionId>/<attemptId>/');
   }
@@ -352,6 +367,19 @@ export function confirmTests(input: ITestsConfirmInput): ITestsConfirmOutput {
     if (!assignedSpecs.has(s.path) && !commands.some((c) => !c.confirmable && c.expectedSpecs.includes(s.path))) {
       selFail('spec-not-assigned', `${s.path} is selected but no command expects it, so nothing would ever judge it`);
     }
+  }
+
+  if (!integrityOk) {
+    reject('evidence', 'evidence-not-read', 'no report was read: the selection is not well-formed');
+    return finish(doc, reasons, {
+      results: { selection: 'not-verified', evidence: 'not-verified', execution: 'not-verified', outcome: 'not-verified' },
+      entries: [],
+      missing: [],
+      notExecuted: [],
+      failed: [],
+      conflicting: [],
+      extra: [],
+    });
   }
 
   // 2. Evidence: the assigned reports.
@@ -420,18 +448,20 @@ export function confirmTests(input: ITestsConfirmInput): ITestsConfirmOutput {
     for (const f of rep.files) {
       const abs = realPathLoose(nodePath.isAbsolute(f.name) ? f.name : nodePath.join(root, f.name));
       if (!isInside(root, abs)) {
-        rejectReport('report-file-outside-workspace', `the report names ${f.name}, outside the workspace root`);
+        rejectReport('report-file-outside-workspace', 'the report names a file outside the workspace root');
         continue;
       }
       files.push({ ...f, name: toPosix(nodePath.relative(root, abs)) });
     }
+    // The tolerance for a start later than the file's own mtime must not hide a later rewrite.
+    const runStart = Math.min(rep.startTime, lst.mtimeMs);
     for (const spec of c.expectedSpecs) {
       const abs = nodePath.join(root, spec);
-      const now = input.sha1OfFile(abs);
-      if (now !== specSha.get(spec)) rejectReport('spec-changed', `${spec} differs from the selection's SHA-1 (or is unreadable)`);
-      else if ((lastTouchMs(abs) ?? Infinity) > rep.startTime) rejectReport('spec-changed', `${spec} was modified after the report's run started`);
+      const hashNow = input.sha1OfFile(abs);
+      if (hashNow !== specSha.get(spec)) rejectReport('spec-changed', `${spec} differs from the selection's SHA-1 (or is unreadable)`);
+      else if ((lastTouchMs(abs) ?? Infinity) > runStart) rejectReport('spec-changed', `${spec} was modified after the report's run started`);
     }
-    if (Number.isFinite(rep.startTime)) starts.push(rep.startTime);
+    starts.push(runStart);
     if (bad.length === 0) parsed.set(c.index, files);
     entries.push({
       command: c.index,
@@ -563,8 +593,8 @@ function parseSelection(
   let raw: unknown;
   try {
     raw = JSON.parse(text);
-  } catch (err) {
-    reject('selection', 'selection-unparseable', `not JSON: ${(err as Error).message}`);
+  } catch {
+    reject('selection', 'selection-unparseable', 'not JSON');
     return undefined;
   }
   const read = readSelectionDocument(raw);

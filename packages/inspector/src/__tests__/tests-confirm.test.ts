@@ -79,7 +79,7 @@ interface IWorld {
   specAbs(name: string): string;
   report(commandIndex: number): string;
   writeReport(commandIndex: number, files: readonly IFileSpec[], startTime?: number, format?: 'vitest' | 'jest'): void;
-  confirm(extra?: { attemptId?: string; reportPaths?: string[]; now?: number }): ITestsConfirmOutput;
+  confirm(extra?: { attemptId?: string; reportPaths?: string[]; now?: number; workspaceRootError?: string }): ITestsConfirmOutput;
   /** Recompute the id and the attempt paths after `doc` was edited on purpose (the edit is then well-formed). */
   reseal(): void;
 }
@@ -437,6 +437,7 @@ describe('tests confirm: V15.1–V15.16', () => {
   it('V15.14 a partial selection fully executed: execution and outcome pass, the verdict is not-verified through the selection', () => {
     const w = world();
     w.doc.verdict = 'not-verified';
+    w.reseal();
     w.writeReport(0, [PASS('a.spec.ts'), PASS('b.spec.ts')]);
     const r = w.confirm();
     expect(r.execution.result).toBe('pass');
@@ -759,6 +760,7 @@ describe('tests confirm: coordinator round (rules each pinned by a failing test)
   it('the first non-pass result decides: an unsatisfied selection beats an execution fail', () => {
     const w = world();
     w.doc.verdict = 'not-verified';
+    w.reseal();
     w.writeReport(0, [PASS('a.spec.ts')]); // b.spec.ts missing: execution fails too
     const r = w.confirm();
     expect(r.selection.result).toBe('not-verified');
@@ -879,5 +881,94 @@ describe('report parsers: counters, statuses and real Vitest 4.1.2 samples', () 
     doc.startTime = w.now + 5000;
     writeFileSync(w.report(0), JSON.stringify(doc));
     expect(w.confirm().verdict).toBe('pass');
+  });
+});
+
+describe('tests confirm: fix round 2', () => {
+  it('a symlinked attempt directory (to a sibling attempt holding a valid report) is not-verified', () => {
+    const w = world({ attemptId: 'att-A' });
+    const dirA = w.doc.attempt.dir as string;
+    const dirB = attemptDirectory(w.root, w.doc.selection.id, 'att-B');
+    mkdirSync(dirB, { recursive: true });
+    writeFileSync(nodePath.join(dirB, '0.json'), reportJson([PASS(nodePath.join(w.root, 'a.spec.ts')), PASS(nodePath.join(w.root, 'b.spec.ts'))], w.now + 5000));
+    rmSync(dirA, { recursive: true, force: true });
+    symlinkSync(nodePath.resolve(dirB), nodePath.resolve(dirA));
+    const r = w.confirm();
+    expect(r.verdict).toBe('not-verified');
+    expect(codes(r)).toContain('attempt-dir-not-canonical');
+    expect(codes(r)).not.toContain('report-missing');
+  });
+  it('a symlinked .sharkcraft directory is not-verified', () => {
+    const w = world();
+    w.writeReport(0, [PASS('a.spec.ts'), PASS('b.spec.ts')]);
+    const elsewhere = `${w.root}-elsewhere`;
+    require('node:fs').renameSync(nodePath.join(w.root, '.sharkcraft'), elsewhere);
+    symlinkSync(elsewhere, nodePath.join(w.root, '.sharkcraft'));
+    try {
+      const r = w.confirm();
+      expect(r.verdict).toBe('not-verified');
+      expect(codes(r)).toContain('attempt-dir-not-canonical');
+    } finally {
+      rmSync(elsewhere, { recursive: true, force: true });
+    }
+  });
+  it('readCappedRegularFile refuses a symbolic link at the leaf', () => {
+    const w = world();
+    writeFileSync(nodePath.join(w.root, 'real.json'), '{}');
+    symlinkSync(nodePath.join(w.root, 'real.json'), nodePath.join(w.root, 'link.json'));
+    expect(readCappedRegularFile(nodePath.join(w.root, 'real.json'), 100)).toBe('{}');
+    expect(readCappedRegularFile(nodePath.join(w.root, 'link.json'), 100)).toBeUndefined();
+  });
+  it('no report is read once a selection-stage defect exists', () => {
+    const w = world();
+    writeFileSync(w.report(0), '{"numTotalTests": SECRETTOKEN}');
+    w.doc.attempt.dir = nodePath.join(w.root, 'elsewhere') + '/';
+    const r = w.confirm();
+    expect(r.verdict).toBe('not-verified');
+    expect(codes(r)).toContain('attempt-paths-inconsistent');
+    expect(codes(r)).toContain('evidence-not-read');
+    expect(codes(r)).not.toContain('report-unparseable');
+    expect(r.evidence.reports).toEqual([]);
+    // A soft defect (the analysis verdict) still lets the reports be judged.
+    const v = world();
+    v.doc.verdict = 'not-verified';
+    v.reseal();
+    v.writeReport(0, [PASS('a.spec.ts'), PASS('b.spec.ts')]);
+    expect(v.confirm().evidence.result).toBe('pass');
+  });
+  it('report and selection content never appears in a reason', () => {
+    const w = world();
+    writeFileSync(w.report(0), '{"numTotalTests": SECRETTOKEN}');
+    const r1 = w.confirm();
+    expect(codes(r1)).toContain('report-unparseable');
+    expect(JSON.stringify(r1)).not.toContain('SECRETTOKEN');
+    const doc = JSON.parse(reportJson([PASS(nodePath.join(w.root, 'a.spec.ts'))], w.now + 5000));
+    doc.testResults[0].status = 'SECRETTOKEN';
+    writeFileSync(w.report(0), JSON.stringify(doc));
+    expect(JSON.stringify(w.confirm())).not.toContain('SECRETTOKEN');
+    const doc2 = JSON.parse(reportJson([PASS(nodePath.join(w.root, 'a.spec.ts'))], w.now + 5000));
+    doc2.testResults[0].assertionResults[0].status = 'SECRETTOKEN';
+    writeFileSync(w.report(0), JSON.stringify(doc2));
+    expect(JSON.stringify(w.confirm())).not.toContain('SECRETTOKEN');
+    writeFileSync(w.report(0), reportJson([PASS('/SECRETTOKEN/elsewhere.spec.ts'), PASS('b.spec.ts')], w.now + 5000));
+    const r4 = w.confirm();
+    expect(codes(r4)).toContain('report-file-outside-workspace');
+    expect(JSON.stringify(r4)).not.toContain('SECRETTOKEN');
+    expect(JSON.stringify(confirmTests({ selectionText: '{SECRETTOKEN', sha1OfFile }))).not.toContain('SECRETTOKEN');
+  });
+  it('a root-discovery failure is a selection reason, not a throw', () => {
+    const w = world();
+    w.writeReport(0, [PASS('a.spec.ts'), PASS('b.spec.ts')]);
+    const r = w.confirm({ workspaceRootError: 'no root' });
+    expect(r.verdict).toBe('not-verified');
+    expect(codes(r)).toContain('workspace-root-undetermined');
+  });
+  it('the 2-minute skew tolerance cannot hide a spec rewritten after the run', () => {
+    const w = world();
+    w.writeReport(0, [PASS('a.spec.ts'), PASS('b.spec.ts')], w.now + 90_000);
+    // Written after the report file, before the (skewed) startTime; bytes unchanged.
+    const t = new Date(w.now + 10_000);
+    utimesSync(w.specAbs('a.spec.ts'), t, t);
+    expect(codes(w.confirm())).toContain('spec-changed');
   });
 });
