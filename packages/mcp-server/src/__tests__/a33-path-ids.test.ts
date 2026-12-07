@@ -124,5 +124,6 @@ describe('bundle tools', () => {
     expect((await run('get_bundle_diff', { a: '../outside', b: '..' })).isError).toBe(true);
     const replay = await run('replay_bundle_apply', { bundleId: '../outside' });
     expect(JSON.stringify(replay)).not.toContain('SECRET-MARKER');
+    expect((replay.data as { status?: string }).status).toBe('missing');
   });
 });

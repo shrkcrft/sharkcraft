@@ -75,8 +75,8 @@ MCP.
 
 ## What MCP is designed not to do
 
-Read scope: MCP tools read the project root and `.sharkcraft/`; about 25 also
-read caller-named absolute paths without confinement to the project root. The
+Read scope: MCP tools read the project root and `.sharkcraft/`, and may also
+read files a caller names, including outside the project root. The
 transport is stdio only. Tools that need git spawn `git` with an argument list
 (no shell).
 

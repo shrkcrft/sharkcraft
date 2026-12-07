@@ -107,9 +107,13 @@ OLLAMA_MODEL=qwen2.5-coder
 LLAMACPP_MODEL_PATH=/path/to/qwen2.5-coder-3b.gguf
 ```
 
-`.env` is gitignored. The `shrk` binary auto-loads `.env` from the
-current directory (walking up to the filesystem root) at startup, but
-never overwrites a value already set in the shell — so an
+`.env` is gitignored. The `shrk` binary auto-loads `.env` at startup,
+starting from the process working directory (not from `--cwd`) and walking up
+no further than the project root: the nearest directory containing
+`package.json`, `bun.lockb`, `pnpm-workspace.yaml`, `nx.json`,
+`tsconfig.base.json` or `.git` (the working directory itself when none
+is found). A monorepo sub-package with its own `package.json` therefore does
+not see the repository root's `.env`. It never overwrites a value already set in the shell — so an
 `OLLAMA_HOST=… shrk smart-context …` one-off works too.
 
 ### Multi-pass enhancement pipeline

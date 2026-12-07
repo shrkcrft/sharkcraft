@@ -21,6 +21,7 @@ import {
   specReviewCommand,
   specStatusCommand,
   specShowCommand,
+  specVerifyCommand,
 } from '../commands/spec.command.ts';
 import {
   makeArgs as makeArgsHelper,
@@ -110,6 +111,28 @@ describe('shrk spec — surface lifecycle', () => {
     const id = listSpecIds(projectRoot)[0]!;
     const rc = await specLintCommand.run(makeArgs([id], {}));
     expect(rc).toBe(0);
+  });
+
+  test('spec lint and review accept the path of a spec.md; a traversal ref is a not-found error, not a crash', async () => {
+    await specCreateCommand.run(makeArgs(['demo task'], { write: true }));
+    const id = listSpecIds(projectRoot)[0]!;
+    const path = `${projectRoot}/.sharkcraft/specs/${id}/spec.md`;
+    expect(await specLintCommand.run(makeArgs([path], {}))).toBe(0);
+    expect(await specReviewCommand.run(makeArgs([path], {}))).toBe(0);
+    const orig = process.stderr.write.bind(process.stderr);
+    const calls: string[] = [];
+    (process.stderr as { write: (s: string) => boolean }).write = (s: string) => {
+      calls.push(String(s));
+      return true;
+    };
+    try {
+      for (const ref of ['../x', '..', 'a/b']) {
+        expect(await specLintCommand.run(makeArgs([ref], {}))).toBe(1);
+      }
+    } finally {
+      (process.stderr as { write: typeof orig }).write = orig;
+    }
+    expect(calls.join('')).toContain('Spec not found');
   });
 
   test('spec status with no --set prints current status', async () => {
