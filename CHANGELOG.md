@@ -347,7 +347,8 @@ Presets and MCP:
 
 - Over MCP, `get_release_readiness`, `get_dashboard_summary` and
   `get_self_audit` no longer run pack release checks; they point at
-  `shrk packs release-check`.
+  `shrk packs release-check`, and report not ready (naming the cause) when a
+  discovered pack was not release-checked.
 - MCP tool descriptions no longer call a tool read-only when it executes
   repository code or runs git.
 - The documentation states the 0.1.x trust model: running `shrk` or
@@ -372,9 +373,15 @@ Presets and MCP:
   plans; see GHSA-D). MCP `get_session` returns the id, not an absolute
   directory; `plan_quality_review` checks referenced paths only inside the
   project root.
-- **A refused MCP tool call** returns its error text; it returned `(empty)`.
-- **The local dashboard and live-session servers** answer only requests
-  addressed to a loopback host at their own port.
+- **A refused MCP tool call** is an error result with its error text; it
+  returned `(empty)`, and an error without `isError` read as a success. A tool
+  that fails unexpectedly reports `Tool "<name>" failed (<class>)`, and a
+  failed read of a caller-named file names the failure class; neither echoes
+  the exception message, the path or the file's content.
+- **The local dashboard and live-session servers** answer only requests whose
+  `Host` names a loopback host, or the host they are bound to, at their own
+  port; others get 403. The dashboard's Vite dev proxy forwards the API
+  server's own `Host`.
 - **Hint commands in MCP tools, the inspector and the CLI** print caller text
   as one quoted word (see Breaking).
 - **Package-manager detection** reports `ambiguous` when two managers'
@@ -493,16 +500,30 @@ Presets and MCP:
 - An analysis's reverse-closure walk does not check the deadline; the read is
   bounded at its freshness check and its second observation, and a walk that
   ends past the deadline is reported `analysis-timed-out`.
+- **Latency on a large repository** (about 50,000 indexed files, measured on
+  a loaded machine): `tests impact` takes about 5.3 s for a leaf input and
+  5.6 s for a widely imported one, against a 5 s target; a warm MCP
+  `get_test_impact` takes 1.6 to 2.1 s, against 1.5 s. The analysis itself
+  takes 0.02 to 0.35 s; the rest is process start and the per-request
+  freshness check, which is never skipped.
+- The 1.5 deletion weight moves the switch to the full build earlier for
+  every drift that contains deletions. For modification- and addition-heavy
+  drifts the full build is then chosen from about 57 % of indexed files,
+  where the incremental refresh was measured faster (by up to about 15 s on a
+  large repository). Both paths publish the same graph.
 - The MCP server executes the repository's configuration and discovered packs
   when it starts (the 0.1.x trust model).
-- Over stdio, about 25 MCP tools read caller-named absolute paths without
-  confinement; the client has the same file access.
+- MCP tools may read files a caller names, including outside the project
+  root; the server has the user's file access.
+- Discovered packs are trusted code: their declared contributions are loaded
+  as their manifests name them.
 - `smart_context_bundle` may download an embedding model and write a cache.
-- `checks run --execute` runs pack-declared checks with a shell.
+- `checks run --execute` runs commands that packs declare; use it only with
+  packs you trust.
 - The usage log records positional arguments, free text included
   (`SHARKCRAFT_USAGE_DISABLED=1` turns it off).
-- Pack signature verification is opt-in; TypeScript manifests run before
-  verification.
+- Pack signature verification is opt-in and is not an integrity control
+  against a tampered pack.
 - The git revision guard sits at each call site, not in the git runner.
 - The MCP code-import pin is a static check; there is no runtime import
   recording.
