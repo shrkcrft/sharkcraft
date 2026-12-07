@@ -330,6 +330,8 @@ Presets and MCP:
   lockfiles exist and no `packageManager` field says which.
 - **Generated pipeline and playbook scripts** no longer expand `$`, backticks
   or quotes in titles and descriptions.
+- **The bundle apply-assist script** logs a skipped plan by its name; the line
+  held a literal `${name}`, which `set -u` aborted on.
 
 ### Behaviour notes
 

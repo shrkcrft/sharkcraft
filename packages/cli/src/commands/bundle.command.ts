@@ -662,7 +662,8 @@ async function bundleApplyAssist(args: ParsedArgs): Promise<number> {
   return 0;
 }
 
-function buildApplyAssistScript(
+/** Exported for its test only. */
+export function buildApplyAssistScript(
   bundle: IFeatureBundle,
   groups: readonly { id: string; planNames: readonly string[] }[],
   topoOrder: readonly string[],
@@ -720,7 +721,9 @@ function buildApplyAssistScript(
       lines.push(`echo ${quotePosixArg(`About to apply plan: ${name}`)}`);
       lines.push(`echo ${quotePosixArg(`Command: ${shown}`)}`);
       lines.push('read -p "Continue? (yes/no) " ans');
-      lines.push('if [ "$ans" != "yes" ]; then log "SKIPPED ${name}"; echo "Skipped."; exit 1; fi');
+      // The plan name is written into the script as one quoted word (it used to be a literal `${name}`, which
+      // `set -u` aborts on).
+      lines.push(`if [ "$ans" != "yes" ]; then log ${quotePosixArg(`SKIPPED ${name}`)}; echo "Skipped."; exit 1; fi`);
       lines.push(`echo ${quotePosixArg(`+ ${shown}`)}`);
       lines.push(`${cmd} 2>&1 | tee -a "$LOG_FILE"`);
       lines.push(`shrk bundle record-apply $BUNDLE_ID ${quotePosixArg(name)} --note "via apply-assist.sh"`);
