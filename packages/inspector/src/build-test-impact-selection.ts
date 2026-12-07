@@ -70,9 +70,9 @@ function realOrSelf(p: string): string {
 }
 
 /**
- * Completeness codes a re-run alone cannot clear: the inputs or the options of this analysis are the
- * cause. Every other code (and every code added later) counts as temporary, so the text never says
- * "can pass on re-run" for something that cannot, and never says "could never pass" without proof.
+ * Completeness codes a re-run alone cannot clear when the index is current: the inputs or the
+ * options of this analysis are the cause. On an index that is not current these codes can come from
+ * the stale walk itself, so they never make the analysis conclusive there.
  */
 const CONCLUSIVE_COMPLETENESS_CODES: ReadonlySet<TestImpactCompletenessCode> = new Set<TestImpactCompletenessCode>([
   'depth-limit',
@@ -85,17 +85,35 @@ const CONCLUSIVE_COMPLETENESS_CODES: ReadonlySet<TestImpactCompletenessCode> = n
 ]);
 
 /**
- * Why a `not-verified` analysis gets no selection. Conclusive when any completeness code is one a
- * re-run alone cannot clear (such an analysis never passes, whatever else clears); otherwise
- * temporarily unavailable (index not current, an analysis deadline, inputs changed during the walk).
+ * Codes that cannot be classified from what the analysis records: `deleted-file-history-unavailable`
+ * covers both a deleted input that is in no retained generation (a re-run never passes) and a previous
+ * generation that could not be read (transient), and only its detail text differs. On a current index
+ * the reason promises neither.
+ */
+const UNDECIDABLE_COMPLETENESS_CODES: ReadonlySet<TestImpactCompletenessCode> = new Set<TestImpactCompletenessCode>([
+  'deleted-file-history-unavailable',
+]);
+
+/**
+ * Why a `not-verified` analysis gets no selection. Conclusively unverifiable only when the index is
+ * current and a completeness code is one a re-run alone cannot clear. When the index is not current,
+ * or a code is a transient one (an analysis deadline, inputs changed during the walk), verification is
+ * temporarily unavailable. A code that cannot be told apart gets a text that promises no pass.
  */
 function unconfirmableAnalysisReason(impact: ITestImpact): string {
+  const indexOk = impact.index.state === 'current' || impact.index.state === 'refreshed';
   const codes = [...new Set(impact.completeness.reasons.map((r) => r.code))].sort();
-  const conclusive = codes.filter((c) => CONCLUSIVE_COMPLETENESS_CODES.has(c));
-  if (conclusive.length > 0) {
-    return `the analysis is conclusively unverifiable (${conclusive.join(', ')}): \`tests confirm\` could never settle it pass, so no selection or commands are made; change the inputs or options rather than re-running it`;
+  if (indexOk) {
+    const conclusive = codes.filter((c) => CONCLUSIVE_COMPLETENESS_CODES.has(c));
+    if (conclusive.length > 0) {
+      return `the analysis is conclusively unverifiable (${conclusive.join(', ')}): \`tests confirm\` could never settle it pass, so no selection or commands are made; change the inputs or options rather than re-running it`;
+    }
+    const undecidable = codes.filter((c) => UNDECIDABLE_COMPLETENESS_CODES.has(c));
+    if (undecidable.length > 0) {
+      return `verification is unavailable (${undecidable.join(', ')}): a re-run may not change this, and \`tests confirm\` cannot settle this analysis pass, so no selection or commands are made`;
+    }
   }
-  const causes = [...codes, ...(impact.index.state === 'current' || impact.index.state === 'refreshed' ? [] : [`index ${impact.index.state}`])];
+  const causes = [...codes, ...(indexOk ? [] : [`index ${impact.index.state}`])];
   return `verification is temporarily unavailable (${causes.join(', ') || 'not verified'}), so no selection or commands are made; a re-run once the cause clears may pass`;
 }
 
