@@ -19,6 +19,10 @@ import { join, relative } from 'node:path';
  * - a template literal that spans lines (only the line holding `shrk <verb>`
  *   and what follows it is read), and `shrk` in a string that does not read
  *   `shrk <lowercase letter or dash>`;
+ * - a stored command: a command string read from a file (`session.json`, `bundle.json`
+ *   `nextAction` / `commandHints`) is not an interpolation, so this scan cannot see it.
+ *   The readers recompute it (`devNextCommand`, `printableBundleNextAction`) or show it only
+ *   when it is plain (`plainStoredCommand`); a new reader of such a field is not caught here;
  * - a listed expression is allowed for the whole file: a second, different use
  *   of the same name in that file is not re-reviewed.
  */
@@ -26,8 +30,7 @@ import { join, relative } from 'node:path';
 const ROOT = join(import.meta.dir, '..', '..', '..', '..');
 
 const BOUND = 'bound to a callerShellWord / quotePosixArg result (or to a helper that calls one) where the variable is defined';
-const REGISTRY_ID = 'an id or name read from a loaded registry or definition (rule, template, recipe, bundle, preset, spec, construct, command, pack ...), validated by the lookup that produced it; not text typed in this call';
-const SESSION_ID = 'a dev-session id: the tool generates it and the session directory is looked up by it before the command is printed';
+const REGISTRY_ID = 'an id or name read from a loaded registry or definition (rule, template, recipe, bundle, preset, spec, construct, command, pack ...), validated by the lookup that produced it; never a session or bundle id, which are directory names (repo text) and are quoted';
 const SLUG = 'a slug the tool generated from text with its own slug function (only letters, digits, dot and dash survive)';
 const CONSTANT = 'a constant, an enum value, a flag-set string or a number';
 const PROSE = 'diagnostic, usage or label text, or a status line that echoes the user own input: not a command the reader is told to run';
@@ -43,9 +46,7 @@ const ALLOWED: readonly IAllowed[] = [
   { file: "packages/cli/src/commands/apply.command.ts", expr: "targetWord", reason: BOUND },
   { file: "packages/cli/src/commands/baseline.command.ts", expr: "rule.id", reason: REGISTRY_ID },
   { file: "packages/cli/src/commands/baseline.command.ts", expr: "o.rule.id", reason: REGISTRY_ID },
-  { file: "packages/cli/src/commands/bundle.command.ts", expr: "bundle.id", reason: REGISTRY_ID },
-  { file: "packages/cli/src/commands/bundle.command.ts", expr: "shellEscape(planFile)", reason: BOUND },
-  { file: "packages/cli/src/commands/bundle.command.ts", expr: "shellEscape(name)", reason: BOUND },
+  { file: "packages/cli/src/commands/bundle.command.ts", expr: "planFile", reason: BOUND },
   { file: "packages/cli/src/commands/changelog.command.ts", expr: "scope", reason: PROSE },
   { file: "packages/cli/src/commands/changes.command.ts", expr: "CHANGES_FLAGS", reason: CONSTANT },
   { file: "packages/cli/src/commands/ci.command.ts", expr: "target", reason: CONSTANT },
@@ -58,12 +59,9 @@ const ALLOWED: readonly IAllowed[] = [
   { file: "packages/cli/src/commands/delegate.command.ts", expr: "result.diffCcrKey", reason: CONSTANT },
   { file: "packages/cli/src/commands/delegate.command.ts", expr: "taskWord", reason: BOUND },
   { file: "packages/cli/src/commands/delegate.command.ts", expr: "r.id", reason: REGISTRY_ID },
-  { file: "packages/cli/src/commands/dev.command.ts", expr: "id", reason: SESSION_ID },
   { file: "packages/cli/src/commands/dev.command.ts", expr: "packet.suggestedGen.templateId", reason: REGISTRY_ID },
-  { file: "packages/cli/src/commands/dev.command.ts", expr: "load.id", reason: SESSION_ID },
-  { file: "packages/cli/src/commands/dev.command.ts", expr: "sessionId", reason: SESSION_ID },
-  { file: "packages/cli/src/commands/dev.command.ts", expr: "template.id", reason: SESSION_ID },
-  { file: "packages/cli/src/commands/dev.command.ts", expr: "plansRel", reason: CONSTANT },
+  { file: "packages/cli/src/commands/dev.command.ts", expr: "template.id", reason: REGISTRY_ID },
+  { file: "packages/cli/src/commands/dev.command.ts", expr: "plansRel", reason: BOUND },
   { file: "packages/cli/src/commands/export.command.ts", expr: "format", reason: CONSTANT },
   { file: "packages/cli/src/commands/export.command.ts", expr: "ALL_EXPORT_FORMATS.join(', ')", reason: CONSTANT },
   { file: "packages/cli/src/commands/feedback-dispatch.command.ts", expr: "closest", reason: REGISTRY_ID },
@@ -165,18 +163,13 @@ const ALLOWED: readonly IAllowed[] = [
   { file: "packages/importer/src/emit/synthesize-populated.ts", expr: "description || ''", reason: PROSE },
   { file: "packages/importer/src/emit/synthesize-populated.ts", expr: "sourceLabel", reason: PROSE },
   { file: "packages/inspector/src/agent-contract.ts", expr: "t", reason: BOUND },
-  { file: "packages/inspector/src/agent-handoff.ts", expr: "load.id", reason: SESSION_ID },
-  { file: "packages/inspector/src/agent-handoff.ts", expr: "state.id", reason: SESSION_ID },
-  { file: "packages/inspector/src/agent-handoff.ts", expr: "bundle.id", reason: SESSION_ID },
   { file: "packages/inspector/src/agent-task-prep.ts", expr: "routing[0]?.hint.id ?? '<id>'", reason: REGISTRY_ID },
   { file: "packages/inspector/src/area-explore.ts", expr: "relWord", reason: BOUND },
   { file: "packages/inspector/src/build-ci-toolchain.ts", expr: "binary.refusal.reason", reason: PROSE },
-  { file: "packages/inspector/src/bundle-replay.ts", expr: "bundle.id", reason: REGISTRY_ID },
   { file: "packages/inspector/src/ci-integrity-report.ts", expr: "reportsDir", reason: PROSE },
   { file: "packages/inspector/src/code-intelligence-doctor.ts", expr: "first.id", reason: REGISTRY_ID },
   { file: "packages/inspector/src/codemod-assist.ts", expr: "rule.id", reason: REGISTRY_ID },
   { file: "packages/inspector/src/codemod-assist.ts", expr: "fileSafeId(rule.id)", reason: SLUG },
-  { file: "packages/inspector/src/dashboard/dashboard-data.ts", expr: "sessionId", reason: SESSION_ID },
   { file: "packages/inspector/src/dashboard/dashboard-data.ts", expr: "tail", reason: PROSE },
   { file: "packages/inspector/src/dashboard/dashboard-knowledge.ts", expr: "entry.id", reason: REGISTRY_ID },
   { file: "packages/inspector/src/delegate-doctor.ts", expr: "r.id", reason: REGISTRY_ID },
@@ -184,12 +177,9 @@ const ALLOWED: readonly IAllowed[] = [
   { file: "packages/inspector/src/delegate-grounding.ts", expr: "input.recipeId", reason: REGISTRY_ID },
   { file: "packages/inspector/src/delegate-grounding.ts", expr: "taskWord", reason: BOUND },
   { file: "packages/inspector/src/delegate-grounding.ts", expr: "input.escalateTo", reason: REGISTRY_ID },
-  { file: "packages/inspector/src/dev-session-html.ts", expr: "id", reason: SESSION_ID },
-  { file: "packages/inspector/src/dev-session.ts", expr: "input.id", reason: SESSION_ID },
-  { file: "packages/inspector/src/dev-session.ts", expr: "id", reason: SESSION_ID },
   { file: "packages/inspector/src/dev-session.ts", expr: "templateId", reason: REGISTRY_ID },
   { file: "packages/inspector/src/failure-diagnostics.ts", expr: "missing.map((m) => `--var ${callerShellWord(m) ?? '\"<name>\"'}=<value>`).join(' ')", reason: BOUND },
-  { file: "packages/inspector/src/feature-bundle.ts", expr: "input.id", reason: REGISTRY_ID },
+  { file: "packages/inspector/src/feature-bundle.ts", expr: "word", reason: BOUND },
   { file: "packages/inspector/src/fix-preview.ts", expr: "issue.entryId", reason: REGISTRY_ID },
   { file: "packages/inspector/src/fix-preview.ts", expr: "c.outcome === ReferenceCheckOutcome.Missing ? '--drop-missing' : '--drop-stale'", reason: CONSTANT },
   { file: "packages/inspector/src/fix-preview.ts", expr: "c.entryId", reason: REGISTRY_ID },
@@ -210,8 +200,6 @@ const ALLOWED: readonly IAllowed[] = [
   { file: "packages/inspector/src/pack-asset-freshness.ts", expr: "eg?.source ?? 'their source'", reason: PROSE },
   { file: "packages/inspector/src/pack-author.ts", expr: "input.reason ? ` --reason ${callerShellWord(input.reason) ?? '\"<reason>\"'}` : ''", reason: BOUND },
   { file: "packages/inspector/src/pack-author.ts", expr: "input.kind", reason: CONSTANT },
-  { file: "packages/inspector/src/pack-contributions-inventory.ts", expr: "id", reason: REGISTRY_ID },
-  { file: "packages/inspector/src/pack-contributions-inventory.ts", expr: "kind", reason: REGISTRY_ID },
   { file: "packages/inspector/src/propose-knowledge.ts", expr: "klabel", reason: PROSE },
   { file: "packages/inspector/src/recommendation-ranking.ts", expr: "taskWord", reason: BOUND },
   { file: "packages/inspector/src/recommendation-ranking.ts", expr: "t.item.id", reason: REGISTRY_ID },
@@ -221,8 +209,6 @@ const ALLOWED: readonly IAllowed[] = [
   { file: "packages/inspector/src/release-readiness.ts", expr: "devPacks.map((p) => p.packageName).join(', ')", reason: CONSTANT },
   { file: "packages/inspector/src/role-views.ts", expr: "t", reason: BOUND },
   { file: "packages/inspector/src/rule-quality.ts", expr: "ruleId", reason: REGISTRY_ID },
-  { file: "packages/inspector/src/rule-scaffold.ts", expr: "id", reason: PROSE },
-  { file: "packages/inspector/src/rule-scaffold.ts", expr: "input.id", reason: PROSE },
   { file: "packages/inspector/src/sharkcraft-inspector.ts", expr: "detected.profile", reason: REGISTRY_ID },
   { file: "packages/inspector/src/sharkcraft-inspector.ts", expr: "i.entryId", reason: REGISTRY_ID },
   { file: "packages/inspector/src/synthesize-from-onboarding.ts", expr: "projectName", reason: PROSE },
@@ -239,7 +225,6 @@ const ALLOWED: readonly IAllowed[] = [
   { file: "packages/inspector/src/why-file.ts", expr: "knowledge[0]!.id", reason: REGISTRY_ID },
   { file: "packages/knowledge/src/format/knowledge-formatter.ts", expr: "successor", reason: REGISTRY_ID },
   { file: "packages/mcp-server/src/server/create-mcp-server.ts", expr: "decision.command", reason: REGISTRY_ID },
-  { file: "packages/mcp-server/src/tools/dashboard-summary.tool.ts", expr: "id", reason: REGISTRY_ID },
   { file: "packages/mcp-server/src/tools/delegate-analyze.tool.ts", expr: "recipe.id", reason: REGISTRY_ID },
   { file: "packages/mcp-server/src/tools/delegate-task.tool.ts", expr: "taskWord", reason: BOUND },
   { file: "packages/mcp-server/src/tools/delegate-task.tool.ts", expr: "recipe.id", reason: REGISTRY_ID },

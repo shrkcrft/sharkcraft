@@ -796,7 +796,7 @@ function buildPackContributionsInventorySync(
           sources,
           severity: 'error',
           message: `Duplicate "${kind}" id "${id}" loaded from ${arr.length} sources.`,
-          nextCommand: `shrk packs contributions --json | jq '.entries[] | select(.id=="${id}" and .kind=="${kind}")'`,
+          nextCommand: `shrk packs contributions --json | jq --arg id ${callerShellWord(id) ?? '"<id>"'} --arg kind ${callerShellWord(kind) ?? '"<kind>"'} '.entries[] | select(.id==$id and .kind==$kind)'`,
         });
       }
     }

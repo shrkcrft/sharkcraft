@@ -110,6 +110,8 @@ export * from './ingest-body-extractor.ts';
 export * from './area-map.ts';
 export * from './task-decompose.ts';
 export * from './feature-bundle.ts';
+export * from './plain-stored-command.ts';
+export * from './safe-store-id.ts';
 export * from './plan-dependency-graph.ts';
 export * from './impact-analysis.ts';
 export * from './test-impact.ts';

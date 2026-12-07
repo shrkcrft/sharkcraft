@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { callerShellWord } from '@shrkcrft/shared';
 import { existsSync, readFileSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import {
@@ -356,13 +357,13 @@ function buildRecommendedFix(
 ): string | null {
   if (status === BundleReplayStatus.Clean) return null;
   if (warnings.some((w) => w.code === 'no-validation-after-apply')) {
-    return `shrk bundle validate ${bundle.id} --all-verifications --report`;
+    return `shrk bundle validate ${callerShellWord(bundle.id) ?? '"<bundle>"'} --all-verifications --report`;
   }
   if (planEntries.some((p) => p.issues.includes('plan file missing on disk'))) {
-    return `Replan with \`shrk bundle plan ${bundle.id} --template <id>\` to re-create missing plan files.`;
+    return `Replan with \`shrk bundle plan ${callerShellWord(bundle.id) ?? '"<bundle>"'} --template <id>\` to re-create missing plan files.`;
   }
   if (warnings.some((w) => w.code === 'out-of-order-apply')) {
     return 'Investigate dependency order in apply-audit.log; consider rolling back affected plans.';
   }
-  return `Re-run \`shrk bundle replay ${bundle.id} --strict\` after addressing issues.`;
+  return `Re-run \`shrk bundle replay ${callerShellWord(bundle.id) ?? '"<bundle>"'} --strict\` after addressing issues.`;
 }

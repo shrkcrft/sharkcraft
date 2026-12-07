@@ -1,5 +1,6 @@
 import {
   listFeatureBundles,
+  printableBundleNextAction,
   readFeatureBundle,
 } from '@shrkcrft/inspector';
 import type { IToolDefinition } from '../server/tool-definition.ts';
@@ -17,7 +18,7 @@ export const listFeatureBundlesTool: IToolDefinition = {
         status: b.status,
         risk: b.riskLevel,
         plans: b.plans.length,
-        nextAction: b.nextAction,
+        nextAction: printableBundleNextAction(b),
       })),
     };
   },

@@ -390,12 +390,12 @@ export function buildDashboardSessionDetail(
     plans: load.plansOnDisk.map((p) => ({ id: p, path: nodePath.join(sessionDir, 'plans', p) })),
     commandHints: [
       commandHint(
-        `shrk dev open ${sessionId} --serve --live --port 0`,
+        `shrk dev open ${callerShellWord(sessionId) ?? '"<session>"'} --serve --live --port 0`,
         'Open the session HTML report and watch updates',
         'read-only',
       ),
       commandHint(
-        `shrk report session ${sessionId} --format html --output ./session.html`,
+        `shrk report session ${callerShellWord(sessionId) ?? '"<session>"'} --format html --output ./session.html`,
         'Render a standalone HTML report',
         'read-only',
       ),
