@@ -40,7 +40,7 @@ export const getContractStatusTool: IToolDefinition = {
     }
     const abs = resolveAgainstInspection(contractPath, ctx.inspection.projectRoot);
     if (!existsSync(abs)) {
-      return { isError: true, error: { code: 'not-found', message: `Contract not found: ${abs}` } };
+      return { isError: true, error: { code: 'not-found', message: 'Contract file not found' } };
     }
     let contract: IAgentContract;
     try {
@@ -87,7 +87,7 @@ export const createContractApprovalPreviewTool: IToolDefinition = {
     }
     const abs = resolveAgainstInspection(contractPath, ctx.inspection.projectRoot);
     if (!existsSync(abs)) {
-      return { isError: true, error: { code: 'not-found', message: `Contract not found: ${abs}` } };
+      return { isError: true, error: { code: 'not-found', message: 'Contract file not found' } };
     }
     let contract: IAgentContract;
     try {
@@ -145,10 +145,15 @@ export const queryExecutionGraphTool: IToolDefinition = {
     if (graphPath) {
       const abs = resolveAgainstInspection(graphPath, ctx.inspection.projectRoot);
       if (!existsSync(abs)) {
-        return { isError: true, error: { code: 'not-found', message: `Graph not found: ${abs}` } };
+        return { isError: true, error: { code: 'not-found', message: 'Graph file not found' } };
       }
-      const graph = JSON.parse(readFileSync(abs, 'utf8'));
-      return { data: queryExecutionGraph(graph, query) };
+      let graph: unknown;
+      try {
+        graph = JSON.parse(readFileSync(abs, 'utf8'));
+      } catch (e) {
+        return { isError: true, error: { code: 'invalid-input', message: `Graph file ${fileFailureClass(e)}` } };
+      }
+      return { data: queryExecutionGraph(graph as Parameters<typeof queryExecutionGraph>[0], query) };
     }
     const task = typeof input['task'] === 'string' ? (input['task'] as string) : '';
     if (!task) {

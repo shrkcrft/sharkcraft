@@ -206,9 +206,11 @@ export function createSharkcraftServer(config: CreateSharkcraftServerOptions): {
       );
       return toolResponseToCallResult(response);
     } catch (e) {
-      const message = e instanceof Error ? e.message : String(e);
+      // Fixed text plus a class only: an exception message can quote the content of a caller-named file.
+      const errno = (e as NodeJS.ErrnoException | undefined)?.code;
+      const kind = typeof errno === 'string' ? errno : e instanceof Error ? e.constructor.name : 'Error';
       return {
-        content: [{ type: 'text' as const, text: `Tool "${name}" failed: ${message}` }],
+        content: [{ type: 'text' as const, text: `Tool "${name}" failed (${kind})` }],
         isError: true,
       };
     }
