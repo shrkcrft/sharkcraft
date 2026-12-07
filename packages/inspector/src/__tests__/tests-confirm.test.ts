@@ -79,7 +79,7 @@ interface IWorld {
   specAbs(name: string): string;
   report(commandIndex: number): string;
   writeReport(commandIndex: number, files: readonly IFileSpec[], startTime?: number, format?: 'vitest' | 'jest'): void;
-  confirm(extra?: { attemptId?: string; reportPaths?: string[]; now?: number; workspaceRootError?: string }): ITestsConfirmOutput;
+  confirm(extra?: { attemptId?: string; reportPaths?: string[]; now?: number; workspaceRootError?: string; workspaceRoot?: string }): ITestsConfirmOutput;
   /** Recompute the id and the attempt paths after `doc` was edited on purpose (the edit is then well-formed). */
   reseal(): void;
 }
@@ -970,5 +970,70 @@ describe('tests confirm: fix round 2', () => {
     const t = new Date(w.now + 10_000);
     utimesSync(w.specAbs('a.spec.ts'), t, t);
     expect(codes(w.confirm())).toContain('spec-changed');
+  });
+  describe('no report is read once an integrity defect exists (WP5c: each defect on its own)', () => {
+    const planted = (w: IWorld): void => writeFileSync(w.report(0), '{"numTotalTests": SECRETTOKEN}');
+    const expectNotRead = (r: ITestsConfirmOutput, defect: string): void => {
+      expect(r.verdict).toBe('not-verified');
+      expect(codes(r)).toContain(defect);
+      expect(codes(r)).toContain('evidence-not-read');
+      expect(codes(r)).not.toContain('report-unparseable');
+      expect(r.evidence.reports).toEqual([]);
+      expect(JSON.stringify(r)).not.toContain('SECRETTOKEN');
+    };
+    it('attempt-mismatch', () => {
+      const w = world();
+      planted(w);
+      expectNotRead(w.confirm({ attemptId: 'another-attempt' }), 'attempt-mismatch');
+    });
+    it('workspace-mismatch', () => {
+      const w = world();
+      const other = world();
+      planted(w);
+      expectNotRead(w.confirm({ workspaceRoot: other.root }), 'workspace-mismatch');
+    });
+    it('selection-id-mismatch', () => {
+      const w = world();
+      planted(w);
+      w.doc.selection.generation = 'gen-edited';
+      expectNotRead(w.confirm(), 'selection-id-mismatch');
+    });
+    it('spec-not-assigned', () => {
+      const w = world();
+      writeFileSync(w.specAbs('c.spec.ts'), 'test c.spec.ts');
+      w.doc.selection.specs.push({ path: 'c.spec.ts', sha1: sha1('test c.spec.ts') });
+      w.reseal();
+      planted(w);
+      const r = w.confirm();
+      expect(codes(r)).not.toContain('selection-id-mismatch');
+      expectNotRead(r, 'spec-not-assigned');
+    });
+  });
+  it('reports are still judged when a command is unconfirmable: only that command is skipped', () => {
+    const w = world({ split: true });
+    w.doc.commands[0].confirmable = false;
+    w.doc.commands[0].unconfirmableReason = 'the runner cannot write a report';
+    w.reseal();
+    writeFileSync(w.report(1), '{"numTotalTests": SECRETTOKEN}');
+    const bad = w.confirm();
+    expect(bad.verdict).toBe('not-verified');
+    expect(codes(bad)).toContain('command-unconfirmable');
+    expect(codes(bad)).toContain('report-unparseable');
+    expect(codes(bad)).not.toContain('evidence-not-read');
+    expect(bad.evidence.reports.map((e) => e.command)).toEqual([1]);
+    w.writeReport(1, [PASS('b.spec.ts')]);
+    const good = w.confirm();
+    expect(good.evidence.reports).toMatchObject([{ command: 1, state: 'accepted' }]);
+    expect(good.verdict).toBe('not-verified');
+  });
+  it('the dependency digest is touched against min(startTime, report mtime): a skewed startTime cannot hide a later touch', () => {
+    const w = world();
+    // The report claims a start 90 s ahead, inside the skew tolerance; the file itself was written now.
+    w.writeReport(0, [PASS('a.spec.ts'), PASS('b.spec.ts')], w.now + 90_000);
+    const t = new Date(w.now + 10_000);
+    utimesSync(nodePath.join(w.root, 'dep.ts'), t, t);
+    const r = w.confirm();
+    expect(r.reasons.find((x) => x.code === 'sources-changed')?.path).toBe('dep.ts');
+    expect(r.verdict).toBe('not-verified');
   });
 });
