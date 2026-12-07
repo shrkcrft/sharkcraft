@@ -2,7 +2,10 @@
 
 `shrk tests confirm` answers one question from files: did the specs a `tests impact` selection chose actually run,
 and did they pass? It reads the selection document and the report files of one attempt. It runs no test and no
-command, and it creates nothing.
+command, and the engine creates nothing. (The CLI's one write is the dispatcher's usage log,
+`.sharkcraft/usage/commands.jsonl`, which every verb gets; it is off with `SHARKCRAFT_USAGE_DISABLED=1` or in the config.)
+It executes no project code: the checkout root is found by looking for marker files, never by loading the project's
+configuration or knowledge files.
 
 ```bash
 shrk tests confirm --selection tests-impact.json [--attempt <id>] [--report <file>]... [--json]
@@ -76,20 +79,30 @@ the verdict `not-verified` through its selection result.
 - **File checks.** A report file name is resolved against the workspace root and compared as a real path.
   Content is compared by SHA-1 (`sha1OfFile` of `@shrkcrft/graph`). This is the hash branch of the fingerprint rule of
   plan 21.2 applied always: the stat-trust shortcut is never taken, because the selection stores no stat data. In
-  addition, a spec or dependency file whose modification or change time is later than the report's `startTime` is
-  refused even when its bytes are equal, because it cannot be shown that it was unchanged during the run. A
+  addition, a spec or dependency file whose modification or change time is later than the earlier of the report's
+  `startTime` and the report file's own modification time is refused even when its bytes are equal, because it cannot be shown that it was unchanged during the run. A
   file written and rewritten within the filesystem's timestamp resolution of the run's start is judged only by its
   content hash; the touch rule cannot see inside that window.
 - **The report's `startTime` is data from the report.** It must be finite, not later than the clock plus 2 minutes
   and not later than the report file's modification time plus 2 minutes; otherwise the post-run checks above could
   be disabled by a report that claims a start in the far future.
 - **Identifiers and paths.** `attempt.id` is letters, digits, `_` and `-`; `selection.id` is 64 hex digits;
-  `workspaceRoot` is absolute. An assigned report must be a regular file, not a symbolic link, at exactly the path the attempt assigned
-  (the attempt directory and every command's report path are recomputed and compared), so a link to another
-  attempt's report is refused.
-- **Reading.** `--selection` (at most 16 MiB) and the reports (at most 128 MiB) are read only when they are regular
-  files; a FIFO, device, directory or oversized file is unreadable, never read.
-- **Text output** replaces control characters in report-derived text with `?`; `--json` is raw.
+  `workspaceRoot` is absolute. The attempt directory must be the canonical one on disk: its real path must equal
+  `<real workspaceRoot>/.sharkcraft/reports/tests/<selectionId>/<attemptId>` (`attempt-dir-not-canonical`), so a symbolic
+  link in any component (`.sharkcraft`, the selection or the attempt directory) is refused. Each assigned report must be a
+  regular file, not a symbolic link, at `<index>.json` in that directory; the attempt directory and every command's
+  report path are also recomputed and compared with the document.
+- **No report is read while the selection is not well-formed.** A defect of the selection's own integrity (id or
+  path mismatch, unassigned spec, duplicate index, another checkout, an undeterminable root) leaves every report
+  unread (`evidence-not-read`). The analysis verdict and an unconfirmable runner are not integrity defects, so reports
+  are still judged then (V15.14).
+- **Reasons carry no file content.** Parse failures are fixed texts (`not JSON`, an unrecognized status); no value or
+  message from a report or the selection file is echoed.
+- **Reading.** `--selection` (at most 16 MiB) and the reports (at most 128 MiB) are opened with `O_NOFOLLOW` and
+  `O_NONBLOCK`, and the type and size are checked on the opened descriptor before the read: a symbolic link at the
+  leaf, a FIFO, a device, a directory or an oversized file is unreadable, never read.
+- **Text output** replaces control characters (C0, C1, U+2028/U+2029, and the bidirectional embedding, override and
+  isolate controls) in report-derived text with `?`; `--json` is raw.
 
 ## Output: `sharkcraft.tests-confirm/v1`
 
@@ -133,6 +146,13 @@ fabricated report. No cryptographic attestation is made.
   not covered by the dependency digest; the selection states that in its own `analysis.blindTo`.
 - A selection's consistency holds for the source state observed when it was made; the checks here compare the
   working tree with the selection's stored hashes and with the report's start time.
-- The verb passes the root `tests impact` reads (the inspection's `projectRoot`), so a selection made in another
-  checkout is refused (`workspace-mismatch`) and nested package directories agree with `tests impact`.
+- The verb finds its checkout root with `detectProjectRoot(cwd).root` of `@shrkcrft/workspace`: the nearest directory,
+  from the working directory upwards, holding `package.json`, `bun.lockb`, `pnpm-workspace.yaml`, `nx.json`,
+  `tsconfig.base.json` or `.git` (the workspace or package root, not the directory of the SharkCraft config). It is
+  the root `inspectWorkspace` and `inspectSharkcraft` report as `projectRoot`. `selection.workspaceRoot` must be the
+  real path of that same function's result; a selection made in another checkout is refused (`workspace-mismatch`),
+  and a root that cannot be determined is NOT VERIFIED (`workspace-root-undetermined`).
+- `attempt.createdAt` and `command.unconfirmableReason` are outside the selection id; a forged value of either is
+  outside the trust boundary.
+- A Jest `focused` test without failure messages counts as passed; the counter check keeps that fail-safe.
 - POSIX filesystems; modification and change times are read from `stat`.

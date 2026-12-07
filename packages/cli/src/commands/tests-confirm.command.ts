@@ -2,12 +2,12 @@ import * as nodePath from 'node:path';
 import { sha1OfFile } from '@shrkcrft/graph';
 import {
   confirmTests,
-  inspectSharkcraft,
   readCappedRegularFile,
   TESTS_CONFIRM_MAX_SELECTION_BYTES,
   testsConfirmExitCode,
   type ITestsConfirmOutput,
 } from '@shrkcrft/inspector';
+import { detectProjectRoot } from '@shrkcrft/workspace';
 import {
   flagBool,
   flagList,
@@ -21,9 +21,14 @@ import { asJson, header } from '../output/format-output.ts';
 
 const USAGE = 'shrk tests confirm --selection <tests-impact.json> [--attempt <id>] [--report <file>]... [--json]';
 
-/** Control characters (escape sequences included) never reach the terminal from report data. */
+/**
+ * Control characters never reach the terminal from report data: C0 and C1 (escape
+ * sequences), the line and paragraph separators, and the bidirectional
+ * embedding, override and isolate controls.
+ */
+const TERMINAL_UNSAFE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g;
 function clean(text: string): string {
-  return text.replace(/[\u0000-\u001f\u007f-\u009f]/g, '?');
+  return text.replace(TERMINAL_UNSAFE, '?');
 }
 
 function renderText(r: ITestsConfirmOutput): string {
@@ -50,7 +55,7 @@ export const testsConfirmCommand: ICommandHandler = {
   usage: USAGE,
   booleanFlags: new Set(['json']),
   flags: new Set(['selection', 'attempt', 'report', 'json']),
-  async run(args: ParsedArgs): Promise<number> {
+  run(args: ParsedArgs): number {
     const selectionFlag = flagString(args, 'selection');
     if (!selectionFlag) {
       process.stderr.write(`--selection <tests-impact.json> is required.\nUsage: ${USAGE}\n`);
@@ -58,14 +63,23 @@ export const testsConfirmCommand: ICommandHandler = {
     }
     const cwd = resolveCwd(args);
     const selectionText = readCappedRegularFile(nodePath.resolve(cwd, selectionFlag), TESTS_CONFIRM_MAX_SELECTION_BYTES);
-    // The checkout this run is in: the root `tests impact` reads (the inspection's projectRoot).
-    const inspection = await inspectSharkcraft({ cwd });
+    // The checkout this run is in: `detectProjectRoot` of `@shrkcrft/workspace` (the root
+    // `inspectWorkspace` and so `inspectSharkcraft` report as `projectRoot`). It only looks for
+    // marker files; it executes no project code.
+    let workspaceRoot: string | undefined;
+    let workspaceRootError: string | undefined;
+    try {
+      workspaceRoot = detectProjectRoot(cwd).root;
+    } catch {
+      workspaceRootError = 'the checkout root could not be determined from the working directory';
+    }
     const reports = flagList(args, 'report', { split: 'never' });
     const result = confirmTests({
       selectionText,
       ...(flagString(args, 'attempt') ? { attemptId: flagString(args, 'attempt') as string } : {}),
       ...(reports.length > 0 ? { reportPaths: reports.map((p) => nodePath.resolve(cwd, p)) } : {}),
-      workspaceRoot: inspection.projectRoot,
+      ...(workspaceRoot !== undefined ? { workspaceRoot } : {}),
+      ...(workspaceRootError !== undefined ? { workspaceRootError } : {}),
       sha1OfFile,
     });
     process.stdout.write(flagBool(args, 'json') ? asJson(result) + '\n' : renderText(result));

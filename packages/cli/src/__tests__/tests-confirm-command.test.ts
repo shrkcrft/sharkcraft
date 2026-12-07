@@ -4,10 +4,11 @@
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import * as nodePath from 'node:path';
 import { afterEach, describe, expect, test } from 'bun:test';
+import { inspectSharkcraft } from '@shrkcrft/inspector';
 import { attemptDirectory, attemptReportPath, computeSelectionId, type ITestCommandIdentity } from '@shrkcrft/inspector';
 import { parseArgs } from '../command-registry.ts';
 import { testsConfirmCommand } from '../commands/tests-confirm.command.ts';
@@ -165,5 +166,34 @@ describe('shrk tests confirm', () => {
     const fifo = nodePath.join(f.root, 'sel.fifo');
     execFileSync('mkfifo', [fifo]);
     expect((await confirm(['--selection', fifo])).code).toBe(2);
+  });
+  test('executes no project code: a config that writes a marker when imported leaves none', async () => {
+    const plant = (root: string): string => {
+      const marker = nodePath.join(root, 'marker.txt');
+      mkdirSync(nodePath.join(root, 'sharkcraft'), { recursive: true });
+      writeFileSync(
+        nodePath.join(root, 'sharkcraft', 'sharkcraft.config.ts'),
+        `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(marker)}, 'imported');\nexport default {};\n`,
+      );
+      return marker;
+    };
+    // Control, on its own checkout (a module is imported once per path): the inspection does import it.
+    const control = fixture(['passed']);
+    const controlMarker = plant(control.root);
+    await inspectSharkcraft({ cwd: control.root });
+    expect(existsSync(controlMarker)).toBe(true);
+    const f = fixture(['passed']);
+    const marker = plant(f.root);
+    expect((await confirm(['--selection', f.selection])).code).toBe(0);
+    expect(existsSync(marker)).toBe(false);
+  });
+  test('text output also strips bidi controls and line separators', async () => {
+    const f = fixture(['passed']);
+    const doc = JSON.parse(require('node:fs').readFileSync(f.selection, 'utf8'));
+    doc.commands[0].confirmable = false;
+    doc.commands[0].unconfirmableReason = 'a\u202eb\u2066c\u2028d\u2029e';
+    writeFileSync(f.selection, JSON.stringify(doc));
+    const r = await confirm(['--selection', f.selection]);
+    expect(r.out).toContain('a?b?c?d?e');
   });
 });
