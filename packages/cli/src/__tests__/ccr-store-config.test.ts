@@ -1,16 +1,9 @@
-import { describe, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { describe, expect, spyOn, test } from 'bun:test';
+import * as fs from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join, sep } from 'node:path';
 import { ccrDir } from '../output/ccr-store-config.ts';
-
-/** The nearest `.sharkcraft` above `dir` (not at it), or undefined. */
-function ancestorMarker(dir: string): string | undefined {
-  for (let d = dirname(dir); ; d = dirname(d)) {
-    if (existsSync(join(d, '.sharkcraft'))) return join(d, '.sharkcraft');
-    if (dirname(d) === d) return undefined;
-  }
-}
 
 describe('ccrDir (project-root walk-up)', () => {
   test('resolves to the nearest ancestor .sharkcraft from any subdir', () => {
@@ -42,25 +35,17 @@ describe('ccrDir (project-root walk-up)', () => {
   });
 
   test('falls back to cwd when no project root exists', () => {
-    // The fallback is only observable when nothing above the fixture holds a
-    // `.sharkcraft`. The suite's preload checks that once at start; a marker
-    // another process creates above the temporary directory later is an
-    // environmental fault, so it is named here (checked before and after the
-    // call, to cover the call itself) instead of surfacing as a wrong path.
+    // Only the fixture is visible to the walk-up: a `.sharkcraft` above the
+    // temporary directory (another process may create one) cannot change the result.
     const root = mkdtempSync(join(tmpdir(), 'shrk-ccr-none-'));
+    const real = fs.existsSync;
+    const spy = spyOn(fs, 'existsSync').mockImplementation((p) =>
+      String(p) === root || String(p).startsWith(root + sep) ? real(p) : false,
+    );
     try {
-      const before = ancestorMarker(root);
-      const got = ccrDir(root);
-      const after = ancestorMarker(root);
-      const marker = before ?? after;
-      if (marker !== undefined) {
-        throw new Error(
-          `environmental: ${marker} exists above the fixture ${root}, so a project-root walk-up cannot fall back to cwd; ` +
-            'remove that directory (another process created it) and re-run',
-        );
-      }
-      expect(got).toBe(join(root, '.sharkcraft', 'ccr'));
+      expect(ccrDir(root)).toBe(join(root, '.sharkcraft', 'ccr'));
     } finally {
+      spy.mockRestore();
       rmSync(root, { recursive: true, force: true });
     }
   });
