@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import { PackageManager, readPackageJson } from '@shrkcrft/workspace';
-import { renderPosixCommand } from '@shrkcrft/shared';
+import { escapeUnsafeTextChars, hasUnsafeTextChar, renderPosixCommand } from '@shrkcrft/shared';
 import { ambiguousPackageManagerReason } from './ambiguous-package-manager-reason.ts';
 import { effectivePackageManager, hasPackageManagerEvidence } from './effective-package-manager.ts';
 import type { IWorkspaceCommand } from './i-workspace-command.ts';
@@ -89,9 +89,6 @@ export function buildWorkspaceCommand(
   }
 }
 
-// eslint-disable-next-line no-control-regex
-const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
-
 /**
  * A package name as npm writes it: an optional `@scope/`, then lower-case
  * letters, digits, `-`, `.`, `_`, `~`, not starting with `.` or `_` (and, so
@@ -109,11 +106,12 @@ function isSafePackageName(name: string): boolean {
 function finish(cwd: string, argv: readonly string[], binary?: WorkspaceBinaryCheck): WorkspaceCommandResult {
   // EVERY element, not only paths: a name or argument read from the repository
   // must not be able to start a second line in the printed text.
-  const bad = [cwd, ...argv].find((e) => CONTROL_CHARS.test(e));
+  // The one unsafe-text class (`@shrkcrft/shared`): controls, separators, every bidi control, invisible characters.
+  const bad = [cwd, ...argv].find((e) => hasUnsafeTextChar(e));
   if (bad !== undefined) {
     return refuse(
       WorkspaceCommandRefusalCode.PathHasNewline,
-      `an element of the command contains a newline or control character (${JSON.stringify(bad)})`,
+      `an element of the command contains a newline or control character (${escapeUnsafeTextChars(JSON.stringify(bad))})`,
     );
   }
   const command: IWorkspaceCommand = {

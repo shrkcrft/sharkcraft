@@ -280,6 +280,15 @@ describe('buildWorkspaceCommand: names read from the repository (N1)', () => {
       if (!r.ok) expect(r.refusal.code).toBe(WorkspaceCommandRefusalCode.PathHasNewline);
     }
     expect(buildWorkspaceCommand(ws, script('show', { args: ['tab\tok'] })).ok).toBe(false);
+    // The one shared unsafe-text class: C1, separators, bidi and invisible characters too; the reason shows them escaped.
+    for (const ch of ['\u0085', '\u2028', '\u202e', '\u2066', '\u200b', '\ufeff']) {
+      const r = buildWorkspaceCommand(ws, script('show', { args: [`a${ch}b`] }));
+      expect(r.ok).toBe(false);
+      if (!r.ok) {
+        expect(r.refusal.code).toBe(WorkspaceCommandRefusalCode.PathHasNewline);
+        expect(r.refusal.reason.includes(ch)).toBe(false);
+      }
+    }
   });
 });
 
