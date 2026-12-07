@@ -34,7 +34,7 @@ shrk changes acceptance-replay --round R39 --profile strict --format json
 
 | Category | Examples |
 | --- | --- |
-| `baseline` | `bun x tsc --noEmit`, `bun test`, `shrk doctor` — always emitted. |
+| `baseline` | The repository's own type-check and test scripts (built for its package manager; `nothing to run — <reason>` when it has none), and `shrk doctor` — always emitted. |
 | `gate` | Triggered by change shape — `shrk safety audit --deep` on MCP touches; `shrk check boundaries --changed-only` on package touches; `shrk packs doctor --require-signatures` on pack asset touches; `bun run release:preflight` on generator/apply touches. |
 | `suggested` | `shrk knowledge stale-check --ci`, `shrk templates drift` — softer hints from the changes-summary suggested list. |
 
