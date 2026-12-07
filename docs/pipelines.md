@@ -116,10 +116,16 @@ takes values at all:
    (`> <name>.log`: the caller would choose the file written or read), any
    other program's arguments (`echo` included: zsh's and dash's `echo` read
    backslash escapes), the value of a SharkCraft option that runs it as a
-   shell command (`--command` of `apply`, `dev` and `packs watch`), or — for
-   a caller's value — a path SharkCraft loads code from (the operand of
-   `--cwd`, `--from` or `--contract`, or an argument of `migrate`). So no
-   list of programs that run their arguments has to be complete.
+   shell command (`--command` of `apply`, `dev` and `packs watch`). For a
+   caller's value, also never: SharkCraft's command itself (the first
+   positional, `shrk <x> …`), a path SharkCraft is known to load code from
+   (the operand of `--cwd`, `--from`, `--contract`, `--consumer` or
+   `--pack-paths`, or an argument of `migrate` or `packs`), or — in any
+   argument of `shrk` or `cd` — a path outside the workspace (absolute,
+   starting with `~`, or with a `..` segment). The list of code-loading
+   positions is NOT complete; the outside-path rule is what bounds the rest:
+   a caller value can only name something inside the user's own workspace.
+   So no list of programs that run their arguments has to be complete.
 
    `<repo>` (the project root) and `<pipelineId>` come from SharkCraft, not
    from the caller: a caller's `inputs` cannot replace them (nor `<task>`),

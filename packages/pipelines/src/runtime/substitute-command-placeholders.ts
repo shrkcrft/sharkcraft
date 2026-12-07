@@ -42,8 +42,15 @@ export const SHRK_COMMAND_RUNNING_OPTIONS: ReadonlySet<string> = new Set(['--com
  * configuration), `migrate --from` and the `migrate` id (a migration module), `arch --contract` (a contract
  * module). A caller value is never such a path; a trusted value (the project root, `<repo>`) may be.
  */
-const SHRK_CODE_PATH_OPTIONS: ReadonlySet<string> = new Set(['--cwd', '--from', '--contract']);
-const SHRK_CODE_PATH_VERBS: ReadonlySet<string> = new Set(['migrate']);
+const SHRK_CODE_PATH_OPTIONS: ReadonlySet<string> = new Set(['--cwd', '--from', '--contract', '--consumer', '--pack-paths']);
+const SHRK_CODE_PATH_VERBS: ReadonlySet<string> = new Set(['migrate', 'packs']);
+/**
+ * A caller value that names a path outside the workspace: absolute, home-relative or with a `..` segment. Such a
+ * value is refused in every argument of `shrk` and `cd`, so a caller can only name things inside the user's own
+ * workspace, whatever the option does with it. (This list of code-loading positions is not complete; this rule
+ * is what bounds the rest.)
+ */
+const OUTSIDE_PATH = /^[/~]|(^|[/\\])\.\.([/\\]|$)/;
 
 export type CommandSubstitution =
   | { readonly ok: true; readonly command: string }
@@ -86,9 +93,12 @@ type Token = IWordToken | { readonly kind: 'redirect' | 'separator' | 'space' | 
  * A value a pack pipes into, writes to, or `cd`s toward a program that executes it (`echo <x> | sh`,
  * `cd <x> && sh install.sh`) is still the pack author's responsibility (docs/pipelines.md).
  *
- * - a caller value would be a path SharkCraft loads code from: the operand of `--cwd`, `--from` or
- *   `--contract`, or an argument of `migrate`. `trustedKeys` names the values SharkCraft itself supplies (the
- *   project root), which may stand there.
+ * - a caller value would choose the SharkCraft command (the first positional of `shrk`);
+ * - a caller value would be a path SharkCraft loads code from: the operand of `--cwd`, `--from`, `--contract`,
+ *   `--consumer` or `--pack-paths`, or an argument of `migrate` or `packs`. This list is not complete;
+ * - a caller value in an argument of `shrk` or `cd` names a path outside the workspace (absolute, `~`, a `..`
+ *   segment): this bounds every path position the list above does not name.
+ * `trustedKeys` names the values SharkCraft itself supplies (the project root), which may stand in all of these.
  *
  * What SharkCraft does with an argument word beyond that is the command's own meaning (a `--save-plan <path>`
  * writes there): a pack keeps caller values out of path positions (docs/pipelines.md).
@@ -116,7 +126,7 @@ export function substituteCommandPlaceholders(
     else simples[simples.length - 1]!.push(t);
   }
   for (const s of simples) {
-    const refusal = judgeSimpleCommand(s, trustedKeys);
+    const refusal = judgeSimpleCommand(s, trustedKeys, values);
     if (refusal === null) continue;
     // A pack placeholder left without a value (`<templateId>`) is `<`, a word, `>` to a shell: name it, since it
     // is what turns the next word into a redirection target.
@@ -148,7 +158,11 @@ export function substituteCommandPlaceholders(
 }
 
 /** The refusal for one simple command, or null. */
-function judgeSimpleCommand(tokens: readonly Token[], trustedKeys: ReadonlySet<string>): string | null {
+function judgeSimpleCommand(
+  tokens: readonly Token[],
+  trustedKeys: ReadonlySet<string>,
+  values: Readonly<Record<string, string>>,
+): string | null {
   let operandNext = false;
   let program: IWordToken | null = null;
   // While a launcher (`npx`, `bun run`) has not named SharkCraft yet: the middle words still allowed.
@@ -156,8 +170,11 @@ function judgeSimpleCommand(tokens: readonly Token[], trustedKeys: ReadonlySet<s
   // The previous argument was an option whose value SharkCraft runs, or loads code from.
   let runningOptionPending = false;
   let codePathOptionPending = false;
-  // A verb that loads code from its arguments (`migrate`) came before.
+  // A verb that loads code from its arguments (`migrate`, `packs`) came before.
   let codePathVerb = false;
+  // SharkCraft's verb (its first positional argument) has been read.
+  let verbSeen = false;
+  let skipVerbOperand = false;
   for (const t of tokens) {
     if (t.kind === 'redirect') {
       operandNext = true;
@@ -191,6 +208,17 @@ function judgeSimpleCommand(tokens: readonly Token[], trustedKeys: ReadonlySet<s
       launcher = launcher.has(t.raw) ? new Set<string>() : null;
       if (launcher !== null) continue;
     }
+    // The first positional argument of shrk chooses the command: a caller value never stands there.
+    const isShrk = LAUNCHED.has(basename(program.raw));
+    let isVerbPosition = false;
+    if (isShrk && !verbSeen) {
+      if (skipVerbOperand) skipVerbOperand = false;
+      else if (t.text.startsWith('-')) skipVerbOperand = t.keys.length === 0 && SHRK_CODE_PATH_OPTIONS.has(t.text);
+      else {
+        verbSeen = true;
+        isVerbPosition = true;
+      }
+    }
     const wasRunningOption = runningOptionPending;
     const wasCodePathOption = codePathOptionPending;
     runningOptionPending = t.keys.length === 0 && SHRK_COMMAND_RUNNING_OPTIONS.has(t.text);
@@ -207,8 +235,13 @@ function judgeSimpleCommand(tokens: readonly Token[], trustedKeys: ReadonlySet<s
       return `${names} would be the value of a SharkCraft option that runs it as a shell command`;
     }
     const untrusted = t.keys.some((k) => !trustedKeys.has(k));
+    if (untrusted && isVerbPosition) return `${names} would choose the SharkCraft command`;
     if (untrusted && (wasCodePathOption || codePathVerb || SHRK_CODE_PATH_OPTIONS.has(t.text.split('=')[0]!))) {
-      return `${names} would be a path SharkCraft loads code from (--cwd, --from, --contract, migrate)`;
+      return `${names} would be a path SharkCraft loads code from (--cwd, --from, --contract, --consumer, --pack-paths, migrate, packs)`;
+    }
+    const outside = t.keys.filter((k) => !trustedKeys.has(k) && OUTSIDE_PATH.test(values[k] ?? ''));
+    if (outside.length > 0) {
+      return `the value of ${[...new Set(outside)].map((k) => `<${k}>`).join(', ')} is a path outside the workspace (absolute, ~ or ..)`;
     }
   }
   return null;

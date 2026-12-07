@@ -6,14 +6,14 @@ import { join } from 'node:path';
 import { SHRK_COMMAND_RUNNING_OPTIONS, substituteCommandPlaceholders } from '../runtime/substitute-command-placeholders.ts';
 import { definePipeline, interpolatePipeline, PipelineStepType, renderPipelineScript } from '../index.ts';
 
-function ok(command: string, values: Record<string, string>): string {
-  const r = substituteCommandPlaceholders(command, values);
+function ok(command: string, values: Record<string, string>, trusted: ReadonlySet<string> = new Set()): string {
+  const r = substituteCommandPlaceholders(command, values, trusted);
   if (!r.ok) throw new Error(`refused: ${r.reason}`);
   return r.command;
 }
 
-function refused(command: string, values: Record<string, string>): string {
-  const r = substituteCommandPlaceholders(command, values);
+function refused(command: string, values: Record<string, string>, trusted: ReadonlySet<string> = new Set()): string {
+  const r = substituteCommandPlaceholders(command, values, trusted);
   if (r.ok) throw new Error(`not refused: ${r.command}`);
   return r.reason;
 }
@@ -42,7 +42,7 @@ describe('substituteCommandPlaceholders', () => {
     expect(ok('shrk context --task <task>', { task: 'add login' })).toBe("shrk context --task 'add login'");
     expect(ok('shrk gen x --var name=<name>', { name: 'auth' })).toBe('shrk gen x --var name=auth');
     expect(ok('shrk gen x --var "name=<name>"', { name: 'a b' })).toBe("shrk gen x --var 'name=a b'");
-    expect(ok('shrk apply <repo>/.sharkcraft/plans/<name>-pack.json', { repo: '/my repo', name: 'x' })).toBe(
+    expect(ok('shrk apply <repo>/.sharkcraft/plans/<name>-pack.json', { repo: '/my repo', name: 'x' }, new Set(['repo']))).toBe(
       "shrk apply '/my repo/.sharkcraft/plans/x-pack.json'",
     );
   });
@@ -65,11 +65,11 @@ describe('substituteCommandPlaceholders', () => {
   });
 
   test('shell syntax in a value stays text: the shell reads the value back as one word', () => {
-    const values = ['add login', "it's", 'a"b', '$(touch pwned)', '`id`', '; rm -rf x', '&& echo hi', '| cat', '$HOME', '*', '~',
-      'x -n', '', '\\', '#x', '<task>x', '=cmd', '!!', '{a,b}', 'a b\u00a0c'];
+    const values = ['add login', "it's", 'a"b', '$(touch pwned)', '`id`', '; rm -rf x', '&& echo hi', '| cat', '$HOME', '*',
+      'x -n', '', '\\', '#x', '<task>x', '=cmd', '!!', '{a,b}', 'a b\u00a0c', 'wait...'];
     for (const v of values) {
-      const line = ok('shrk --task "<task>" end', { task: v });
-      expect(shellWords(line)).toEqual(['--task', v, 'end']);
+      const line = ok('shrk x --task "<task>" end', { task: v });
+      expect(shellWords(line)).toEqual(['x', '--task', v, 'end']);
     }
   });
 
@@ -90,11 +90,11 @@ describe('substituteCommandPlaceholders', () => {
     expect(refused("shrk context --task '<task>'", { task: '-x' })).toContain('option');
     expect(refused('shrk context --task "<task>"', { task: '-x' })).toContain('option');
     // An empty value before it does not hide where the word's first character comes from.
-    expect(refused('shrk "<a>"<task>', { a: '', task: '-x' })).toContain('option');
-    expect(refused('shrk <a><b>', { a: '', b: '-x' })).toContain('option');
-    expect(refused("shrk '<a>''<b>'", { a: '', b: '-x' })).toContain('option');
+    expect(refused('shrk x "<a>"<task>', { a: '', task: '-x' })).toContain('option');
+    expect(refused('shrk x <a><b>', { a: '', b: '-x' })).toContain('option');
+    expect(refused("shrk x '<a>''<b>'", { a: '', b: '-x' })).toContain('option');
     expect(refused('shrk "<a>"<b>', { a: '', b: '--cwd=/etc' })).toMatch(/option|loads code from/);
-    expect(ok('shrk "x<task>"', { task: '-a' })).toBe('shrk x-a');
+    expect(ok('shrk y "x<task>"', { task: '-a' })).toBe('shrk y x-a');
     expect(ok('shrk gen x --var name=<name>', { name: '-x' })).toBe('shrk gen x --var name=-x');
     expect(ok('shrk context --task=<task>', { task: '-x y' })).toBe("shrk context '--task=-x y'");
   });
@@ -134,7 +134,7 @@ describe('substituteCommandPlaceholders', () => {
   test('a value goes only into a shrk, sharkcraft, cd or echo command', () => {
     for (const c of ['shrk x <task>', 'sharkcraft x <task>', '/usr/local/bin/shrk x <task>', './node_modules/.bin/shrk x <task>',
       'npx shrk x <task>', 'bunx sharkcraft x <task>', 'pnpx shrk x <task>', 'bun run shrk x <task>', 'bun x shrk x <task>',
-      'pnpm exec shrk x <task>', 'pnpm dlx shrk x <task>', 'yarn run shrk x <task>', 'cd <task>', 'X=1 shrk <task>',
+      'pnpm exec shrk x <task>', 'pnpm dlx shrk x <task>', 'yarn run shrk x <task>', 'cd <task>', 'X=1 shrk x <task>',
       'cd <task> && shrk doctor', 'shrk x --task <task> | cat']) {
       expect(ok(c, { task: 'a b' })).toContain("'a b'");
     }
@@ -188,6 +188,44 @@ describe('substituteCommandPlaceholders', () => {
     });
     // Trusted or not, `--command` never takes a value.
     expect(substituteCommandPlaceholders('shrk apply p --command <repo>', { repo: '/r' }, trusted).ok).toBe(false);
+  });
+
+  test('round 8: no caller path outside the workspace, no caller verb, more code-loading positions', () => {
+    // A caller value used by shrk or cd may not leave the workspace: absolute, ~ or a .. segment.
+    for (const v of ['/etc/passwd', '~/x', '~', '../x', 'a/../b', '..', 'a\\..\\b']) {
+      expect(refused('shrk x --task <t>', { t: v })).toContain('outside the workspace');
+      expect(refused('cd <t> && shrk doctor', { t: v })).toContain('outside the workspace');
+    }
+    for (const v of ['src/a.ts', 'wait...', 'a..b', '.hidden']) expect(ok('shrk x --task <t>', { t: v })).toContain('shrk x --task');
+    // The first positional of shrk chooses the command.
+    for (const c of ['shrk <t>', 'shrk <t> x', 'npx shrk <t>', 'shrk --cwd <repo> <t>']) {
+      expect(refused(c, { t: 'migrate', repo: '/r' }, new Set(['repo']))).toContain('choose the SharkCraft command');
+    }
+    // Code-loading positions: packs verbs, --consumer, --pack-paths, --from as an option of its own.
+    for (const c of ['shrk packs test <t>', 'shrk packs dev-status <t>', 'shrk packs watch x --consumer <t>', 'shrk x --pack-paths <t>',
+      'shrk x --from <t>']) {
+      expect(refused(c, { t: 'packx' })).toContain('loads code from');
+    }
+    // Trust is per key: a word that mixes a trusted and a caller value is a caller word; nothing is trusted by default.
+    expect(refused('shrk --cwd <repo>/<name> x', { repo: '/r', name: 'n' }, new Set(['repo']))).toContain('loads code from');
+    expect(refused('shrk --cwd <repo> x', { repo: '/r' })).toMatch(/loads code from|outside the workspace/);
+  });
+
+  test('interpolatePipeline passes the project root as trusted, and a caller value after --cwd is refused', () => {
+    const p = definePipeline({
+      id: 'trust',
+      title: 'T',
+      description: 'd',
+      inputs: [{ name: 'dir', required: false }],
+      steps: [
+        { id: 'a', type: PipelineStepType.Command, cliCommands: ['shrk --cwd <repo> context --task "<task>"'] },
+        { id: 'b', type: PipelineStepType.Command, cliCommands: ['shrk doctor --cwd <dir>'] },
+      ],
+    });
+    const out = interpolatePipeline(p, { task: 'add login', projectRoot: '/my repo', inputs: { dir: 'evil' } });
+    expect(out.steps[0]!.cliCommands).toEqual(["shrk --cwd '/my repo' context --task 'add login'"]);
+    expect(out.steps[1]!.cliCommands).toEqual([]);
+    expect(out.nothingToRun.some((n) => n.startsWith('b: not shown') && n.includes('loads code from'))).toBe(true);
   });
 
   test('every CLI flag named like a command is in the set of options that run their value', () => {
